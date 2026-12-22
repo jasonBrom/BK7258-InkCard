@@ -34,9 +34,14 @@ try {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../firmware/licenses/$name") -Destination $assets
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../LICENSE") -Destination "$assets/InkCard-LICENSE.txt"
-    foreach($name in 'air_ready','02photo','03voice','book_absent','05nose','06link','game_empty','hub_functions','alt_calibrated','07history'){
+    foreach($name in 'air_ready','02photo','03voice','book_absent','05nose','06link','game_empty','hub_functions','alt_calibrated','07history',
+                    'gallery_orbit','08album','orbit_matte','orbit_print','orbit_reverse','frame_matte','frame_print','frame_reverse',
+                    'lighthouse','lighthouse_list','lighthouse_first','lighthouse_next','lighthouse_end'){
         Copy-Item -LiteralPath (Join-Path $frames "$name.png") -Destination $assets
     }
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../examples/frame/ridgeline.png") -Destination $assets
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../examples/reader/lighthouse.epub") -Destination $assets
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../web/src/folio.png") -Destination $assets
     Invoke-InkAndroidTool "$bt/aapt2.exe" @("compile","--dir","$PSScriptRoot/res","-o","$build/res.zip")
     $res=@("$build/res.zip")
     Invoke-InkAndroidTool "$bt/aapt2.exe" (@("link","-o","$build/app.apk","--manifest",$manifest,"-I",$jar,"-A",$assets,"--java",$gen)+$extra+$res)

@@ -48,6 +48,10 @@ bool fetch(builder_t *b,unsigned at,void *dst,unsigned n)
 {
     if(b->error)return false;
     if(!fits(at,n,b->src->size))return fail(b,DOC_DAMAGED);
+    if(b->preview){
+        if(n>b->preview_left)return fail(b,DOC_LIMIT);
+        b->preview_left-=n;
+    }
     if(n && !b->src->read(b->src->file,at,dst,n))return fail(b,DOC_IO);
     return true;
 }
@@ -203,6 +207,23 @@ static bool read_loose(builder_t *b,doc_kind_t type)
     }
     doc_free(p);
     return ok;
+}
+doc_result_t doc_preview(const doc_source_t *src,doc_kind_t format,document_t *out)
+{
+    memset(out,0,sizeof *out);
+    if(!src || !src->read)return DOC_IO;
+    if(!src->size)return DOC_EMPTY;
+    if(src->size>DOC_MAX_SOURCE)return DOC_LIMIT;
+    builder_t b={.src=src,.out=out,.preview=true,.preview_left=3u*1024*1024};
+    bool ok;
+    switch(format){
+    case DOC_EPUB:case DOC_DOCX:ok=read_package(&b,format);break;
+    case DOC_AZW:case DOC_AZW3:case DOC_MOBI:ok=read_kindle(&b);break;
+    default:return DOC_UNSUPPORTED;
+    }
+    if(!ok && !b.error)b.error=DOC_DAMAGED;
+    if(b.error)doc_release(out);
+    return b.error;
 }
 doc_result_t doc_read(const doc_source_t *src,doc_kind_t format,document_t *out)
 {

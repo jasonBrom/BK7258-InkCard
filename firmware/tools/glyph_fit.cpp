@@ -3,6 +3,10 @@
 // monochrome cells on stdin. Output a small map of reference choices and
 // a residual CDF. No glyph pixels are stored in the map.
 // g++ -O3 -std=c++17 -ffp-contract=off glyph_fit.cpp -o glyph-fit
+#ifdef _WIN32
+#include <io.h>
+#include <fcntl.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -141,6 +145,10 @@ static void word(unsigned v){
 }
 }
 int main(int argc,char **argv){
+#ifdef _WIN32
+    _setmode(_fileno(stdin),_O_BINARY);
+    _setmode(_fileno(stdout),_O_BINARY);
+#endif
     require(argc==3);
     unsigned count=atoi(argv[1]),start=atoi(argv[2]);
     require(count<=65535 && start<=count && count-start>=Anchors);

@@ -13,24 +13,28 @@ final class Overview {
     static final String[] METRICS={"室内空气指数","温度","相对湿度","大气压","估算海拔","TVOC 等效","eCO₂ 估算","气体电阻"};
     static final String[] UNITS={"IAQ","°C","%","hPa","m","ppb","ppm","kΩ"};
     static final String[] GRADES={"优","良","中","较差","差","很差","极差"};
+    static final String[] RANGES={"0–50","51–100","101–150","151–200","201–250","251–350","351–500"};
     int metric;
     Overview(ManagerActivity a){app=a;}
     static Air demo(int i){
-        byte[] b=packet(0,0,1);put(b,4,0x40004);put(b,8,i+1);put(b,12,650);put(b,16,63);put(b,20,1);
+        byte[] b=packet(0,0,1);put(b,4,0x40006);put(b,8,i+1);put(b,12,650);put(b,16,63|16384);b[135]=1;put(b,20,1);
         put(b,24,3910);put(b,28,2440+(int)(Math.sin(i/9.0)*14));put(b,32,5035+(int)(Math.sin(i/22.0)*140));
         put(b,36,101256+(int)(Math.cos(i/20.0)*13));put(b,40,147800+(int)(Math.cos(i/9.0)*4700));
         put(b,44,580+(int)(105*Math.sin(i/16.7+.58)+24*Math.sin(i/7.0)+11*Math.sin(i/2.9)));
         put(b,48,143+(int)(12*Math.cos(i/24.0)));put(b,52,713+(int)(60*Math.cos(i/22.0)));
-        put(b,56,11+(int)(2*Math.sin(i/50.0)));put(b,60,2400000+3000*i);
+        put(b,140,110+(int)(20*Math.sin(i/50.0)));put(b,56,Math.round(get(b,140)/10f));put(b,60,2400000+3000*i);
         b[67]=3;b[69]=9;b[77]=2;put(b,72,101325);
         try{return new Air(b);}catch(IOException ex){throw new AssertionError(ex);}
     }
-    static Air turn(Air current,int key){
+    static Air turn(Air current,int key,int value){
         byte[] b=current.raw.clone();
         if(key>=0&&key<8){b[64]=(byte)key;b[65]=0;}
         if(key==10){b[64]=0;b[65]=1;}
         if(key==16){b[64]=0;b[65]=25;}
         if(key==11||key==18){b[64]=1;b[65]=2;}
+        if(key==21&&current.canPrint()&&current.printPage()&&value>=0&&value<64&&(value&15)<5){
+            b[65]=2;b[133]=(byte)(value>>4);b[134]=(byte)(value&15);
+        }
         if(key==15){b[64]=3;b[65]=0;}
         try{return new Air(b);}catch(IOException ex){throw new AssertionError(ex);}
     }
@@ -43,44 +47,72 @@ final class Overview {
     String reading(int i){return app.stale?"—":app.state.metric(i);}
     void show(){
         ManagerActivity a=app;
-        a.headingPage("设备概览",a.simulated?"DEMO  /  01":"BME690  /  01");
-        LinearLayout top=a.panel(13);
-        LinearLayout row=a.stack(false),left=a.stack(true);
-        TextView name=a.text(METRICS[0],16,FG,true);
-        left.addView(name);TextView sub=a.text("",12,DIM,false);
-        left.addView(sub,a.fill(4));row.addView(left,a.weighted());
-        TextView value=a.text("",45,FG,true);value.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));
-        row.addView(value);
-        TextView grade=a.text("",17,FG,true);grade.setPadding(a.dp(8),a.dp(4),a.dp(8),a.dp(4));
-        LinearLayout.LayoutParams wrap=new LinearLayout.LayoutParams(-2,-2);wrap.leftMargin=a.dp(8);
-        row.addView(grade,wrap);top.addView(row);
+        a.headingPage("设备概览","OVERVIEW");
+        float scaleFactor=a.getResources().getConfiguration().fontScale;
+        int sw=a.getResources().getConfiguration().screenWidthDp;
+        LinearLayout field=a.stack(true);
+        field.setBackground(new Ink(a,Ink.Shape.FIELD,FG));
+        field.setPadding(a.dp(16),a.dp(14),a.dp(16),a.dp(13));
+        a.page.addView(field,a.fill(14));
+        LinearLayout headline=a.stack(false);
+        TextView name=a.text(METRICS[0]+(sw/scaleFactor<216?"":"   IAQ"),14,WHITE,true);
+        name.setMaxLines(1);
+        name.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        name.setOnClickListener(v->{metric=0;a.refreshView.run();});name.setFocusable(true);
+        headline.addView(name,a.weighted());
+        TextView sub=a.text("",12,LIGHT,false);sub.setMaxWidth(a.dp(114));sub.setPadding(a.dp(5),0,0,0);headline.addView(sub);
+        field.addView(headline,a.fill(0));
+        LinearLayout row=a.stack(false);
+        TextView value=a.text("",59,WHITE,true);value.setTypeface(a.number);value.setMaxLines(1);
+        value.setAutoSizeTextTypeUniformWithConfiguration(23,59,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        row.addView(value,a.weighted());
+        LinearLayout stamp=a.stack(true);stamp.setGravity(Gravity.END);
+        TextView grade=a.text("",19,FG,true);
+        grade.setPadding(a.dp(12),a.dp(4),a.dp(12),a.dp(4));grade.setGravity(Gravity.CENTER);
+        stamp.addView(grade);
+        TextView range=a.text("",12,LIGHT,false);
+        range.setTypeface(Typeface.MONOSPACE);stamp.addView(range,a.fill(5));
+        row.addView(stamp);field.addView(row,a.fill(7));
         TextView[] bands=new TextView[7];View[] bars=new View[7];LinearLayout scale=a.stack(false);
         for(int i=0;i<7;i++){
             LinearLayout cell=a.stack(true);cell.setPadding(a.dp(1),0,a.dp(1),0);bars[i]=new View(a);
             cell.addView(bars[i],new LinearLayout.LayoutParams(-1,a.dp(5)));
-            bands[i]=a.text(GRADES[i],11,DIM,false);bands[i].setGravity(Gravity.CENTER);
+            bands[i]=a.text(GRADES[i],12,LIGHT,false);bands[i].setPadding(a.dp(1),0,a.dp(1),0);bands[i].setGravity(Gravity.CENTER);
+            bands[i].setMaxLines(1);
+            bands[i].setAutoSizeTextTypeUniformWithConfiguration(8,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             cell.addView(bands[i],a.fill(5));scale.addView(cell,a.weighted());
         }
-        top.addView(scale,a.fill(15));
-        TextView note=a.label(top,"",11);note.setTextSize(12);
-        a.rule(top,13,LIGHT);
+        field.addView(scale,a.fill(12));
+        TextView note=a.text("",12,LIGHT,false);field.addView(note,a.fill(10));
+        LinearLayout top=a.stack(true);top.setBackgroundColor(WHITE);a.page.addView(top,a.fill(0));
         TextView[] readings=new TextView[7];
-        int columns=a.getResources().getConfiguration().screenWidthDp<358||a.getResources().getConfiguration().fontScale>1.14?2:3;
+        LinearLayout[] cells=new LinearLayout[7];
+        int columns=sw<370||scaleFactor>1.08f?2:3;
+        if(scaleFactor>1.6f&&sw<390)columns=1;
         for(int i=1;i<7;i+=columns){
             LinearLayout metrics=a.stack(false);
             for(int j=i;j<columns+i;j++){
                 int k=j;
-                LinearLayout cell=a.stack(true);cell.setMinimumHeight(a.dp(61));
-                cell.addView(a.text(METRICS[j],12,DIM,false));
-                readings[j]=a.text("—",19,FG,true);readings[j].setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));
-                cell.addView(readings[j],a.fill(4));metrics.addView(cell,a.weighted());
+                if(j>i)metrics.addView(new Space(a),new LinearLayout.LayoutParams(Math.max(1,a.dp(.7f)),-1));
+                LinearLayout cell=a.stack(true);cells[j]=cell;cell.setMinimumHeight(a.dp(79));
+                cell.setPadding(a.dp(11),a.dp(12),a.dp(6),a.dp(11));
+                LinearLayout metricLabel=a.stack(false);
+                metricLabel.addView(new Drawing.Probe(a,j),new LinearLayout.LayoutParams(a.dp(15),a.dp(15)));
+                TextView caption=a.text(METRICS[j],12,DIM,false);caption.setPadding(a.dp(4),0,0,0);
+                metricLabel.addView(caption,a.weighted());cell.addView(metricLabel,a.fill(0));
+                readings[j]=a.text("—",23,FG,true);readings[j].setTypeface(a.number);
+                readings[j].setAutoSizeTextTypeUniformWithConfiguration(13,23,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+                readings[j].setMaxLines(1);
+                cell.addView(readings[j],a.fill(5));
+                metrics.addView(cell,new LinearLayout.LayoutParams(0,-1,1));
                 cell.setOnClickListener(v->{metric=k;a.refreshView.run();});
                 cell.setFocusable(true);
             }
-            top.addView(metrics,a.fill(12));
-            if(i+columns<7)a.rule(top,1,SOFT);
+            metrics.setBackgroundColor(LIGHT);top.addView(metrics,a.fill(0));a.rule(top,0,LIGHT);
         }
-        a.rule(top,0,LIGHT);TextView gas=a.label(top,"",10);gas.setTextSize(13);
+        TextView gas=a.text("",14,DIM,false);gas.setMinHeight(a.dp(44));gas.setFocusable(true);
+        gas.setPadding(a.dp(13),a.dp(6),a.dp(13),a.dp(6));top.addView(gas,a.fill(0));
+        gas.setOnClickListener(v->{metric=7;a.refreshView.run();});
         LinearLayout trend=a.panel(12);
         a.title(trend,"变化趋势","近 5 分钟");
         TextView select=a.action("",WHITE,FG,()->a.choices("选择趋势",METRICS,i->{metric=i;a.refreshView.run();}));
@@ -96,21 +128,25 @@ final class Overview {
         a.row(device,"遥控与外观预览","进入",()->a.select(REMOTE));
         a.refresh(()->{
             Air data=a.state;int band=a.stale?-1:grade(data);
-            sub.setText("IAQ    /    校准 "+(a.stale?"—":u(data.raw,67))+" / 3");
-            value.setText(reading(0));grade.setText(band<0?"—":GRADES[band]);grade.setBackgroundColor(band<0?SOFT:LIME);
-            grade.setTextSize(band>=5?14:17);
+            sub.setText("校准 "+(a.stale?"—":u(data.raw,67))+" / 3");
+            value.setText(reading(0));grade.setText(band<0?"—":GRADES[band]);
+            grade.setBackground(new Ink(a,Ink.Shape.TAG,band<0?SOFT:SIGNAL));
+            range.setText(band<0?"":RANGES[band]);range.setGravity(Gravity.END);
             for(int j=0;j<7;j++){
-                bars[j].setBackgroundColor(j==band?FG:SOFT);
-                bands[j].setTextColor(j==band?FG:DIM);bands[j].getPaint().setFakeBoldText(j==band);
+                if(j<band)bars[j].setBackground(new Ink(a,Ink.Shape.STRIPES,LIGHT));
+                else bars[j].setBackgroundColor(j==band?SIGNAL:0xff595f69);
+                bands[j].setTextColor(j==band?SIGNAL:LIGHT);bands[j].setTypeface(j==band?a.strong:a.face);
             }
             note.setText(a.simulated?"示例数据  ·  连接后切换为实测":a.stale||!data.fresh()?"读数过期，等待更新":
                 data.paused?"气体扫描或散热中":"BME690   /   序号 "+unsigned(data.seq)+"    "+(get(data.raw,12)/1000)+" 秒前采样");
             for(int i=1;i<7;i++){
                 String s=reading(i)+" "+UNITS[i];android.text.SpannableString rich=new android.text.SpannableString(s);
                 rich.setSpan(new android.text.style.RelativeSizeSpan(.61f),s.length()-UNITS[i].length(),s.length(),0);
-                readings[i].setText(rich);readings[i].setTextColor(i==metric?OLIVE:FG);
+                readings[i].setText(rich);cells[i].setSelected(i==metric);
+                cells[i].setBackgroundColor(i==metric?0xfffffac5:WHITE);
             }
-            gas.setText("气体电阻    "+reading(7)+" kΩ");gas.setOnClickListener(v->{metric=7;a.refreshView.run();});
+            gas.setText("气体电阻    "+reading(7)+" kΩ");
+            gas.setBackgroundColor(metric==7?0xfffffac5:WHITE);gas.setSelected(metric==7);
             select.setText(METRICS[metric]+"    "+reading(metric)+" "+UNITS[metric]+"    ⌄");
             select.setContentDescription("选择趋势");plot.metric=metric;plot.invalidate();
             plot.setContentDescription(METRICS[metric]+"近 5 分钟趋势");
@@ -133,7 +169,7 @@ final class Overview {
         ManagerActivity a=app;a.headingPage("设备遥控","CONTROL  /  02");
         LinearLayout p=a.panel(13);
         TextView text=a.text("",18,FG,true);p.addView(text);
-        Drawing.Model model=new Drawing.Model(a);LinearLayout.LayoutParams lp=a.fill(11);lp.height=a.dp(238);p.addView(model,lp);
+        Drawing.Model model=new Drawing.Model(a);LinearLayout.LayoutParams lp=a.fill(11);lp.height=a.dp(278);p.addView(model,lp);
         a.label(p,"拖动旋转 · 轻点复位    /    页面示意",10).setTextSize(12);
         String[] names={"空气质量","相框","小智助手","电子书","气体识别","设备状态","游戏","控制中心","海拔计","空气趋势"};
         int[] commands={0,1,2,3,4,5,6,7,16,10};
@@ -151,7 +187,7 @@ final class Overview {
             text.setText(a.state.screen()+(a.simulated?"    /    预览":a.stale?"    /    已离线":"    /    当前页面"));
             int current=a.state.view==25?8:a.state.view==1?9:a.state.page;
             for(int i=0;i<choice.length;i++){
-                choice[i].setBackground(a.solid(current==i?LIME:WHITE,current==i?FG:LINE));
+                choice[i].setBackground(a.solid(current==i?SIGNAL:WHITE,current==i?FG:LINE));
                 choice[i].setSelected(current==i);
             }
             model.invalidate();

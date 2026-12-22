@@ -1,3 +1,4 @@
+import {luminance,raster,validPhoto,makePrint,readPrint,type Method,type Bitmap} from './print'
 import {readGame} from "./game"
 import {check,crc32,encoder,put,str,u16,u32,Type,LIMIT,isOriginal} from './protocol'
 
@@ -14,7 +15,7 @@ export function validate(t:Type,b:Uint8Array){
   }
   switch(t){
     case 1:
-      check(b.length===48012&&tag==='BKG1'&&u16(b,4)===480&&u16(b,6)===800&&crc32(b.subarray(12))===u32(b,8),'需要 480 × 800 的 BKG1 图像')
+      validPhoto(b)
       break
     case 2:{
       let s=''
@@ -65,29 +66,10 @@ export function makeJacket(book:Uint8Array,title:string,author:string,art?:{pixe
   put(b,4,crc32(b.subarray(8)))
   return validate(3,b)
 }
-export function halftone(rgba:Uint8ClampedArray,w:number,h:number,contrast=1,mode:'dither'|'solid'='dither'){
-  check(rgba.length===w*h*4&&w>0&&h>0,'像素缓冲区尺寸错误')
-  const stride=Math.ceil(w/8)
-  const b=new Uint8Array(stride*h).fill(255)
-  let row=new Float32Array(w+2)
-  for(let y=0;y<h;y++){
-    const next=new Float32Array(w+2)
-    for(let x=0;x<w;x++){
-      const i=(x+y*w)*4
-      const alpha=rgba[i+3]/255
-      const l=(rgba[i]*.2126+rgba[i+1]*.7152+rgba[i+2]*.0722)*alpha+255*(1-alpha)
-      const v=Math.max(0,Math.min(255,(l-128)*contrast+128))+row[x+1]
-      if(v<128)b[y*stride+(x>>3)]&=~(128>>(x&7))
-      if(mode==='dither'){
-        const error=(v-(v<128?0:255))/16
-        row[x+2]+=error*7;next[x]+=error*3;next[x+1]+=error*5;next[x+2]+=error
-      }
-    }
-    row=next
-  }
-  return b
+export function halftone(rgba:Uint8ClampedArray,w:number,h:number,contrast=1,mode:Method='dither'){
+  return raster(luminance(rgba,contrast),w,h,mode)
 }
-export async function picture(file:File,book=false,fit:'fit'|'fill'='fit',contrast=1,mode:'dither'|'solid'='dither') {
+export async function picture(file:File,book=false,fit:'fit'|'fill'='fit',contrast=1,mode:Method='dither',packed=false):Promise<Bitmap> {
   check(file.size<=24*1024*1024&&/^image\/(png|jpeg|webp|bmp)$/.test(file.type),'请选择不超过 24 MB 的 PNG、JPEG、WebP 或 BMP 图片')
   const bmp=await createImageBitmap(file)
   try{
@@ -99,15 +81,46 @@ export async function picture(file:File,book=false,fit:'fit'|'fill'='fit',contra
     const c=cvs.getContext('2d',{willReadFrequently:true})!
     c.fillStyle='white';c.fillRect(0,0,w,h)
     c.imageSmoothingQuality='high';c.drawImage(bmp,Math.round((w-dw)/2),Math.round((h-dh)/2),dw,dh)
-    return {w,h,pixels:halftone(c.getImageData(0,0,w,h).data,w,h,contrast,mode)}
+    const luma=luminance(c.getImageData(0,0,w,h).data,contrast)
+    if(!book&&packed)return readPrint(makePrint(luma,mode))
+    return {w,h,pixels:raster(luma,w,h,mode),tones:book?undefined:luma}
   }finally{bmp.close()}
 }
-export function drawBits(canvas:HTMLCanvasElement,b:Uint8Array,w:number,h:number){
-  const ctx=canvas.getContext('2d')!;canvas.width=w;canvas.height=h
-  const image=ctx.createImageData(w,h);const stride=Math.ceil(w/8)
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-    const c=b[stride*y+(x>>3)]&(128>>(x&7))?255:0,i=(x+y*w)*4
-    image.data[i]=c;image.data[i+1]=c;image.data[i+2]=c;image.data[i+3]=255
+// A display pixel may cover many individual ink dots. Integrate the exact
+// overlap rather than sampling four neighbours (which aliases a Bayer grid).
+// Coordinates are in 1/dw and 1/dh source pixels. Padding bits never count.
+export function previewLuma(b:Uint8Array,w:number,h:number,dw:number,dh:number){
+  const stride=Math.ceil(w/8)
+  if(![w,h,dw,dh].every(n=>Number.isInteger(n)&&n>0)||dw>w||dh>h||b.length!==stride*h)
+    throw new RangeError('Invalid monochrome preview size')
+  const gray=new Uint8ClampedArray(dw*dh)
+  if(w===dw&&h===dh){
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++)
+      gray[y*w+x]=b[y*stride+(x>>3)]&(128>>(x&7))?255:0
+    return gray
+  }
+  for(let y=0;y<dh;y++)for(let x=0;x<dw;x++){
+    const top=y*h,bottom=top+h,left=x*w,right=left+w
+    let white=0
+    for(let row=Math.floor(top/dh);row*dh<bottom;row++){
+      const weight=Math.min(bottom,(row+1)*dh)-Math.max(top,row*dh)
+      for(let col=Math.floor(left/dw);col*dw<right;col++)
+        if(b[row*stride+(col>>3)]&(128>>(col&7)))
+          white+=weight*(Math.min(right,(col+1)*dw)-Math.max(left,col*dw))
+    }
+    gray[y*dw+x]=Math.round(255*white/(w*h))
+  }
+  return gray
+}
+
+export function drawBits(canvas:HTMLCanvasElement,b:Uint8Array,w:number,h:number,dw=w,dh=h){
+  const gray=previewLuma(b,w,h,dw,dh)
+  const ctx=canvas.getContext('2d')!;canvas.width=dw;canvas.height=dh
+  const image=ctx.createImageData(dw,dh)
+  for(let j=0;j<gray.length;j++){
+    const i=j*4
+    image.data[i]=image.data[i+1]=image.data[i+2]=gray[j]
+    image.data[i+3]=255
   }
   ctx.putImageData(image,0,0)
 }

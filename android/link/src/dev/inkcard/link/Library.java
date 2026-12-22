@@ -52,17 +52,43 @@ final class Library {
         String[] pages={"相册","电子书","游戏","其他"};
         for(int i=0;i<4;i++){
             final int k=i;
-            TextView t=a.action(pages[i],page==i?FG:WHITE,page==i?LIME:FG,()->{if(!a.busy){page=k;a.select(FILES);if(k==1&&!a.simulated&&!a.stale)list();}});
+            TextView t=a.action(pages[i],page==i?FG:WHITE,page==i?SIGNAL:FG,()->{if(!a.busy){page=k;a.select(FILES);if(k==1&&!a.simulated&&!a.stale)list();}});
             t.setTextSize(14);t.setPadding(a.dp(3),a.dp(10),a.dp(3),a.dp(10));t.setMinHeight(a.dp(44));
+            t.setMaxLines(1);
+            t.setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             t.setSelected(page==i);choose.addView(t,a.weighted());
         }
+        choose.setBaselineAligned(false);
         a.page.addView(choose,a.fill(14));
         if(page==0){
             LinearLayout images=a.panel(12);a.title(images,"转成黑白相片","480 × 800");
-            a.label(images,"保留整张图或居中裁切。先看黑白效果，再保存文件或写到卡片。",9);
+            if(a.simulated){
+                new Proof(a).landscape(images,()->a.run("正在读取示例",()->Proof.asset(a,"ridgeline.png"),data->
+                    a.run("正在制作黑白相片",()->decode(data,false,false),pic->new PrintEditor(data,-1,pic).open())));
+            }else a.label(images,"保留整张图或居中裁切。先看黑白效果，再保存文件或写到卡片。",9);
             a.both(images,"选择图片",()->image(false,-1),"打开相框",()->a.command(1,0));
-            a.row(images,"导入已转换的照片","BKG1",()->chooseRaw(PHOTO,-1));
-        }else if(page==1)bookPage();
+            a.row(images,"导入已转换的照片",a.state.canPrint()?"BKG1 / BKG4":"BKG1",()->chooseRaw(PHOTO,-1));
+            if(a.state.canPrint()){
+                LinearLayout frame=a.panel(12);a.title(frame,"卡片上的画框","FRAME / 04");
+                TextView[] examples=new Proof(a).layouts(frame,this::editFrame);
+                TextView summary=a.label(frame,"",8);
+                a.btn(frame,"调整画框",true,()->editFrame(-1));
+                a.label(frame,"可调图和 PHOTOS 目录下的 JPG、PNG 可以切换处理方式。固定黑白图只改变版式。",8);
+                a.refresh(()->{
+                    Air now=a.state;
+                    if(now.canPrint()){
+                        int index=u(now.raw,133);
+                        summary.setText(Halftone.STYLE[index]+"    /    "+Halftone.METHOD[u(now.raw,134)]);
+                        for(int i=0;i<examples.length;i++){
+                            examples[i].setBackgroundColor(i==index?SIGNAL:SOFT);examples[i].setSelected(i==index);
+                        }
+                    }
+                });
+            }
+        }else if(page==1){
+            if(!a.simulated){filePanel();bookPage();return;}
+            bookPage();
+        }
         else if(page==2){
             LinearLayout games=a.panel(12);a.title(games,"游戏模块","IGP1");
             a.label(games,"每个模块 256 字节，最多 16 个。游戏由卡片的三个按键控制，操作一次刷新一次。",10);
@@ -73,12 +99,20 @@ final class Library {
             a.row(p,"将标签内容发到 TF","NFC.TXT",this::tag);
             a.row(p,"管理气体模型","导入和导出",()->a.select(LAB));
         }
-        LinearLayout files=a.panel(12);a.title(files,"卡片文件","TF");
+        filePanel();
+    }
+    private void filePanel(){
+        boolean shelf=page==1&&!a.simulated&&a.catalog!=null&&a.catalog.catalog();
+        LinearLayout files=a.panel(12);
+        a.title(files,shelf?"我的书架":"卡片文件",shelf?"TF / "+a.catalog.books()+" 本":"TF");
         if(a.simulated||a.catalog==null){
             a.label(files,a.simulated?"连接后可查看实机文件。本地图片转换、书封制作和文件校验无需连接。":"尚未读取目录。大文件推荐通过 Wi-Fi 传输。",12);
             a.btn(files,a.simulated?"连接卡片":"读取文件目录",true,()->{if(a.simulated)a.select(CONNECT);else list();});return;
         }
-        a.btn(files,"刷新目录",false,this::list);
+        a.btn(files,"刷新目录",false,()->{
+            if(page==1&&a.device!=null)a.device.forgetJackets();
+            list();
+        });
         int count=0;
         if(page==1&&a.catalog.originals()){
             Index source=a.catalog;
@@ -86,8 +120,7 @@ final class Library {
             if(source.catalog()){
                 if(source!=displayed){a.label(files,"刷新目录以读取书架。",12);return;}
                 for(Entry item:rows){
-                    String kind=item.type==BOOK?"TXT":EXT[item.type-10];
-                    a.row(files,item.title,kind+" · "+size(item.size),()->bookActions(source,item));
+                    bookRow(files,source,item);
                     count++;
                 }
                 if(source.books()>6){
@@ -106,29 +139,132 @@ final class Library {
         for(int t:new int[][]{{PHOTO},{BOOK,COVER},{GAME},{NFC,MODEL,AIR,CLIMATE}}[page]){
             for(int slot=0;slot<slots(t);slot++){
                 if(!a.catalog.has(t,slot)||(t==BOOK&&a.catalog.catalog()))continue;
-                final int id=slot;int n=t==PHOTO?LIMIT[PHOTO]:t==GAME?LIMIT[GAME]:a.catalog.size(t);
-                a.row(files,file(t,slot),size(n),()->actions(t,id));count++;
+                final int id=slot;
+                // The photo mask only tells us that this slot exists, not whether it is BKG1 or BKG4.
+                String note=t==PHOTO?"相片":size(t==GAME?LIMIT[GAME]:a.catalog.size(t));
+                a.row(files,file(t,slot),note,()->actions(t,id));count++;
             }
         }
-        if(count==0)a.label(files,new String[]{"TF 中没有照片。相框内置两张示例。","书架为空。请在上方导入书籍。","没有安装游戏模块。","暂时没有可管理的文件。"}[page],12);
+        if(count==0)a.label(files,new String[]{"TF 中没有照片。相框内置两张示例。","书架为空。可以导入原书，也可以直接复制到 TF 卡。","没有安装游戏模块。","暂时没有可管理的文件。"}[page],12);
     }
-    private void bookActions(Index index,Entry item){
-        boolean managed=item.slot!=255;
-        a.choices(item.title,managed?new String[]{"在卡片上阅读","下载到手机","移除文件"}:new String[]{"在卡片上阅读"},option->{
-            if(option==1&&managed)download(item.type,item.slot,false);
-            else if(option==2&&managed)remove(item.type,item.slot);
-            else if(option==0&&a.needDevice()){
-                Card c=a.device;
-                a.run("卡片正在解析和分页",()->{
-                    c.openBook(index,item.index);return c.air();
-                },s->{
-                    if(c!=a.device)return;
-                    a.sample(s,System.currentTimeMillis());a.refreshView.run();
-                    a.tell("已打开 "+item.title+"  ·  "+get(s.raw,116)+" 页");
-                    if(a.tab==FILES&&page==1)list();
-                });
+    private void bookRow(LinearLayout parent,Index source,Entry item){
+        a.rule(parent,10,SOFT);
+        LinearLayout row=a.stack(false);
+        boolean compact=a.getResources().getConfiguration().screenWidthDp/
+                a.getResources().getConfiguration().fontScale<240;
+        int w=compact?48:58,h=compact?72:86,p=a.dp(12);
+        LinearLayout art=a.stack(true);
+        art.setGravity(Gravity.CENTER);
+        row.addView(art,new LinearLayout.LayoutParams(a.dp(w),a.dp(h)));
+        LinearLayout details=a.stack(true);details.setPadding(p,0,0,0);
+        row.addView(details,a.weighted());
+        String kind=item.type==BOOK?"TXT":EXT[item.type-10];
+        Runnable paint=()->{
+            Jacket cached=a.device==null?null:a.device.preview(source,item);
+            art.removeAllViews();
+            art.setBackground(a.solid(WHITE,LINE));
+            if(cached!=null&&cached.width>0){
+                ImageView thumb=new ImageView(a);a.quiet(thumb);
+                thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                thumb.setImageBitmap(new Art(cached.width,cached.height,cached.pixels).bitmap());
+                art.addView(thumb,new LinearLayout.LayoutParams(-1,-1));
+            }else{
+                art.setBackground(new Ink(a,Ink.Shape.FIELD,FG));
+                TextView id=a.text(fmt("%02d",item.index+1),20,WHITE,true);
+                id.setGravity(Gravity.CENTER);
+                id.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);
+                id.setMaxLines(1);
+                id.setAutoSizeTextTypeUniformWithConfiguration(8,20,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+                art.addView(id,new LinearLayout.LayoutParams(-1,a.dp(34)));
+                View stripe=new View(a);stripe.setBackgroundColor(SIGNAL);
+                art.addView(stripe,new LinearLayout.LayoutParams(a.dp(w/2),a.dp(3)));
             }
+            String name=cached!=null?cached.title:item.title;
+            if(name.isEmpty())name=kind;
+            details.removeAllViews();
+            TextView title=a.text(name,16,FG,true);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            title.setMaxLines(2);details.addView(title,a.fill(0));
+            if(cached!=null&&!cached.author.isEmpty()){
+                TextView by=a.text(cached.author,13,DIM,false);
+                by.setSingleLine();by.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                details.addView(by,a.fill(3));
+            }
+            String label=kind+"  /  "+size(item.size);
+            if(source.jackets())label+=cached==null?"  ·  看封面":cached.width==0?"  ·  无封面":"";
+            details.addView(a.text(label,12,DIM,false),a.fill(4));
+            if(source.jackets())art.setContentDescription("预览《"+name+"》封面");
+        };
+        paint.run();
+        if(source.jackets()){
+            art.setFocusable(true);
+            art.setOnClickListener(v->{if(!a.busy&&a.front)previewJacket(source,item,paint);});
+        }
+        details.setFocusable(true);
+        details.setOnClickListener(v->{if(!a.busy&&a.front)bookActions(source,item,paint);});
+        details.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x2617191d),null,a.solid(FG,0)));
+        parent.addView(row,a.fill(10));
+    }
+    private void bookActions(Index index,Entry item,Runnable paint){
+        List<String> names=new ArrayList<>();List<Runnable> jobs=new ArrayList<>();
+        names.add("在卡片上阅读");jobs.add(()->openBook(index,item,false));
+        if(index.jackets()){
+            names.add("预览封面");jobs.add(()->previewJacket(index,item,paint));
+            names.add("在卡片看封面");jobs.add(()->openBook(index,item,true));
+        }
+        if(item.slot!=255){
+            names.add("下载到手机");jobs.add(()->download(item.type,item.slot,false));
+            names.add("移除文件");jobs.add(()->remove(item.type,item.slot));
+        }
+        a.choices(item.title,names.toArray(new String[0]),i->jobs.get(i).run());
+    }
+    private void openBook(Index index,Entry item,boolean front){
+        if(!a.needDevice())return;
+        Card c=a.device;
+        a.run(front?"在卡片显示封面":"卡片正在解析和分页",()->{
+            if(front)c.showJacket(index,item.index);else c.openBook(index,item.index);
+            return c.air();
+        },s->{
+            if(c!=a.device)return;
+            a.sample(s,System.currentTimeMillis());a.refreshView.run();
+            a.tell(front?"封面已显示在卡片上":"已打开 "+item.title+"  ·  "+get(s.raw,116)+" 页");
+            if(a.tab==FILES&&page==1)list();
         });
+    }
+    private void previewJacket(Index index,Entry item,Runnable paint){
+        if(!a.needDevice())return;
+        if(a.catalog!=index){a.tell("书架内容已变化，请刷新目录");return;}
+        Card c=a.device;
+        ManagerActivity.Done<Jacket> show=j->{
+            if(c!=a.device||!a.front||a.catalog!=index)return;
+            c.remember(index,item,j);
+            paint.run();
+            // Android's three-button alert can hide the third action with large fonts.
+            // Keep just Close outside the scroll area. Title, art and both device
+            // actions then remain reachable even on a short landscape display.
+            LinearLayout sheet=editor();
+            android.content.res.Configuration cfg=a.getResources().getConfiguration();
+            boolean compact=cfg.screenWidthDp/cfg.fontScale<300;
+            sheet.addView(a.text(j.title,20,FG,true),a.fill(10));
+            int height=Math.max(132,Math.min(compact?186:296,cfg.screenHeightDp/3));
+            if(j.width>0)sheet.addView(imageView(new Art(j.width,j.height,j.pixels),height),a.fill(12));
+            else a.label(sheet,"这本书没有内嵌封面",6);
+            if(!j.author.isEmpty())a.label(sheet,j.author,8);
+            a.label(sheet,(item.type==BOOK?"TXT":EXT[item.type-10])+"  /  "+size(item.size),6);
+            AlertDialog dialog=new AlertDialog.Builder(a).setView(scrolling(sheet))
+                .setNegativeButton("关闭",null).create();
+            Runnable front=()->{dialog.dismiss();if(c==a.device)openBook(index,item,true);};
+            Runnable read=()->{dialog.dismiss();if(c==a.device)openBook(index,item,false);};
+            if(compact){
+                a.btn(sheet,"在卡片看封面",false,front);
+                a.btn(sheet,"阅读",true,read);
+            }else a.both(sheet,"在卡片看封面",front,"阅读",read);
+            dialog.show();
+        };
+        Jacket hit=c.preview(index,item);
+        if(hit!=null)show.accept(hit);
+        else a.transfer("从卡片读取封面",()->c.jacket(index,item,a::progress),show);
     }
     void actions(int type,int id){
         List<String> names=new ArrayList<>();List<Runnable> jobs=new ArrayList<>();
@@ -155,7 +291,8 @@ final class Library {
             if(!preview){a.save(file(t,i),t==BOOK||t==NFC?"text/plain":t==AIR||t==CLIMATE?"text/csv":"application/octet-stream",data);return;}
             try{
                 String summary=Media.validate(t,data);
-                if(t==PHOTO)artDialog(new Art(480,800,Arrays.copyOfRange(data,12,data.length)),file(t,i));
+                if(t==PHOTO&&data.length==Halftone.PACKED)new PrintEditor(data,i).open();
+                else if(t==PHOTO)artDialog(new Art(480,800,Halftone.preview(data)),file(t,i));
                 else if(t==COVER&&word(data,20)>0)artDialog(new Art(word(data,20),word(data,22),
                     Arrays.copyOfRange(data,28+u(data,24)+u(data,25),data.length)),summary);
                 else a.alert(file(t,i),t==BOOK?string(data,0,Math.min(720,data.length)):summary+"\n"+size(data.length));
@@ -165,12 +302,18 @@ final class Library {
     void chooseRaw(int type,int slot){
         a.open("*/*",LIMIT[type],(data,name)->{
             String detail=Media.validate(type,data);
+            if(type==PHOTO&&data.length==Halftone.PACKED){
+                new PrintEditor(data,slot).open();return;
+            }
             String message=detail+"\n"+size(data.length)+"    CRC  "+fmt("%08X",crc(data));
             a.confirm("校验通过",message,"选择写入位置",()->upload(type,slot,data,null));
         });
     }
     void upload(int t,int slot,byte[] data,byte[] jacket){
         if(!a.requireHome())return;
+        if(t==PHOTO&&data.length==Halftone.PACKED&&!a.state.canPrint()){
+            a.alert("需要卡片 4.0.5","更新固件，或选择固定黑白格式再写入。");return;
+        }
         Card c=a.device;
         a.run("核对卡片目录",c::list,index->{
             a.catalog=index;int id=slot<0?index.free(t):slot;
@@ -217,8 +360,9 @@ final class Library {
 
 
     void bookPage(){
-        LinearLayout docs=a.panel(12);a.title(docs,"导入原书","EPUB / MOBI / AZW3");
-        a.label(docs,"支持无加密的文字书，也可导入 AZW、PRC、PDB、HTML、FB2、DOCX、MD 和 TXT。",10);
+        if(a.simulated)new Proof(a).reader();
+        LinearLayout docs=a.panel(12);a.title(docs,"导入原书","EPUB / KINDLE");
+        a.label(docs,"可导入未加密的 EPUB、MOBI、AZW3、AZW、PRC、PDB、HTML、FB2、DOCX、MD 和 TXT 文字书。",10);
         a.btn(docs,"选择原书  ·  4 MiB 以内",true,()->a.open("*/*",LIMIT[10],(data,name)->{
             int type=format(name);Media.validate(type,data);
             if(a.simulated)a.alert(name,"文件头符合 "+EXT[type-10]+" 格式。连接设备后可将原件放入空位。");
@@ -282,6 +426,15 @@ final class Library {
         }
     }
     static Art convert(byte[] data,boolean cover,boolean crop,boolean scatter)throws IOException{
+        Picture p=decode(data,cover,crop);
+        return new Art(p.w,p.h,Media.bits(p.argb,p.w,p.h,scatter));
+    }
+    static final class Picture {
+        final int w,h;
+        final int[] argb;
+        Picture(int width,int height,int[] pixels){w=width;h=height;argb=pixels;}
+    }
+    static Picture decode(byte[] data,boolean cover,boolean crop)throws IOException{
         int ww=cover?384:480,hh=cover?400:800;
         BitmapFactory.Options info=new BitmapFactory.Options();info.inJustDecodeBounds=true;
         BitmapFactory.decodeByteArray(data,0,data.length,info);
@@ -313,11 +466,11 @@ final class Library {
         if(cover){ww=w;hh=h;}
         Bitmap out=Bitmap.createBitmap(ww,hh,Bitmap.Config.ARGB_8888);
         Canvas canvas=new Canvas(out);canvas.drawColor(Color.WHITE);
-        int x=(ww-w)/2,y=(hh-h)/2;
+        int x=Math.round((ww-w)/2f),y=Math.round((hh-h)/2f);
         canvas.drawBitmap(source,null,new Rect(x,y,x+w,y+h),new Paint(Paint.FILTER_BITMAP_FLAG));
         source.recycle();
         int[] argb=new int[ww*hh];out.getPixels(argb,0,ww,0,0,ww,hh);out.recycle();
-        return new Art(ww,hh,Media.bits(argb,ww,hh,scatter));
+        return new Picture(ww,hh,argb);
     }
     ImageView imageView(Art art,int h){
         ImageView preview=new ImageView(a);preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -327,21 +480,234 @@ final class Library {
     }
     void image(boolean isCover,int slot){
         a.open("image/*",18*1024*1024,(data,name)->{
-            String[] options=isCover?new String[]{"完整封面 · 扩散抖动","完整封面 · 纯黑白"}:
-                new String[]{"完整照片 · 扩散抖动","完整照片 · 纯黑白","居中裁切 · 扩散抖动","居中裁切 · 纯黑白"};
-            a.choices("选择处理方式",options,mode->a.run("转换黑白图像",()->convert(data,isCover,mode>=2,mode%2==0),art->{
-                if(isCover){cover=art;a.select(FILES);}
-                else{
-                    if(!a.front)return;
-                    byte[] encoded;
-                    try{encoded=Media.photo(art.bits);}catch(Exception e){a.alert("无法转换",a.reason(e));return;}
-                    new AlertDialog.Builder(a).setTitle("照片预览    480 × 800").setView(imageView(art,314))
-                        .setNegativeButton("取消",null)
-                        .setNeutralButton("导出",(d,v)->a.save(file(PHOTO,Math.max(0,slot)),"application/octet-stream",encoded))
-                        .setPositiveButton("写入卡片",(d,v)->upload(PHOTO,slot,encoded,null)).show();
-                }
-            }));
+            if(isCover){
+                a.choices("封面效果",new String[]{"细腻扩散","黑白线稿"},
+                    mode->a.run("制作书封",()->convert(data,true,false,mode==0),art->{cover=art;a.select(FILES);}));
+                return;
+            }
+            a.run("正在读取图片",()->decode(data,false,false),pic->new PrintEditor(data,slot,pic).open());
         });
+    }
+    Spinner picker(LinearLayout panel,String name,String[] choices,int selected){
+        LinearLayout line=a.stack(false);
+        line.addView(a.text(name,14,FG,true),a.weighted());
+        Spinner spinner=new Spinner(a);
+        spinner.setContentDescription(name);
+        spinner.setMinimumHeight(a.dp(48));
+        spinner.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,choices));
+        spinner.setSelection(selected,false);
+        if(a.getResources().getConfiguration().screenWidthDp<=360||a.getResources().getConfiguration().fontScale>1.12){
+            TextView label=(TextView)line.getChildAt(0);
+            line.removeView(label);
+            panel.addView(label,a.fill(7));
+            line.addView(spinner,new LinearLayout.LayoutParams(-1,-2));
+        }else line.addView(spinner,new LinearLayout.LayoutParams(a.dp(184),-2));
+        panel.addView(line,a.fill(3));
+        return spinner;
+    }
+    LinearLayout editor(){
+        LinearLayout ui=a.stack(true);int x=a.dp(20);
+        ui.setPadding(x,a.dp(8),x,a.dp(12));
+        return ui;
+    }
+    ScrollView scrolling(LinearLayout ui){
+        ScrollView pane=new ScrollView(a);pane.addView(ui);return pane;
+    }
+    void editFrame(int chosen){
+        Air air=a.state;
+        if(!air.canPrint())return;
+        if(a.simulated&&!air.printPage())a.command(1,0);
+        else if(!air.printPage()){
+            a.confirm("请先打开相框","调整会作用在当前照片上。","打开相框",()->a.command(1,0));return;
+        }
+        LinearLayout ui=editor();
+        Spinner layout=picker(ui,"版式",Halftone.STYLE,chosen>=0?chosen:u(air.raw,133));
+        Spinner mode=picker(ui,"效果",Halftone.METHOD,u(air.raw,134));
+        a.label(ui,"应用后停止轮播，保留 TF 卡原图。",9);
+        new AlertDialog.Builder(a).setTitle("卡片上的画框").setView(scrolling(ui))
+            .setNegativeButton("取消",null).setPositiveButton("应用",(d,n)->{
+                if(a.front&&!a.busy&&a.state.canPrint()&&a.state.printPage())
+                    a.command(21,layout.getSelectedItemPosition()*16+mode.getSelectedItemPosition());
+            }).show();
+    }
+    /** Decode on the I/O worker, coalesce slider changes and never export
+     * a preview made with a previous selection. No Android network APIs. */
+    final class PrintEditor {
+        final byte[] data;
+        final int index;
+        final Picture[] sources=new Picture[2];
+        int request;
+        boolean visible;
+        byte[] fileBytes,sourceTones;
+        ImageView preview;
+        TextView status,proof,export,send;
+        SeekBar contrast;
+        Spinner fit,method,storage;
+        AlertDialog dialog;
+        final Runnable redraw=this::render;
+        final byte[] masterTones;
+        PrintEditor(byte[] bytes,int slot,Picture initial){
+            data=bytes;index=slot;sources[0]=initial;masterTones=null;
+        }
+        // Both callers have validated the file and CRC. Preserve the original
+        // quantised tones across successive edits on an already cropped print.
+        PrintEditor(byte[] bytes,int slot)throws IOException{
+            data=bytes;index=slot;masterTones=Halftone.unpack(bytes);
+        }
+        void open(){
+            if(!a.front)return;
+            LinearLayout ui=editor();
+            preview=new ImageView(a);preview.setContentDescription("转换后的黑白照片");
+            preview.setScaleType(ImageView.ScaleType.FIT_CENTER);preview.setBackgroundColor(SOFT);
+            ui.addView(preview,new LinearLayout.LayoutParams(-1,a.dp(
+                a.getResources().getConfiguration().screenHeightDp<735?164:214)));
+            status=a.label(ui,"",8);
+            proof=a.btn(ui,"对比效果",false,this::compare);
+            fit=picker(ui,"取景",masterTones==null?new String[]{"完整照片","居中裁切"}:new String[]{"已固定画幅"},0);
+            fit.setEnabled(masterTones==null);
+            method=picker(ui,"效果",Arrays.copyOfRange(Halftone.METHOD,1,5),masterTones==null?0:data[12]-1);
+            storage=picker(ui,"格式",new String[]{"可调 · BKG4","固定 · BKG1"},a.state.canPrint()?0:1);
+            storage.setEnabled(a.state.canPrint());
+            TextView caption=a.label(ui,"对比度  100%",6);
+            contrast=new SeekBar(a);contrast.setMax(30);contrast.setProgress(10);
+            contrast.setContentDescription("对比度");contrast.setMinimumHeight(a.dp(40));
+            ui.addView(contrast,a.fill(2));
+            export=a.btn(ui,"导出 BIN",false,()->{
+                if(fileBytes!=null){
+                    dialog.dismiss();
+                    a.save(file(PHOTO,Math.max(0,index)),"application/octet-stream",fileBytes);
+                }
+            });
+            if(!a.simulated)send=a.btn(ui,"写入卡片",true,()->{
+                if(fileBytes!=null){dialog.dismiss();upload(PHOTO,index,fileBytes,null);}
+            });
+            dialog=new AlertDialog.Builder(a).setTitle("相片预览").setView(scrolling(ui))
+                .setNegativeButton("取消",null).create();
+            dialog.setOnDismissListener(d->{visible=false;request++;a.main.removeCallbacks(redraw);});
+            dialog.show();visible=true;
+            AdapterView.OnItemSelectedListener listener=new AdapterView.OnItemSelectedListener(){
+                public void onItemSelected(AdapterView<?> host,View v,int pos,long id){schedule();}
+                public void onNothingSelected(AdapterView<?> host){}
+            };
+            fit.setOnItemSelectedListener(listener);method.setOnItemSelectedListener(listener);
+            storage.setOnItemSelectedListener(listener);
+            contrast.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+                public void onProgressChanged(SeekBar bar,int pos,boolean user){
+                    caption.setText("对比度  "+(50+5*pos)+"%");schedule();
+                }
+                public void onStartTrackingTouch(SeekBar bar){}
+                public void onStopTrackingTouch(SeekBar bar){}
+            });
+            schedule();
+        }
+        Bitmap proofBitmap(byte[] dots,int availableW,int availableH){
+            double scale=Math.min(1,Math.min(availableW/480.,availableH/800.));
+            int width=Math.max(1,(int)Math.round(scale*480)),height=Math.max(1,(int)Math.round(scale*800));
+            return Bitmap.createBitmap(Halftone.previewPixels(dots,width,height),width,height,Bitmap.Config.ARGB_8888);
+        }
+        void compare(){
+            if(!visible||sourceTones==null||!a.front)return;
+            final byte[] master=sourceTones;
+            final int pending=request;
+            a.enable(proof,false);
+            proof.setText("正在准备四种效果…");
+            a.worker.submit(()->{
+                Bitmap[] frames=new Bitmap[4];
+                try{
+                    for(int k=0;k<frames.length;k++){
+                        byte[] data=Halftone.raster(master,480,800,k+1);
+                        frames[k]=proofBitmap(data,240,400);
+                    }
+                }catch(Exception e){
+                    a.main.post(()->{
+                        if(visible&&!a.destroyed&&pending==request){ready(true);a.tell(a.reason(e));}
+                    });
+                    return;
+                }
+                a.main.post(()->{
+                    if(!visible||a.destroyed||pending!=request||!a.front){
+                        for(Bitmap bmp:frames)bmp.recycle();
+                        if(visible&&!a.destroyed&&pending==request)ready(true);
+                        return;
+                    }
+                    ready(true);chooseProof(frames);
+                });
+            });
+        }
+        void chooseProof(Bitmap[] frames){
+            LinearLayout ui=editor();
+            AlertDialog picker=new AlertDialog.Builder(a).setTitle("四种黑白效果")
+                .setView(scrolling(ui)).setNegativeButton("返回",null).create();
+            int gap=a.dp(5),selected=method.getSelectedItemPosition();
+            int height=Math.max(116,Math.min(212,a.getResources().getConfiguration().screenHeightDp/4));
+            for(int y=0;y<2;y++){
+                LinearLayout row=a.stack(false);row.setBaselineAligned(false);
+                for(int x=0;x<2;x++){
+                    final int k=2*y+x;
+                    if(x!=0)row.addView(new Space(a),new LinearLayout.LayoutParams(2*gap,0));
+                    LinearLayout tile=a.stack(true);
+                    tile.setPadding(gap,gap,gap,gap);
+                    tile.setBackground(a.solid(k==selected?SIGNAL:SOFT,k==selected?FG:LINE));
+                    ImageView picture=new ImageView(a);a.quiet(picture);
+                    picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    picture.setImageBitmap(frames[k]);
+                    tile.addView(picture,new LinearLayout.LayoutParams(-1,a.dp(height)));
+                    String caption=Halftone.METHOD[k+1];
+                    TextView label=a.text(caption,14,FG,true);label.setGravity(Gravity.CENTER);
+                    label.setMinHeight(a.dp(28));
+                    tile.addView(label,a.fill(3));
+                    tile.setContentDescription("选用"+caption);
+                    tile.setSelected(k==selected);tile.setFocusable(true);
+                    tile.setOnClickListener(v->{
+                        if(!a.front||!visible)return;
+                        picker.dismiss();
+                        if(selected!=k){method.setSelection(k);schedule();}
+                    });
+                    row.addView(tile,a.weighted());
+                }
+                ui.addView(row,a.fill(9));
+            }
+            picker.show();
+        }
+        void ready(boolean yes){
+            proof.setText("对比效果");
+            a.enable(export,yes);a.enable(proof,yes);
+            if(send!=null)a.enable(send,yes);
+        }
+        void schedule(){
+            if(!visible||a.destroyed)return;
+            request++;ready(false);fileBytes=sourceTones=null;status.setText("正在转换…");
+            a.main.removeCallbacks(redraw);
+            a.main.postDelayed(redraw,90);
+        }
+        void render(){
+            if(!visible||a.destroyed)return;
+            final int id=request,which=fit.getSelectedItemPosition(),m=1+method.getSelectedItemPosition();
+            final int value=50+5*contrast.getProgress();
+            final boolean packed=storage.getSelectedItemPosition()==0;
+            final int pw=preview.getWidth()>0?preview.getWidth():480;
+            final int ph=preview.getHeight()>0?preview.getHeight():preview.getLayoutParams().height;
+            a.worker.submit(()->{
+                try{
+                    byte[] tones;
+                    if(masterTones!=null)tones=Halftone.adjust(masterTones,value);
+                    else{
+                        if(sources[which]==null)sources[which]=decode(data,false,which!=0);
+                        tones=Halftone.luma(sources[which].argb,value);
+                    }
+                    byte[] encoded=packed?Halftone.pack(tones,m):Media.photo(Halftone.raster(tones,480,800,m));
+                    byte[] master=packed?Halftone.unpack(encoded):tones;
+                    Bitmap bitmap=proofBitmap(Halftone.preview(encoded),pw,ph);
+                    a.main.post(()->{
+                        if(!visible||a.destroyed||id!=request){bitmap.recycle();return;}
+                        preview.setImageBitmap(bitmap);fileBytes=encoded;sourceTones=master;
+                        status.setText("480 × 800    /    "+size(encoded.length));ready(true);
+                    });
+                }catch(Exception e){
+                    a.main.post(()->{if(visible&&id==request&&!a.destroyed)status.setText(a.reason(e));});
+                }
+            });
+        }
     }
     void artDialog(Art art,String title){
         new AlertDialog.Builder(a).setTitle(title).setView(imageView(art,302)).setPositiveButton("关闭",null).show();

@@ -6,7 +6,7 @@ static struct {
     uint8_t rx[208],tx[208],id,answer;
     unsigned received,sent,available;
     uint32_t link;
-    bool busy;
+    bool busy,image_ready;
     uint8_t *image_block; /* Owned by the update session, never a flash pointer. */
     unsigned image_size,image_pos,received_block;
 } lab;
@@ -23,7 +23,7 @@ static unsigned lab_expected(void)
 static void lab_write(const uint8_t *d,unsigned len){
     if(state.phase!=NET_LAB || len<3)return;
     if(!d[0]){
-        if(!lab.image_block || !lab_link() || !lab.busy || lab.available ||
+        if(!lab.image_ready || !lab.image_block || !lab_link() || !lab.busy || lab.available ||
            len<=6 || len>LAB_MAX || lab.id!=d[1])return;
         unsigned seq=d[2]+256u*d[3],off=d[4]+256u*d[5],size=len-6;
         if(seq!=lab.image_pos/LAB_CHUNK || off!=lab.received_block ||
@@ -46,7 +46,7 @@ static void lab_write(const uint8_t *d,unsigned len){
 }
 static unsigned lab_read(uint8_t *out){
     if(!lab_link())return 0;
-    if(lab.image_block && !lab.available){
+    if(lab.image_block && lab.image_ready && !lab.available){
         /* Progress only. The sender still requires the authenticated IKU1
          * messages for whole-image verification and for installation. */
         unsigned seq=lab.image_pos/LAB_CHUNK;
@@ -59,7 +59,13 @@ static unsigned lab_read(uint8_t *out){
     unsigned n=lab.available-lab.sent;if(n>18)n=18;
     out[0]=lab.answer;out[1]=(uint8_t)(lab.sent/18);
     memcpy(out+2,lab.tx+lab.sent,n);lab.sent+=n;
-    if(lab.sent==lab.available){lab.available=0;lab.sent=0;}
+    if(lab.sent==lab.available){
+        /* image_begin reserves the sink before the worker prepares the
+         * opening receipt. A fast central must see neither progress nor
+         * a writable sink until it consumes that receipt in full. */
+        if(lab.image_block && lab.available==48)lab.image_ready=true;
+        lab.available=0;lab.sent=0;
+    }
     return n+2;
 }
 bool net_lab_window(void){
@@ -126,7 +132,7 @@ bool net_lab_image_begin(uint8_t *chunk,unsigned bytes)
     bool ok=chunk && bytes && bytes<=3400u*1024u && lab_link() && lab.busy &&
         !lab.image_block && !lab.received && !lab.available;
     if(ok){
-        lab.image_block=chunk;lab.image_size=bytes;
+        lab.image_block=chunk;lab.image_size=bytes;lab.image_ready=false;
         lab.image_pos=lab.received_block=0;
     }
     rtos_unlock_mutex(&guard);
@@ -163,7 +169,7 @@ bool net_lab_image_accept(unsigned at)
 void net_lab_image_end(void)
 {
     rtos_lock_mutex(&guard);
-    lab.image_block=NULL;
+    lab.image_block=NULL;lab.image_ready=false;
     lab.received_block=lab.image_pos=lab.image_size=0;
     rtos_unlock_mutex(&guard);
 }

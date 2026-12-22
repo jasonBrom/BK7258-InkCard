@@ -10,6 +10,7 @@ here=Path(__file__).resolve().parent
 ap=here.parent/'project/ap'
 sys.path.insert(0,str(here.parent/'tools'))
 from prepare_reader import stage
+from camera import check_camera
 
 def png_chunk(kind,body):
     return struct.pack('>I',len(body))+kind+body+struct.pack('>I',zlib.crc32(kind+body))
@@ -62,7 +63,7 @@ def epub(cover=None,lock=False,stored=False):
     if lock:parts['META-INF/encryption.xml']='<encryption><CipherReference URI="OEBPS/book/B.xhtml"/></encryption>'
     return archive(parts,stored=stored)
 
-def palm(plain,*,version=6,compression=1,locked=False,body=None):
+def palm(plain,*,version=6,compression=1,locked=False,body=None,cover_tag=None):
     """Minimal big-endian PDB, one unencrypted text record."""
     h=bytearray(256 if version else 16)
     struct.pack_into('>HHIHHHH',h,0,compression,0,len(plain),1,4096,int(locked),0)
@@ -70,6 +71,14 @@ def palm(plain,*,version=6,compression=1,locked=False,body=None):
         h[16:20]=b'MOBI'
         for pos,value in [(20,240),(24,2),(28,65001),(36,version),(108,0xffffffff),(248,0xffffffff),(252,0xffffffff)]:
             struct.pack_into('>I',h,pos,value)
+    if cover_tag:
+        struct.pack_into('>I',h,108,2)
+        struct.pack_into('>I',h,128,64)
+        h+=struct.pack('>4sIIIII',b'EXTH',24,1,cover_tag,12,0)
+        pdb=bytearray(104)
+        pdb[60:68]=b'BOOKMOBI'
+        struct.pack_into('>HIIIIII',pdb,76,3,104,0,104+len(h),1,104+len(h)+len(plain),2)
+        return pdb+h+plain+jacket()
     pdb=bytearray(96)
     pdb[60:68]=b'BOOKMOBI' if version else b'TEXtREAd'
     struct.pack_into('>HIIII',pdb,76,2,96,0,96+len(h),1)
@@ -122,6 +131,24 @@ def run(folder):
         assert (folder/'cover').read_bytes()==(bytes(24)+b'\xff'*24)*288
         assert (folder/'title').read_text('utf8')=='雪线 & 风'
         assert (folder/'author').read_text('utf8')=='山岚'
+    with zipfile.ZipFile(io.BytesIO(epub(jacket()))) as zipped:
+        parts={k:zipped.read(k) for k in zipped.namelist()}
+    opf='OEBPS/pkg/file.opf'
+    base=parts[opf].replace(b' properties="cover-image"',b'').replace(b'cover.png',b'wind.png')
+    parts['OEBPS/pkg/wind.png']=parts.pop('OEBPS/pkg/cover.png')
+    parts[opf]=base.replace(b'</metadata>',b'<meta name="cover" content="c"/></metadata>')
+    read('epub',archive(parts),layout=(384,288))
+    parts[opf]=base.replace(b'</package>',b'<guide><reference type="cover" href="../pages/front.xhtml#id"/></guide></package>')
+    for wrapper in (b'<html><body><img src="../pkg/wind.png"/></body></html>',b'<svg><image xlink:href="../pkg/wind.png"/></svg>'):
+        parts['OEBPS/pages/front.xhtml']=wrapper
+        read('epub',archive(parts),layout=(384,288),interrupt=True)
+    for link in (b'../../../../wind.png',b'https://example.org/wind.png',b'front.xhtml',b''):
+        parts['OEBPS/pages/front.xhtml']=b'<img src="'+link+b'"/>'
+        read('epub',archive(parts))
+    parts[opf]=base.replace(b'wind.png',b'Cover.png')
+    parts['OEBPS/pkg/Cover.png']=parts.pop('OEBPS/pkg/wind.png')
+    read('epub',archive(parts),layout=(384,288))
+    read('docx',archive({'word/document.xml':b'<w:document><w:body><w:p><w:t>Library</w:t></w:p></w:body></w:document>','docProps/thumbnail.png':jacket()}),layout=(384,288))
     assert '路标' in read('epub',epub(jacket()[:-3]+b'xxx'))
     read('epub',epub(lock=True),error=5)
     read('epub',epub(stored=True).replace(b'ignored',b'altered'),error=4)
@@ -130,12 +157,35 @@ def run(folder):
     body='<html><body><h1>书页</h1><p>山间清风</p></body></html>'.encode()
     for kind,v in [('mobi',6),('azw',6),('azw3',8),('prc',6)]:
         assert '山间清风' in read(kind,palm(body,version=v),interrupt=True)
+    for v in (6,8):
+        for tag in (201,202):
+            read('mobi' if v==6 else 'azw3',palm(body,version=v,cover_tag=tag),layout=(384,288),interrupt=True)
+    print('PASS jacket-only metadata, EPUB 2/3, XHTML and SVG image references, DOCX thumbnail, MOBI and KF8 EXTH 201/202')
     assert '山间清风' in read('pdb',palm('山间清风'.encode(),version=0))
     assert 'abcabc X' in read('pdb',palm(b'abcabc X',version=0,compression=2,body=b'abc\x80\x18\xd8'))
     read('azw3',palm(body,version=8,locked=True),error=5)
     read('mobi',palm(body)[:-7],error=4)
     read('txt',b'A'*(4*1024*1024+1),error=3)
     read('txt',b'',error=8)
+    # The full repository also includes an optional, reproducible EPUB.
+    # Validate the embedded cover byte-for-byte, not just the dimensions.
+    sample=here.parents[1]/'examples/reader/folio.py'
+    if sample.is_file():
+        path=folder/'lighthouse.epub'
+        subprocess.run([sys.executable,'-B',sample,path],check=True,timeout=20)
+        with zipfile.ZipFile(path) as z:
+            info=z.infolist()[0]
+            assert info.filename=='mimetype' and not info.compress_type and z.testzip() is None
+            png=z.read('OPS/art/light.png')
+            assert png[12:16]==b'IHDR' and png[24:26]==bytes([1,0]) and png[37:41]==b'IDAT'
+            rows=zlib.decompress(png[41:41+int.from_bytes(png[33:37],'big')])
+            assert len(rows)==400*34 and not any(rows[::34])
+        text=read('epub',path.read_bytes(),layout=(264,400),interrupt=True)
+        assert text.index('回潮')<text.index('守灯人')<text.index('归航')
+        assert (folder/'title').read_text('utf8')=='雾线以北'
+        assert (folder/'author').read_text('utf8')=='山岚手记'
+        assert (folder/'cover').read_bytes()==b''.join(rows[i+1:i+34] for i in range(0,len(rows),34))
+        print('PASS lighthouse EPUB: 3 chapters and 105600 exact pixels')
     print(f'PASS {count} book cases, spine & entities, 5 PNG filters, indexed alpha, UTF-16, GBK, Word, FB2, PalmDOC, MOBI, KF8, truncation, encrypted books rejected, I/O interruption',flush=True)
 
 def disk(folder):
@@ -148,8 +198,9 @@ def disk(folder):
     data[82:90]=b'FAT32   '
     data[510:512]=b'\x55\xaa'
     pack(32*512,'IIII',0xffffff8,0xfffffff,0xfffffff,0xfffffff)
-    offsets=[632*512,633*512]
-    next_cluster=4
+    pack(32*512+16,'I',0xfffffff)
+    offsets=[632*512,633*512,634*512]
+    next_cluster=5
     def add(which,sfn,content,name='',attr=32):
         nonlocal next_cluster
         assert len(sfn)==11
@@ -166,7 +217,7 @@ def disk(folder):
                 data[off+1:off+11]=rec[:10];data[off+11]=15;data[off+13]=checksum
                 data[off+14:off+26]=rec[10:22];data[off+28:off+32]=rec[22:]
                 off+=32
-        first=next_cluster if attr!=16 else 3
+        first=next_cluster if attr!=16 else 4 if sfn.startswith(b"PHOTOS") else 3
         if content:
             n=(len(content)+511)//512
             for cluster in range(first,first+n):
@@ -178,6 +229,10 @@ def disk(folder):
         pack(off+26,'HI',first,len(content))
         offsets[which]=off+32
     add(0,b'BOOKS      ',b'',attr=16)
+    add(0,b'PHOTOS     ',b'',attr=16)
+    add(2,b'FIELD~1 PNG',jacket(),'山野的风.png')
+    add(2,b'IGNORED JPG',jacket(),attr=2)
+    add(2,b'OTHER   TXT',b'Not a photograph')
     add(0,b'ICB00   MD ',b'# hill')
     add(0,b'RIDGE~1 TXT','山风'.encode('gbk'),'山脊上的风.txt')
     add(0,b'NFC     TXT',b'tag')
@@ -228,4 +283,5 @@ if __name__=='__main__':
         folder=Path(tmp)
         cc,objs=compile_reader(folder,args.sdk.resolve(),args.sanitize)
         run(folder)
+        check_camera(folder)
         storage_test(folder,args.sdk.resolve(),cc,objs)

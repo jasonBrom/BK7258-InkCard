@@ -1,4 +1,5 @@
 {
+  "aggregate_crc32": "13219948",
   "face": "MiSans",
   "sources": {
     "Medium": "b03e98374e971594b0b7a9706d0704241f76e1b88556cdda79c5039ef8a638d1",
@@ -7,8 +8,8 @@
   "count": 29549,
   "extra": 1896,
   "bytes": 2127528,
-  "bitmap_sha256": "b761c1e8c276b0b3a6de18e1d2296501a5346f71c1161b53b2abebeafe501993",
-  "digits_sha256": "5eceaff4e058aaef4d292c58bc4358ffd680406039be7f97769946a83858c1fb",
+  "bitmap_sha256": "4c28f635d1da61cc4240c840bdb8847b4881fd61e37309247c7b4ee6b9b35f85",
+  "digits_sha256": "bf9a2a2987fc012b85998648c7d00192575a9483e40146934998c0e6d466b577",
   "missing_in_main_font": [
     "U+9FF0\u2013U+9FFF",
     "U+4DB6\u2013U+4DBF"

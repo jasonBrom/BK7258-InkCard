@@ -1,5 +1,5 @@
 import {useId,useState} from 'react'
-import {Activity,ArrowDownToLine,Cloudy,Mountain,Sprout,Droplets,Gauge,Thermometer,Wind,ChevronDown,Info,Radio,RefreshCw} from 'lucide-react'
+import {Activity,ArrowDownToLine,Cloudy,Mountain,ScanLine,Droplets,Gauge,Thermometer,Wind,ChevronDown,Info,Radio,RefreshCw} from 'lucide-react'
 import {Air,encoder,pageFor} from './protocol'
 import {save} from './desktop'
 import {Model} from './Model'
@@ -46,11 +46,11 @@ function Trend({log,m}:{log:Air[],m:Metric}){
       {[top,(top+bottom)/2,bottom].map((n,i)=><div key={i} className="gridline" style={{top:(i*50)+'%'}}><span>{fmt(n,d)}</span></div>)}
       <div className="plot" onPointerMove={e=>{const r=e.currentTarget.getBoundingClientRect();track((e.clientX-r.x)/r.width*100)}} onPointerLeave={()=>track(undefined)}>
         <svg viewBox="0 0 800 100" preserveAspectRatio="none" role="img" aria-label={metrics[m][0]+' '+fmt(lo,d)+' 至 '+fmt(hi,d)}>
-          <defs><linearGradient id={id} x1="0" x2="0" y1="0" y2="1"><stop stopColor="#aac63c" stopOpacity=".5"/><stop offset="1" stopColor="#d3ef76" stopOpacity=".03"/></linearGradient></defs>
+          <defs><linearGradient id={id} x1="0" x2="0" y1="0" y2="1"><stop stopColor="var(--signal)" stopOpacity=".72"/><stop offset="1" stopColor="var(--signal)" stopOpacity=".03"/></linearGradient></defs>
           {pieces.map((p,i)=>{
             const a=p.slice(1).split(' ')[0],b=p.split(/[LM]/).at(-1)!.split(' ')[0]
             return <g key={i}><path d={p+'L'+b+' 100L'+a+' 100Z'} fill={'url(#'+id+')'}/>
-              <path d={p} fill="none" vectorEffect="non-scaling-stroke" stroke="#272c1c" strokeWidth="2.25" strokeLinejoin="round" strokeLinecap="round"/></g>
+              <path d={p} fill="none" vectorEffect="non-scaling-stroke" stroke="var(--ink)" strokeWidth="2.25" strokeLinejoin="round" strokeLinecap="round"/></g>
           })}
         </svg>
         {v!=null&&<i className="point" style={{left:x(at.at)+'%',top:y(v)+'%'}}/>}
@@ -77,13 +77,14 @@ function Readings({m,set}:{m:Metric,set:(n:Metric)=>void}){
       <div className="levelPart">
         <div className="flexline"><strong>{grade.i<0?(last?'上次 '+reading(last,'iaq')+' · '+time(last.at):'等待有效样本'):'区间  '+grade.range}</strong><span>校准 {a.accuracy} / 3</span></div>
         <div className="bands">{['优','良','中','较差','差','很差','极差'].map((v,i)=><span className={grade.i===i?'cur':''} key={v}>{v}</span>)}</div>
-        <div className="sensorMeta"><i/>{previewing?'模拟传感器':'BME690'} <em/> {a.age<20000?'收到于 '+time(a.at):'读数已过期'}</div>
+        <div className="sensorMeta"><i/>{previewing?'模拟数据':a.age<20000?'最近更新':'读数已过期'} <em/> {a.age<20000?time(a.at):'—'}</div>
       </div>
     </div>
     <div className="sensors">{(['temperature','humidity','pressure','height','tvoc','eco2'] as Metric[]).map(k=>{
       const Icon=icons[k]
       return <button className={m===k?'active':''} key={k} onClick={()=>set(k)} aria-pressed={k===m}>
-        <div><Icon/>{metrics[k][0]}</div><strong>{reading(a,k)}</strong><small>{metrics[k][1]}</small>
+        <div><Icon/>{metrics[k][0]}{k==='height'&&a.checkHeight&&<span className="bg-base-200 px-1.5 py-0.5 text-[11px] font-medium text-base-content">复核</span>}</div>
+        <strong>{reading(a,k)}</strong><small>{metrics[k][1]}</small>
       </button>
     })}</div>
   </>
@@ -99,7 +100,8 @@ export function Home(){
   },{refresh:false})
   return <div className="homeGrid">
     <div className="homeColumn">
-      <section className="panel meterPanel"><div className="dashCap"><div><Sprout/> 环境读数</div><span className="micro">BME690 <em/> 3 S</span></div>
+      <section className="panel meterPanel" aria-label="环境读数">
+        <div className="dashCap"><div><ScanLine/> 环境读数</div><span className="micro">BME690 <em/> {a.running?'采集中':'3 s'}</span></div>
         <Readings m={m} set={set}/>
       </section>
       <Box heading="变化趋势" className="trendBox" action={<div className="inlineSet">
@@ -110,6 +112,8 @@ export function Home(){
         <div className="metricPicker"><label><i/>{metrics[m][0]}<ChevronDown/><select value={m} aria-label="趋势指标" onChange={e=>set(e.target.value as Metric)}>{metricKeys.map(k=><option key={k} value={k}>{metrics[k][0]}</option>)}</select></label>
           <span className="unit">{reading(a,m)} {metrics[m][1]}</span></div>
         <Trend log={trail} m={m}/>
+        {m==='height'&&a.checkHeight&&<a href="#settings" className="mt-3 flex items-center justify-between gap-2 bg-base-200 px-3 py-2 text-sm">
+          海拔基准需要复核，当前数值仅供参考。<strong className="shrink-0 underline">查看校准</strong></a>}
         <details className="note"><summary>读数说明</summary><p>{details[m]} 趋势只保留本次连接的最近 1,200 条读数，断开后清除。</p></details>
       </Box>
     </div>

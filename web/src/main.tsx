@@ -1,6 +1,6 @@
 import {createRoot} from 'react-dom/client'
 import {useEffect,useState} from 'react'
-import {Activity,ArrowRight,ArrowUpRight,BatteryCharging,BatteryMedium,Bluetooth,BookOpen,Box,ChevronsUp,ChevronRight,CircuitBoard,FlaskConical,Gamepad2,Github,Images,Link2,Menu,Nfc,PlugZap,Settings2,ShieldCheck,Unplug,Usb,Wifi,X} from 'lucide-react'
+import {Activity,ArrowRight,ArrowUpRight,BatteryCharging,BatteryMedium,Bluetooth,BookOpen,Box,ChevronsUp,CircuitBoard,FlaskConical,Gamepad2,Github,Images,Link2,Menu,Nfc,PlugZap,Settings2,ShieldCheck,Unplug,Usb,Wifi,X} from 'lucide-react'
 import {Overlays,InfoLink} from './ui'
 import {Provider,useCard} from './session'
 import {flash,power,source} from './data'
@@ -43,36 +43,38 @@ function Shell(){
   return <div className="shell">
     {drawer&&<button className="veil" aria-label="关闭菜单" onClick={()=>toggle(false)}/>}
     <aside className={'rail '+(drawer?'open':'')}>
-      <div className="brand"><img src="./mark.svg" alt=""/><span>InkCard<small>山 岚</small></span><button className="miniMenu" onClick={()=>toggle(false)} aria-label="关闭导航"><X/></button></div>
+      <div className="brand"><img width="41" height="41" className="object-contain" src="./mark.svg" alt=""/><span>InkCard<small>山岚  /  BK7258</small></span><button className="miniMenu" onClick={()=>toggle(false)} aria-label="关闭导航"><X/></button></div>
       <nav aria-label="管理菜单">
         {sections.map(([key,name,Icon],i)=><div key={key}>
           {[0,1,4,6].includes(i)&&<div className="category">{['工作台','内容管理','','','感知与连接','','系统'][i]}</div>}
           <a href={'#'+key} aria-current={page===i?'page':undefined} onClick={()=>toggle(false)}>
-            <Icon/>{name}<span>{page===i?<ChevronRight/>:String(i+1).padStart(2,'0')}</span>
+            <Icon/>{name}<span>{String(i+1).padStart(2,'0')}</span>
           </a>
         </div>)}
       </nav>
       <footer>
         <div className="localStatus"><ShieldCheck/> 本机处理</div>
         {isNative?<InfoLink path="">项目仓库</InfoLink>:<a href={source} target="_blank" rel="noreferrer"><Github/>项目仓库<ArrowUpRight/></a>}
-        <div className="micro">INKCARD&nbsp; / &nbsp;4.0.4</div>
+        <div className="micro flex items-center justify-between"><span>VER. 4.0.6</span><span>{isNative?'WINDOWS':'WEB'}</span></div>
       </footer>
     </aside>
     <div className="canvas">
       <header className="topbar"><div className="crumbs">
         <button className="miniMenu" onClick={()=>toggle(true)} aria-label="打开导航"><Menu/></button>
-        <CircuitBoard className="crumbIcon"/><strong>山岚</strong><span className="slash">/</span><span>BK7258</span>
+        <CircuitBoard className="crumbIcon"/><strong>山岚</strong><span className="slash">/</span><span>{isNative?'DESKTOP':'WEB'}</span>
         <div className={'state '+(!previewing?'linked':'')}><i/>{previewing?'模拟预览':issue?'连接异常':dev.link.name}</div>
       </div>
       <div className="rightBox">
         <span className="power" title={power(a)}><Power/>{flash(a)}</span>
-        <button className={'btn '+(previewing?'btn-neutral':'')} disabled={!!busy||connection} onClick={connect}>
+        <button className={'btn '+(previewing?'btn-primary':'btn-neutral')} disabled={!!busy||connection} onClick={connect}>
           {previewing?<><Link2/>连接设备</>:<><Unplug/>管理连接</>}
         </button>
       </div></header>
-      <main>
+      <main key={page}>
         <div className="pageHeading">
-          <div><h1>{sections[page][1]}</h1><span className="number mono">{sections[page][0].toUpperCase()} / 0{page+1}</span></div>
+          <div><span aria-hidden="true" className="number mono">{String(page+1).padStart(2,'0')}</span>
+            <h1>{sections[page][1]}</h1>
+            <span className="hidden font-mono text-xs tracking-[.14em] text-base-content/65 sm:inline-block">{sections[page][0].toUpperCase()}</span></div>
           <div className="unitStatus"><Device/>{previewing?'模拟数据 · 不写入设备':('固件 '+a.firmware+' · '+power(a))}</div>
         </div>
         {issue&&<div className="warn flexline" role="alert"><span>连接未更新 · {issue}</span><button className="btn btn-sm" disabled={!!busy} onClick={()=>run('重新读取',async()=>{await refresh()},{refresh:false})}>重试</button></div>}

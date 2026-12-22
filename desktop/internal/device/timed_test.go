@@ -68,9 +68,9 @@ func TestTimedWire(t *testing.T) {
 		c.CRC = crc32.ChecksumIEEE(w[:])
 		cs[i] = c
 	}
-	for k := 0; k < 9; k++ {
+	for k := 0; k < 11; k++ {
 		if k >= 3 {
-			req.Version = []string{"3.0.13", "4.0.0", "4.0.1", "4.0.2", "4.0.3", "4.0.4"}[k-3]
+			req.Version = []string{"3.0.13", "4.0.0", "4.0.1", "4.0.2", "4.0.3", "4.0.4", "4.0.5", "4.0.6"}[k-3]
 		}
 		x := timedBoard{mock: mock{cs: cs, req: req}, older: k == 1, early: k == 2}
 		var saved int

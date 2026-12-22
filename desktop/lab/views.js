@@ -63,7 +63,7 @@ function planOK(p){
 }
 function envHTML(){
  const a=live.Air||{},extra=live.Extra||{},online=live.Connected&&live.HasAir;
- if(online && ['3.0.9','3.0.10','3.0.11','3.0.12','3.0.13','4.0.0','4.0.1','4.0.2','4.0.3','4.0.4'].includes(extra.Version)){
+ if(online && ['3.0.9','3.0.10','3.0.11','3.0.12','3.0.13','4.0.0','4.0.1','4.0.2','4.0.3','4.0.4','4.0.5','4.0.6'].includes(extra.Version)){
  const m=currentAmbient();
  return section('环境读数',btn('view','空气监测','breeze','link','5'))+
  `<div class="metricgrid top16">${metric('温度',airFmt(m.t,2),'℃')}${metric('相对湿度',airFmt(m.h),'%')}${metric('IAQ',airFmt(m.iaq),m.gas?'L'+m.grade:'')}${metric('eCO₂ 估算',airFmt(m.eco,0),'ppm')}</div>
@@ -150,7 +150,7 @@ function distribution(){
  if(!labels.length)return empty('layers','先定义你的气味类别','设置 2–4 类，建议保留日常背景空气。未标记的原始指纹可在样本库手动标记。',btn('settings','设置类别','plus','primary'));
  const max=Math.max(...v.Training,...v.Testing,50);
  return `<div class="stack top16">${labels.map((name,i)=>`<div><div class="spread"><b>${esc(name)}　${i===project.Background?badge('背景'):''}</b><span class="hint">训练 ${v.Training[i]} 轮 / ${v.GroupsTrain[i]} 件　·　验证 ${v.Testing[i]} 轮 / ${v.GroupsTest[i]} 件</span></div>
- <div class="bar top8"><b style="width:${100*v.Training[i]/max}%"></b></div><div class="bar alt top8"><b style="width:${100*v.Testing[i]/max}%"></b></div></div>`).join('')}</div><div class="plotfoot"><span><i class="swatch"></i>训练轮次　<i class="swatch" style="background:#aa7f43"></i>独立验证轮次</span>已扣预热</div>`
+ <div class="bar top8"><b style="width:${100*v.Training[i]/max}%"></b></div><div class="bar alt top8"><b style="width:${100*v.Testing[i]/max}%"></b></div></div>`).join('')}</div><div class="plotfoot"><span><i class="swatch"></i>训练轮次　<i class="swatch" style="background:#c04816"></i>独立验证轮次</span>已扣预热</div>`
 }
 function conditionHTML(){
  if(!v.Conditions?.some(c=>c.Batches))return '';
@@ -256,7 +256,7 @@ function renderBoard(){
  if(usb)usb.disabled=live.Busy||!live.Connected||!x.Available||!x.Card||!r.Ready||$('target')?.value!=='new';
  $('deviceStatus').innerHTML=`<div class="card stack tight">${section('实板识别',badge(live.Connected?live.Port:'未连接',live.Connected?'green':''))}
  ${live.Connected?`<div class="hint">${esc(x.Version||'兼容协议')}　·　${x.Available?x.Card?'已检测到 TF 卡':'未检测到 TF 卡':'TF 读卡器模式'}</div>`:''}
- ${live.Busy&&live.Mode==='scan'&&['3.0.13','4.0.0','4.0.1','4.0.2','4.0.3','4.0.4'].includes(x.Version)?note('长时采集模型 3542FB99 会先预热，最长 138 秒。请保持环境不变。','warm'):''}
+ ${live.Busy&&live.Mode==='scan'&&['3.0.13','4.0.0','4.0.1','4.0.2','4.0.3','4.0.4','4.0.5','4.0.6'].includes(x.Version)?note('长时采集模型 3542FB99 会先预热，最长 138 秒。请保持环境不变。','warm'):''}
  ${live.Busy?progressHTML():`<div class="faint"><b>${live.Connected?esc((matched?("待复核 · 板端输出 "+result):result)||r.StateText||'尚未识别'):'等待连接卡片'}</b><p class="hint top8">${result?esc(r.Reference?'博世参考通道，非自训结果':'实板输出 · 通道 '+(r.Channel+1)):'短时暂停空气监测，使用卡片当前模型。'}</p></div>${btn('scan','运行一次板上识别','signal','wide','',!live.Connected||!r.Ready)}`}
  ${live.Connected&&x.Origin&&x.LoadedID&&x.Ticket===r.Ticket&&x.ScanState===r.State&&!r.Reference?`<div class="faint"><small>本次识别使用</small><h3 class="top8">${esc(x.Origin)}　<span class="mono">${esc(x.LoadedID)}</span></h3>${x.Attempts===2?note('TF 首次读取失败，第二次读取成功','warm'):''}${x.SourceNote?`<p class="hint top8">${esc(x.SourceNote)}</p>`:''}${x.ScanSummary?`<p class="hint top8">${esc(x.ScanSummary)}</p>`:''}</div>`:''}
  ${matched?note('试验模型曾把普通空气判为香薰，满分也可能误判。'+(review?' '+esc(review):''),'warm'):''}

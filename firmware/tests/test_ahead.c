@@ -7,12 +7,12 @@
 #undef storage_size
 #undef storage_read
 #undef storage_write
-#include "../project/ap/ui.c"
 
 static unsigned io_calls;
 int storage_size(const char *file){io_calls++;return fake_size(file);}
 bool storage_read(const char *f,void *p,unsigned n){io_calls++;return fake_read(f,p,n);}
 bool storage_write(const char *f,const void *p,unsigned n){io_calls++;return fake_write(f,p,n);}
+#include "../project/ap/ui.c"
 static uint8_t f[BADGE_FB_SIZE],other[BADGE_FB_SIZE],copy[BADGE_FB_SIZE];
 static char data[60000];
 static model_t state={.status=3,.page=BOOK_PAGE,.view=READING,.mv=3910};

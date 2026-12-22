@@ -9,7 +9,7 @@ static unsigned control_path(char name[16],unsigned type,unsigned slot)
 {
     if(type==PHOTO && slot<100){
         if(slot)snprintf(name,16,"IMG%03u.BIN",slot);else strcpy(name,"BADGE.BIN");
-        return BADGE_FB_SIZE+12;
+        return PHOTO_PACKED;
     }
     if(type==GAME && slot<IGP_SLOTS){snprintf(name,16,"G%02u.IGP",slot);return IGP_BYTES;}
     if(book_type(type) && slot<8){
@@ -74,7 +74,8 @@ static unsigned control_list(uint8_t *a)
         for(unsigned slot=0;slot<8;slot++)
             if(managed_book(type,slot)<book_count())a[69+type-ORIGINAL]|=(uint8_t)(1u<<slot);
     a[79]=(uint8_t)book_count();a[80]=book_list_cut();
-    a[81]=1;set32(a+84,book_revision());
+    a[81]=1;a[82]=1;a[83]=1; /* shelf, jacket, optional packed pixels */
+    set32(a+84,book_revision());
     return err;
 }
 /* Expose three display titles at a time, never arbitrary paths. These
@@ -129,7 +130,8 @@ static unsigned acceptable(unsigned type,const uint8_t *p,unsigned n)
         }
     }
     switch(type){
-    case PHOTO:return n==BADGE_FB_SIZE+12 && image_valid(p,p+12,n-12)?C_OK:C_FORMAT;
+    case PHOTO:return ((n==PHOTO_LEGACY && image_valid(p,p+12,n-12)) ||
+                        photo_packed_valid(p,n))?C_OK:C_FORMAT;
     case TXT:return book_valid_file(p,n)?C_OK:C_FORMAT;
     case COVER:{
         if(n<COVER_HEADER || memcmp(p,"ICV1",4) || le(p+4)!=badge_crc32(p+8,n-8))return C_FORMAT;
@@ -162,9 +164,52 @@ static void receipt(uint8_t *a,unsigned pos)
 {
     set32(a+4,pos);set32(a+8,transfer.n);set32(a+12,transfer.crc);
 }
+#include "jacket_pack.h"
+/* D13 makes one read-only ICJ1/ICJ2 reply from an existing catalogue row.
+ * No file path, book text or position write is accepted. Snapshot before
+ * D8 streaming so page changes cannot mutate the payload in transit. */
+static unsigned jacket_preview(model_t *m,const uint8_t *q,unsigned peer,uint8_t *a,bool *redraw)
+{
+    unsigned i=q[3];
+    if(q[2]!=JACKET_DATA || i>=book_count() || le(q+12)>1u)return C_RANGE;
+    if(!catalog_current(q))return C_CHANGED;
+    if(transfer.p)return C_OCCUPIED;
+    unsigned flags=book_jacket_step(i,1);
+    if((flags&BOOK_PREVIEW_DRAW) && m->page==BOOK_PAGE &&
+       (m->view==BOOK_LIST || m->view==ROOT))*redraw=true;
+    if(!catalog_current(q) || i>=book_count())return C_CHANGED;
+    const book_card_t *b=book_jacket(i);
+    const char *title=b && b->title[0]?b->title:book_list_title(i);
+    const char *author=b?b->author:"";
+    unsigned nt=strlen(title),na=strlen(author);
+    unsigned w=b && b->pixels?b->width:0,h=b && b->pixels?b->height:0;
+    if(!nt || nt>COVER_TITLE || na>COVER_AUTHOR || w>COVER_WIDTH || h>COVER_HEIGHT || (!w)!=(!h))return C_FORMAT;
+    unsigned image=((w+7u)/8u)*h,n=COVER_HEADER+nt+na+image;
+    uint8_t *p=psram_malloc(n);
+    if(!p)return C_MEMORY;
+    memset(p,0,COVER_HEADER);
+    memcpy(p,"ICJ1",4);
+    set32(p+4,le(q+4));set32(p+8,le(q+8));set32(p+12,i);
+    set32(p+16,book_list_bytes(i));set32(p+20,w|(h<<16));
+    p[24]=(uint8_t)nt;p[25]=(uint8_t)na;
+    memcpy(p+COVER_HEADER,title,nt);
+    memcpy(p+COVER_HEADER+nt,author,na);
+    if(image){
+        uint8_t *out=p+COVER_HEADER+nt+na;
+        unsigned used=q[12]?jacket_pack(out,b->pixels,image,(w+7u)/8u):0;
+        if(used){p[3]='2';n=n-image+used;}
+        else memcpy(out,b->pixels,image);
+    }
+    transfer.p=p;transfer.n=n;transfer.uploading=false;transfer.position=0;
+    transfer.epoch=le(q+4);transfer.peer=peer;transfer.type=JACKET_DATA;transfer.slot=i;
+    transfer.crc=badge_crc32(p,n);transfer.time=rtos_get_time();
+    receipt(a,0);
+    return C_OK;
+}
 static unsigned block(const uint8_t *q,unsigned peer,uint8_t *a)
 {
     if(!owns(q,peer))return C_CHANGED;
+    if(transfer.type==JACKET_DATA && transfer.epoch!=card_change_count())return C_CHANGED;
     unsigned pos=le(q+4);
     if(pos>=transfer.n)return C_RANGE;
     unsigned n=transfer.n-pos;if(n>CHUNK)n=CHUNK;

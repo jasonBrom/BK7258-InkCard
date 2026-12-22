@@ -12,9 +12,9 @@ export function sample(i:number){
 export function simulated(i:number) {
   const r=packet(0);r[3]=1
   const d=sample(i)
-  const values=[0x40004,i+1,1220,319,1,3945,Math.round(d.temp*100),Math.round(d.rh*100),Math.round(d.pressure*100),Math.round(d.gas*1000),d.iaq*10,143,716,10,3600000+i*3000]
+  const values=[0x40006,i+1,1220,319|16384,1,3945,Math.round(d.temp*100),Math.round(d.rh*100),Math.round(d.pressure*100),Math.round(d.gas*1000),d.iaq*10,143,716,10,3600000+i*3000]
   values.forEach((x,k)=>put(r,4+k*4,x))
-  r[67]=3;r[69]=1+8;r[71]=1;put(r,72,101325);r[77]=2;r[78]=1
+  r[67]=3;r[69]=1+8;r[71]=1;put(r,72,101325);r[77]=2;r[78]=1;r[135]=1;put(r,140,Math.round((1013.25-d.pressure)*83))
   return r
 }
 export class Demo implements Link {
@@ -23,6 +23,8 @@ export class Demo implements Link {
   private page=0
   private view=0
   private picture=0
+  private style=0
+  private method=0
   private files=new Map<number,Uint8Array>()
   private temp?:{k:number,b:Uint8Array,pos:number,crc:number,read:boolean}
   private revision=1
@@ -39,7 +41,7 @@ export class Demo implements Link {
       return r
     }
     if(op===0){
-      const a=simulated(this.i++);a[64]=this.page;a[65]=this.view;a[76]=this.picture
+      const a=simulated(this.i++);a[64]=this.page;a[65]=this.view;a[76]=this.picture;a[133]=this.style;a[134]=this.method
       a[182]=this.books().length
       a[77]=2+[...this.files.keys()].filter(k=>k>>8===1).length
       return a
@@ -56,6 +58,12 @@ export class Demo implements Link {
       return r
     }
     if(op===1){
+      if(type===21){
+        if(this.page!==1||![0,2,41].includes(this.view))r[1]=2
+        else if(slot>=64||(slot&15)>4)r[1]=3
+        else{this.style=slot>>4;this.method=slot&15;this.view=2}
+        return r
+      }
       if(type===19||type===20)throw new Error('请连接卡片后阅读原书')
       if([0,1,2,3,4,5,6,7,10,11,15,16].includes(type)){
         this.page=type===16||type===10?0:type===11?1:type===15?3:type;this.view=type===16?25:type===10?1:0

@@ -11,7 +11,7 @@ import java.util.zip.CRC32;
  * serialized by the caller, including the complete lifetime of a TF transfer. */
 final class Card {
     static final int PHOTO=1, BOOK=2, COVER=3, GAME=4, NFC=5, MODEL=6, AIR=7, CLIMATE=8;
-    static final int[] LIMIT={0,48012,2*1024*1024,19420,256,48,2141,4*1024*1024,4*1024*1024,0,
+    static final int[] LIMIT={0,Halftone.PACKED,2*1024*1024,19420,256,48,2141,4*1024*1024,4*1024*1024,0,
         4194304,4194304,4194304,4194304,4194304,4194304,4194304,4194304,4194304,4194304};
     static final String[] EXT={"EPUB","MOBI","AZW3","AZW","HTML","FB2","DOCX","MD","TXT","PDB"};
     static boolean original(int type){return type>=10&&type<10+EXT.length;}
@@ -96,6 +96,8 @@ final class Card {
             volts=get(a,24);ip=string(a,80,16);voice=u(a,69);beacon=a[68]!=0;qnh=get(a,72);
             power=(a[20]&1)!=0;charging=(a[20]&3)==3;paused=(flags&64)!=0;
         }
+        boolean canPrint(){return (raw[135]&1)!=0&&u(raw,133)<Halftone.STYLE.length&&u(raw,134)<Halftone.METHOD.length;}
+        boolean printPage(){return page==1&&(view==0||view==2||view==41);}
         boolean fresh(){return unsigned(get(raw,12))<20000;}
         boolean valid(int bit){return fresh()&&(flags&(1<<bit))!=0;}
         String metric(int i){
@@ -105,6 +107,7 @@ final class Card {
             switch(i){
                 case 0:return ""+Math.round(x/10f);
                 case 1:case 2:case 3:return fmt("%.1f",x/100.0);
+                case 4:return (flags&16384)!=0?fmt("%.1f",get(raw,140)/10.0):Integer.toString(x);
                 case 7:return fmt("%.1f",x/1000.0);
                 default:return ""+x;
             }
@@ -140,6 +143,8 @@ final class Card {
         int size(int type){return original(type)?0:get(raw,32+type*4);}
         boolean originals(){return raw[68]==1;}
         boolean catalog(){return raw[81]==1;}
+        boolean jackets(){return catalog()&&raw[82]==1;}
+        boolean packedJackets(){return raw[83]==1;}
         int books(){return u(raw,79);}
         boolean cut(){return raw[80]!=0;}
         byte[] bind(byte[] q)throws IOException{
@@ -177,6 +182,72 @@ final class Card {
         require(index>=0&&index<source.books(),"请选择书架内的书");
         send(source.bind(packet(1,20,index)));
     }
+    static final class Jacket {
+        final String title,author;
+        final int width,height;
+        final byte[] pixels;
+        private static byte[] unpack(byte[] b,int at,int stride,int size)throws IOException{
+            byte[] out=new byte[size];
+            int p=0;
+            while(at<b.length){
+                int code=u(b,at++),n=code<128?code+1:257-code;
+                require(code!=128&&n<=size-p&&at+(code<128?n:1)<=b.length,"封面压缩数据超出范围");
+                if(code<128){System.arraycopy(b,at,out,p,n);at+=n;}
+                else Arrays.fill(out,p,p+n,b[at++]);
+                p+=n;
+            }
+            require(p==size,"封面压缩数据不完整");
+            for(int i=stride;i<size;i++)out[i]^=out[i-stride];
+            return out;
+        }
+        Jacket(byte[] b,Index shelf,Entry entry)throws IOException{
+            require(b.length>=28&&b.length<=LIMIT[COVER],"封面数据无效");
+            boolean packed=shelf.packedJackets()&&get(b,0)==0x324a4349;
+            require(packed||get(b,0)==0x314a4349,"封面格式不支持");
+            require(get(b,4)==get(shelf.raw,8)&&get(b,8)==get(shelf.raw,84)&&get(b,12)==entry.index&&
+                get(b,16)==entry.size,"书架内容已变化，请刷新");
+            width=word(b,20);height=word(b,22);
+            int nt=u(b,24),na=u(b,25),offset=28+nt+na;
+            int stride=(width+7)/8,size=stride*height;
+            require(nt>0&&nt<=120&&na<=72&&word(b,26)==0&&width<=384&&height<=400&&
+                (width==0)==(height==0)&&(packed?offset<b.length&&b.length<offset+size:offset+size==b.length),
+                "封面尺寸或文字长度有误");
+            title=strict(b,28,nt);author=strict(b,28+nt,na);
+            pixels=packed?unpack(b,offset,stride,size):Arrays.copyOfRange(b,offset,b.length);
+        }
+    }
+    /* The six visible rows share a small, connection-local thumbnail cache.
+     * Retain only already verified jacket bytes; never save them to disk. */
+    private static final class Preview {
+        final Index shelf;
+        final Entry row;
+        final Jacket image;
+        Preview(Index i,Entry e,Jacket j){shelf=i;row=e;image=j;}
+        boolean matches(Index i,Entry e){
+            return i.jackets()&&i.books()==shelf.books()&&
+                get(i.raw,8)==get(shelf.raw,8)&&get(i.raw,84)==get(shelf.raw,84)&&
+                e.index==row.index&&e.type==row.type&&e.slot==row.slot&&
+                e.size==row.size&&row.title.equals(e.title);
+        }
+    }
+    private final Preview[] previews=new Preview[6];
+    void forgetJackets(){Arrays.fill(previews,null);}
+    void remember(Index i,Entry e,Jacket j){previews[e.index%previews.length]=new Preview(i,e,j);}
+    Jacket preview(Index i,Entry e){
+        Preview hit=previews[e.index%previews.length];
+        return hit!=null&&hit.matches(i,e)?hit.image:null;
+    }
+
+    Jacket jacket(Index source,Entry entry,Progress bar)throws Exception{
+        require(source.jackets()&&entry.index>=0&&entry.index<source.books(),"书架已变化或固件不支持封面");
+        byte[] q=source.bind(packet(13,20,entry.index));
+        if(source.packedJackets())put(q,12,1);
+        return new Jacket(exchangeFile(q,LIMIT[COVER],null,false,bar),source,entry);
+    }
+    void showJacket(Index source,int index)throws Exception{
+        require(source.jackets()&&index>=0&&index<source.books(),"书架已变化或固件不支持封面");
+        send(source.bind(packet(1,22,index)));
+    }
     static int slots(int t){return t==PHOTO?100:t==GAME?16:original(t)?8:1;}
     static String file(int type,int slot){
         if(original(type))return fmt("ICB%02d.%s",slot,EXT[type-10]);
@@ -193,12 +264,16 @@ final class Card {
             Media.validate(type,src);
             q[4]=(byte)(replace?1:0);put(q,8,src.length);put(q,12,crc(src));
         }
+        return exchangeFile(q,LIMIT[type],src,remove,bar);
+    }
+    private byte[] exchangeFile(byte[] q,int limit,byte[] src,boolean remove,Progress bar)throws Exception{
+        boolean upload=src!=null;
         byte[] a=send(q);
         boolean close=true;
         try{
             int size=get(a,8),sum=get(a,12);
-            require(size>0&&size<=LIMIT[type]&&(!upload||size==src.length&&get(q,12)==sum),"文件清单不匹配");
-            byte[] b=packet(remove?9:upload?5:8,type,slot);
+            require(size>0&&size<=limit&&(!upload||size==src.length&&get(q,12)==sum),"文件清单不匹配");
+            byte[] b=packet(remove?9:upload?5:8,u(q,2),u(q,3));
             put(b,8,size);put(b,12,sum);
             if(remove){copy(b,16,utf("REMOVE"));send(b);close=false;return new byte[0];}
             byte[] out=upload?src:new byte[size];bar.tick(0,size);

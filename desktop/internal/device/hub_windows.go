@@ -363,7 +363,7 @@ func (h *Hub) exchange(ctx context.Context, q Frame, pair bool, show func(string
 		return reply, errors.New("仅允许设备管理和气体实验通道")
 	}
 	timeout := 15 * time.Second
-	if q[0] == 'D' && (q[1] == 6 || q[1] == 7 || (q[1] == 1 && (q[2] == 15 || q[2] == 19 || q[2] == 20))) {
+	if q[0] == 'D' && (q[1] == 6 || q[1] == 7 || q[1] == 13 || (q[1] == 1 && (q[2] == 15 || q[2] == 19 || q[2] == 20 || q[2] == 22))) {
 		timeout = 98 * time.Second
 	}
 	if pair {

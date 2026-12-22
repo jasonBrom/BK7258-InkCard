@@ -34,7 +34,16 @@ static void transfer(unsigned n,unsigned mtu)
     assert(!net_lab_image_begin(NULL,n) && !net_lab_image_begin(chunk,0));
     assert(!net_lab_image_begin(chunk,3400u*1024+1) && net_lab_image_begin(chunk,n));
     assert(!net_lab_image_begin(chunk,n));
+    /* Poll and send before the OTA worker posts the phase-zero receipt.
+     * Reserve the buffer, but do not offer it to the client yet. */
+    frame[1]=45;
+    for(unsigned i=0;i<32;i++){
+        assert(!lab_read(part));
+        lab_write(frame,7);
+        assert(!lab.received_block);
+    }
     chunks(48);
+    assert(lab.image_ready);
     for(unsigned at=0;at<n;at+=4096){
         unsigned seq=at/4096,count=(n-at>4096?4096:n-at)+16;
         memset(chunk,0,sizeof chunk);

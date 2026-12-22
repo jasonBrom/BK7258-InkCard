@@ -1,0 +1,113 @@
+package dev.inkcard.link;
+
+import java.io.IOException;
+import java.util.Arrays;
+import static dev.inkcard.link.Card.*;
+
+/** Same integer kernels and BKG4 nibble order as the firmware.
+ * Does not depend on Android. Unit tests compare the whole 480×800 panel. */
+final class Halftone {
+    static final int PACKED=192016;
+    static final String[] STYLE={"满屏","留白","题签","负片"};
+    static final String[] METHOD={"随文件","细腻扩散","有序网点","柔和颗粒","黑白线稿"};
+    private static final int[] GRID={0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5};
+
+    static byte[] luma(int[] argb,int contrast){
+        byte[] result=new byte[argb.length];
+        for(int i=0;i<argb.length;i++){
+            int p=argb[i];
+            int y=(54*((p>>16)&255)+183*((p>>8)&255)+19*(p&255)+128)>>8;
+            int l=255-((255-y)*(p>>>24)+127)/255;
+            result[i]=(byte)Math.max(0,Math.min(255,Math.round((l-128)*contrast/100.0)+128));
+        }
+        return result;
+    }
+
+    static byte[] adjust(byte[] master,int contrast){
+        if(contrast<50||contrast>200||master.length!=480*800)throw new IllegalArgumentException("参数不在相册范围内");
+        if(contrast==100)return master;
+        byte[] tones=new byte[master.length];
+        for(int i=0;i<master.length;i++)
+            tones[i]=(byte)Math.max(0,Math.min(255,Math.round((u(master,i)-128)*contrast/100.0)+128));
+        return tones;
+    }
+
+    static byte[] raster(byte[] tones,int w,int h,int mode){
+        if(w<1||h<1||w>480||h>800||tones.length!=w*h||mode<1||mode>4)
+            throw new IllegalArgumentException("无效的相片参数");
+        int pitch=(w+7)/8;
+        byte[] result=new byte[pitch*h];
+        Arrays.fill(result,(byte)255);
+        short[][] row=new short[3][w+4];
+        boolean flow=mode==1||mode==3;
+        for(int y=0;y<h;y++){
+            short[] r=row[y%3],next=row[(y+1)%3],last=row[(y+2)%3];
+            int step=flow&&(y&1)!=0?-1:1;
+            for(int j=0;j<w;j++){
+                int x=step>0?j:w-j-1,k=x+2;
+                int v=u(tones,y*w+x)+r[k]/16;
+                int pivot=mode==2?8+16*GRID[y%4*4+x%4]:128;
+                if(v<pivot)result[y*pitch+(x>>3)]&=~(128>>(x&7));
+                if(!flow)continue;
+                int error=v-(v>=128?255:0);
+                if(mode==1){
+                    r[k+step]+=7*error;
+                    next[k-step]+=3*error;next[k]+=5*error;next[k+step]+=error;
+                }else{
+                    r[k+step]+=2*error;r[k+2*step]+=2*error;
+                    next[k-step]+=2*error;next[k]+=2*error;next[k+step]+=2*error;
+                    last[k]+=2*error;
+                }
+            }
+            Arrays.fill(r,(short)0);
+        }
+        return result;
+    }
+
+    // Integrate the actual ink coverage. Sampling individual pixels while
+    // shrinking an ordered screen creates low-frequency interference.
+    static int[] previewPixels(byte[] bits,int width,int height){
+        final int w=480,h=800;
+        if(width<1||height<1||width>w||height>h||bits.length!=w*h/8)
+            throw new IllegalArgumentException("无效的预览大小");
+        int[] pixels=new int[width*height];
+        for(int y=0;y<height;y++)for(int x=0;x<width;x++){
+            int top=y*h,bottom=top+h,left=x*w,right=left+w,white=0;
+            for(int row=top/height;row*height<bottom;row++){
+                int weight=Math.min(bottom,(row+1)*height)-Math.max(top,row*height);
+                for(int col=left/width;col*width<right;col++){
+                    if((bits[row*(w/8)+(col>>3)]&(128>>(col&7)))!=0)
+                        white+=weight*(Math.min(right,(col+1)*width)-Math.max(left,col*width));
+                }
+            }
+            int gray=(255*white+w*h/2)/(w*h);
+            pixels[y*width+x]=0xff000000|(gray*0x010101);
+        }
+        return pixels;
+    }
+
+    static byte[] pack(byte[] tones,int method)throws IOException{
+        require(tones.length==480*800&&method>=1&&method<=4,"BKG4 转换参数无效");
+        byte[] b=new byte[PACKED];
+        copy(b,0,utf("BKG4"));put(b,4,480|(800<<16));b[12]=(byte)method;
+        for(int i=0;i<tones.length;i+=2)b[16+(i>>1)]=(byte)((u(tones,i)+8)/17*16+(u(tones,i+1)+8)/17);
+        put(b,8,crc(b,12,b.length-12));
+        return b;
+    }
+
+    static byte[] preview(byte[] data)throws IOException{
+        Media.validate(PHOTO,data);
+        if(data.length!=PACKED)return Arrays.copyOfRange(data,12,data.length);
+        return raster(unpack(data),480,800,data[12]);
+    }
+    static byte[] unpack(byte[] data)throws IOException{
+        require(data.length==PACKED,"仅 BKG4 包含可调明暗数据");
+        byte[] tones=new byte[480*800];
+        for(int i=16,k=0;i<data.length;i++){
+            tones[k++]=(byte)((u(data,i)>>4)*17);
+            tones[k++]=(byte)((data[i]&15)*17);
+        }
+        return tones;
+    }
+    private Halftone(){}
+}

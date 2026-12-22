@@ -1,15 +1,16 @@
-"""Generate InkCard 3.x one-bit UI font resources from the official MiSans TTFs.
+"""Generate InkCard one-bit UI font resources from the official MiSans TTFs.
 
 Point --fonts at MiSans/ttf from https://hyperos.mi.com/font/zh/download/
 No font or font installer is downloaded by this script. Use the supplied
 generated resources for an ordinary build. Regeneration needs Pillow and
-fontTools. Both the normal and dense glyph paths inspect full ink extents.
+NumPy and fontTools. Both the normal and dense glyph paths inspect full ink extents.
 """
 import argparse,hashlib,json,io,re
 from pathlib import Path
 from PIL import Image, ImageFont, ImageDraw
 from fontTools.ttLib import TTFont
-from compress_font import pack,data,native_stream,load_probs,digit_stream,latin_stream
+from ink_grid import strike
+from compress_font import pack,compress,encode,data,native_stream,load_probs,digit_stream,latin_stream
 folder=Path(__file__).resolve().parent
 ap=folder.parent/"project/ap"
 HASH={
@@ -19,6 +20,7 @@ HASH={
 cli=argparse.ArgumentParser(description=__doc__)
 cli.add_argument('--fonts',required=True,type=Path)
 cli.add_argument('--labels-only',action='store_true')
+cli.add_argument('--art',action='store_true',help='Rebuild artwork from original local PNG sources instead of retaining the shipped images')
 cli.add_argument('--refit',type=Path,help='Path to the optional glyph_fit.cpp executable')
 args=cli.parse_args()
 source={style:(args.fonts/('MiSans-'+style+'.ttf')).read_bytes() for style in HASH}
@@ -57,6 +59,62 @@ def cell(ch,style,px,w,h,threshold=105,gutter=1):
     if not any(raw):raise ValueError(('thin',ch,size))
     return raw
 
+def glyph(ch,style,px,size):
+    base = round(.82*size) if ord(ch)<128 or ch in "，。、；：！？“”‘’《》（）,.!?;:…+-/%°℃·％" else None
+    return strike(ch,style,px,size,size,font,base,115 if size<=24 else 119)
+
+def reader_face(probs,meta,ui):
+    """Common reading glyphs at native 32 px, with 24 px universal fallback."""
+    cells=set(ui+'，。？！「」《》：；、·（）‘’“”…—【】')
+    # GB 2312 level 1, in code-point order on the card.
+    for row in range(0xb0,0xd8):
+        for col in range(0xa1,0xff):
+            c=bytes((row,col)).decode('gb2312',errors='ignore')
+            if c and ord(c) in cmap:cells.add(c)
+    chars=sorted(c for c in cells if ord(c) in cmap)
+    stream=bytearray()
+    offsets=[0]
+    raw=hashlib.sha256()
+    for ch in chars:
+        tile=glyph(ch,'Medium',30,32)
+        raw.update(tile)
+        stream.extend(encode(tile,32,probs))
+        offsets.append(len(stream))
+    meta['reader32']=dict(glyphs=len(chars),sha256=raw.hexdigest())
+    with (ap/'mi_reading.inc').open('w',encoding='ascii',newline='\n') as f:
+        f.write('/* MiSans. See licenses/MiSans.txt. */\n')
+        f.write('static const unsigned short prose_chars[]={'+','.join(str(ord(c))for c in chars)+'};\n')
+        f.write('static const unsigned int prose_index[]={'+','.join(map(str,offsets))+'};\n')
+        f.write(data('prose32',stream))
+    print('Reading 32 px',len(chars),'cells,',len(stream)+4*len(offsets)+2*len(chars),'bytes')
+
+def headline_faces(meta):
+    # Size-specific strikes for the most common large headings. Each entry
+    # is addressed directly, without a second decompression or a scaled stem.
+    repertoire = {
+        36:'一另城市的面中临习书偏关到动化卡变启失学对已度开待忘快慢手找持授接时景未本机权核气波温湿点热片码确移等籍络续缓网背认记语败过连通速配阻降音下刷在小显智样正翻读采阅集页扫描封存相册',
+        40:'下中准到原声备始待接散数景校检气测热等背试读近阻降音异常采集稳定值传感器校打开就绪设置',
+        48:'°功置能设封面暂无载入书籍气体识别',
+        56:'',64:'山岚'}
+    keys=[];offsets=[];bits=bytearray()
+    for h,chars in repertoire.items():
+        ascii='0123456789-./%+'+('CDEIMOadknr' if h==36 else 'CPhakIndr' if h in (48,56) else '')
+        for ch in sorted(set(chars+ascii)):
+            if ord(ch) not in cmap:continue
+            keys.append((h<<16)+ord(ch));offsets.append(len(bits))
+            if ord(ch)<128:
+                bits.extend(strike(ch,'Demibold',.85*h,h//2,h,font,round(.82*h),119))
+            else:
+                bits.extend(glyph(ch,'Demibold',h*.92,h))
+    assert len(bits)<65536
+    with (ap/'mi_titles.inc').open('w',encoding='ascii',newline='\n')as f:
+        f.write('/* MiSans. See licenses/MiSans.txt. */\n')
+        f.write('static const unsigned int title_keys[]={'+','.join(map(str,keys))+'};\n')
+        f.write('static const unsigned short title_offset[]={'+','.join(map(str,offsets+[len(bits)]))+'};\n')
+        f.write(data('title_bits',bits))
+    meta['headings']=dict(glyphs=len(keys),size=len(bits),sha256=hashlib.sha256(bits).hexdigest())
+    print('Headers',len(keys),'cells,',len(bits)+6*len(keys)+2,'bytes')
+
 def labels():
     # System labels use separate optical sizes. Arbitrary book characters
     # and chats use the full, compressed 24 px face. No installed fonts.
@@ -75,7 +133,7 @@ def labels():
         # Direct one-bit strikes. The common UI face stays separate from prose.
         for size,px in [(20,18),(22,20),(24,22),(28,26),(32,29)]:
             style='Demibold'
-            bits=b''.join(cell(c,style,px,size,size,106 if size<=24 else 108) for c in cn)
+            bits=b''.join(glyph(c,style,px+.5,size) for c in cn)
             meta[str(size)]=dict(glyphs=len(cn),sha256=hashlib.sha256(bits).hexdigest())
             f.write(native_stream(bits,size,probs))
         meta['latin']={}
@@ -86,21 +144,12 @@ def labels():
             bits=bytearray()
             for cp in chars:
                 ch=chr(cp)
-                source=cell(ch,style,round(size*(.87 if size==44 else .82)),size,size,96)
-                im=Image.frombytes('1',(size,size),source)
-                b=im.getbbox()
-                if b:
-                    gray=im.crop((b[0],0,b[2],size)).convert('L')
-                    if gray.width>w-1:
-                        gray=gray.resize((w-1,size),Image.Resampling.LANCZOS)
-                    out=Image.new('L',(w,size),0)
-                    out.paste(gray,((w-gray.width)//2,0))
-                    piece=out.point(lambda k:255 if k>=96 else 0,'1').tobytes()
-                    assert any(piece),(size,ch)
-                    bits.extend(piece)
-                else:bits.extend(bytes((w+7)//8*size))
+                bits.extend(strike(ch,style,size*(.87 if size>=40 else .83),
+                                  w,size,font,round(.82*size),112 if size<=20 else 118))
             meta['latin'][str(size)]=dict(size=len(bits),sha256=hashlib.sha256(bits).hexdigest())
             f.write(latin_stream(size,bits))
+    headline_faces(meta)
+    reader_face(probs,meta,''.join(cn))
     (folder/'misans-native.json').write_bytes((json.dumps(meta,indent=2)+'\n').encode())
     print('UI native faces',len(cn))
 def main():
@@ -116,18 +165,23 @@ def main():
     assert all(k in cmap for k in chars) and len(chars)<65535
     body=bytearray()
     for c in chars:
-        body.extend(cell(chr(c),'Medium',20 if c<128 else 22,24,24,104))
-    digits=b''.join(cell(ch,'Demibold',105,72,112,120) for ch in '0123456789.-')
+        body.extend(glyph(chr(c),'Medium',20 if c<128 else 22.5,24))
+    digits=b''.join(strike(ch,'Demibold',105,72,112,font,94,120) for ch in '0123456789.-')
     out=ap/'ink_assets.inc'
     temp=ap/'ink_assets.tmp'
-    with temp.open('w',encoding='ascii',newline='\n') as f:
-        f.write("/* Text rendered with MiSans. See licenses/MiSans.txt. */\n")
+    middle='static const unsigned int extra_chars[] = {'+','.join(map(str,extra))+'};\n'+digit_stream(digits)
+    if args.art:
         from compress_font import plates
-        for name,buf in plates(folder):f.write(data('pic_'+name,buf))
-        f.write('static const unsigned int extra_chars[] = {'+','.join(map(str,extra))+'};\n')
-        f.write(digit_stream(digits))
-        f.write(data('glyphs',body))
-    pack(temp,temp,args.refit)
+        with temp.open('w',encoding='ascii',newline='\n') as f:
+            f.write("/* Text rendered with MiSans. See licenses/MiSans.txt. */\n")
+            for name,buf in plates(folder):f.write(data('pic_'+name,buf))
+            f.write(middle)
+            f.write(data('glyphs',body))
+        pack(temp,temp,args.refit)
+    else:
+        art,marker,_=out.read_text('ascii').partition('static const unsigned int extra_chars[]')
+        assert marker and 'pic_uplink[' in art
+        temp.write_bytes((art+middle+compress(body,95+len(extra),args.refit)).encode('ascii'))
     temp.replace(out)
     labels()
     # Compatibility helper for the small legacy diagnostics only.
@@ -137,7 +191,11 @@ def main():
         b=cell(chr(c),'Demibold',7,8,8,67,0)
         tiny.extend(int(f'{x:08b}'[::-1],2) for x in b)
     (ap/'mi_micro.inc').write_bytes(data("mi_micro",tiny).encode())
-    check=dict(face='MiSans',sources=HASH,count=len(chars),extra=len(extra),bytes=len(body),
+    from zlib import crc32
+    digest=0
+    for k in range(0,len(body),72):
+        digest=(digest*1664525&0xffffffff)^crc32(body[k:k+72])
+    check=dict(aggregate_crc32=f'{digest:08x}',face='MiSans',sources=HASH,count=len(chars),extra=len(extra),bytes=len(body),
         bitmap_sha256=hashlib.sha256(body).hexdigest(),digits_sha256=hashlib.sha256(digits).hexdigest(),
         missing_in_main_font=['U+9FF0–U+9FFF','U+4DB6–U+4DBF'])
     (folder/'misans.json').write_bytes((json.dumps(check,indent=2)+'\n').encode())

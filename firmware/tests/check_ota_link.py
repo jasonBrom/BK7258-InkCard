@@ -90,6 +90,7 @@ class Radio:
         self.reboots=[]
         self.errors=[]
         self.dropped=False
+        self.early_poll=mode=='corrupt'
         self.key=ec.generate_private_key(ec.SECP256R1())
 
     async def write_gatt_char(self,handle,packet,response):
@@ -135,8 +136,10 @@ class Radio:
             part=bytes([self.id,(69-len(self.hello))//18])+self.hello[:18]
             self.hello=self.hello[18:]
             return part
+        if self.thread and self.early_poll:
+            self.early_poll=False
+            return bytes([0,85,self.id,1,0,0,0,0])
         buf=c.create_string_buffer(20)
-
         n=self.dll.radio_read(buf)
         return buf.raw[:n]
 
@@ -171,7 +174,7 @@ async def radio_test(dll,mode):
     finally:
         if dev.thread:dev.thread.join(8)
     assert dev.reboots==[int(mode=='apply')] and not dev.errors,(dev.reboots,dev.errors)
-    assert dev.dropped and link.retries>=1
+    assert dev.dropped and link.retries>=1 and not dev.early_poll
     print('PASS Bluetooth simulation',mode,len(payload),'bytes, dropped packet recovered, reboots',sum(dev.reboots))
 
 with tempfile.TemporaryDirectory() as tmp:

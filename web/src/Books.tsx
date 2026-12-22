@@ -1,10 +1,12 @@
-import {useEffect,useState} from 'react'
-import {BookOpen,ChevronLeft,ChevronRight,HardDrive,Upload} from 'lucide-react'
+import {useEffect,useRef,useState} from 'react'
+import {BookOpen,ChevronLeft,ChevronRight,HardDrive,Monitor,Upload,X} from 'lucide-react'
+import {BitmapView} from './BitmapView'
 import {Box,Choose,Row} from './ui'
 import {useCard,errorText} from './session'
-import {BookEntry,check,fileName,isOriginal,LIMIT,Original,originalType,suffixes} from './protocol'
+import {BookEntry,Jacket,check,fileName,isOriginal,LIMIT,Original,originalType,suffixes} from './protocol'
 import {humanSize,validate} from './media'
 import {Storage} from './storage'
+import {Story} from './Story'
 
 const accepts=suffixes.map(s=>'.'+s.toLowerCase()).concat('.htm','.xhtml','.prc','.markdown').join(',')
 type Pick={type:Original,name:string,bytes:Uint8Array}
@@ -14,13 +16,18 @@ export function Books({store:s}:{store:Storage}){
   const [pick,choose]=useState<Pick>()
   const [rows,show]=useState<BookEntry[]>([]),[error,fail]=useState('')
   const [page,setPage]=useState(0),[loading,wait]=useState(false)
+  const [cover,setCover]=useState<{entry:BookEntry,info:Jacket}>()
+  // Rows are replaced on each directory revision, page or session change.
+  // The six thumbnails stay in memory only. Never prefetch over BLE.
+  const [jackets,remember]=useState(new Map<BookEntry,Jacket>())
+  const preview=useRef<HTMLElement>(null)
   const list=s.files
   const start=Math.min(page,Math.max(0,Math.ceil((list?.books||0)/group)-1))*group
   const reserved=pick&&list?.slots[pick.type-10]
   const slot=reserved?Array.from({length:8},(_,i)=>i).find(i=>!reserved.includes(i)):undefined
   useEffect(()=>{
     let live=true
-    fail('');show([]);wait(false)
+    fail('');show([]);wait(false);setCover(undefined);remember(new Map())
     if(!list)return
     if(!list.catalog){
       // 4.0.3 has managed slots, without remote access to directory titles.
@@ -43,6 +50,9 @@ export function Books({store:s}:{store:Storage}){
     return ()=>{live=false}
   },[dev,list,start])
 
+  useEffect(()=>{
+    if(cover&&rows.includes(cover.entry))preview.current?.scrollIntoView({block:'nearest'})
+  },[cover,rows])
   function load(f:File){
     choose(undefined)
     run('检查原书',async()=>{
@@ -51,6 +61,24 @@ export function Books({store:s}:{store:Storage}){
       check(f.size<=LIMIT[type],'超过 4 MiB，请用读卡器将原书复制到 TF 卡的 BOOKS 目录')
       choose({type,name:f.name,bytes:validate(type,new Uint8Array(await f.arrayBuffer()))})
     },{refresh:false})
+  }
+  function inspect(entry:BookEntry){
+    if(!list?.jackets)return
+    if(cover?.entry===entry){setCover(undefined);return}
+    const cached=jackets.get(entry)
+    if(cached){setCover({entry,info:cached});return}
+    run('从卡片读取封面',async(signal,progress)=>{
+      const info=await dev.jacket(list,entry,progress,signal)
+      remember(previous=>new Map(previous).set(entry,info))
+      setCover({entry,info})
+    },{refresh:false,cancel:true})
+  }
+  function onCard(entry:BookEntry){
+    if(!list?.jackets)return
+    run('在卡片显示封面',async()=>{
+      await dev.showJacket(list,entry.index)
+      setPicture(undefined)
+    })
   }
   function open(row:BookEntry){
     if(!list)return
@@ -70,16 +98,44 @@ export function Books({store:s}:{store:Storage}){
           {rows.map(row=>{
             const managed=row.slot!==255, ext=row.type===2?'TXT':suffixes[row.type-10]
             const active=reading&&row.index+1===a.bookChoice
-            return <div key={row.type+'-'+row.slot+'-'+row.index} className="stored">
-              <button className="entry" disabled={!ready||previewing||active} onClick={()=>open(row)}>
-                <BookOpen/><span>{row.title||ext}{row.clipped?'…':''}
+            const thumb=jackets.get(row),title=thumb?.title||row.title||ext
+            const canInspect=list?.jackets&&!previewing
+            return <div key={row.type+'-'+row.slot+'-'+row.index} className="stored shelfRow">
+              {canInspect&&<button className="jacketKey" type="button"
+                title="预览封面" disabled={!ready} aria-label={`预览《${title}》封面`}
+                aria-expanded={row===cover?.entry} onClick={()=>inspect(row)}>
+                {thumb?.art?<BitmapView art={thumb.art} alt="书封缩略图"/>:
+                  <><b>{String(row.index+1).padStart(2,'0')}</b><span>{thumb?'无图':'封面'}</span></>}
+              </button>}
+              <button className="entry" disabled={!ready||previewing||active} onClick={()=>open(row)} title={title}>
+                {!canInspect&&<BookOpen/>}<span>{title}{!thumb&&row.clipped?'…':''}
+                {thumb?.author&&<small>{thumb.author}</small>}
                 <small>{active?'正在读  ·  ':''}{ext}{row.size?'  /  '+humanSize(row.size):''}
                   {!managed?'  /  读卡器导入':''}</small></span>
               </button>
               {managed&&s.tools(row.type,row.slot)}
             </div>
           })}
-        </div>:<div className="empty"><BookOpen/>{list?.books?'请在卡片上浏览书架':'还没有书'}<small>原书可以直接复制到 TF 卡。</small></div>)}
+        </div>:previewing&&list?.books===0?<Story/>:<div className="empty"><BookOpen/>{list?.books?'请在卡片上浏览书架':'还没有书'}<small>原书可以直接复制到 TF 卡。</small></div>)}
+      {cover&&rows.includes(cover.entry)&&!s.state&&<section ref={preview} className="jacketPanel" aria-label="封面预览">
+        <div className="jacketMat">
+          {cover.info.art?<BitmapView art={cover.info.art} alt={cover.info.title+'的封面'}/>:
+            <div className="flex min-h-28 flex-col items-center justify-center gap-2 text-xs"><BookOpen/>无内嵌封面</div>}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-1">
+            <h3 className="min-w-0 text-lg font-bold wrap-anywhere">{cover.info.title}</h3>
+            <button className="btn btn-ghost btn-sm btn-square" aria-label="关闭封面" onClick={()=>setCover(undefined)}><X/></button>
+          </div>
+          {cover.info.author&&<div className="text-sm opacity-70 wrap-anywhere">{cover.info.author}</div>}
+          <div className="mt-2 font-mono text-xs">{cover.entry.type===2?'TXT':suffixes[cover.entry.type-10]} · {humanSize(cover.entry.size)}</div>
+          <div className="actions">
+            <button className="btn btn-sm" disabled={!ready} onClick={()=>onCard(cover.entry)}><Monitor/>在卡片看封面</button>
+            <button className="btn btn-sm btn-primary" disabled={!ready||reading&&cover.entry.index+1===a.bookChoice}
+              onClick={()=>open(cover.entry)}><BookOpen/>阅读</button>
+          </div>
+        </div>
+      </section>}
       {list?.catalog&&list.books>group&&<div className="actions">
         <button className="btn btn-sm" disabled={!start||!ready} onClick={()=>setPage(start/group-1)}><ChevronLeft/>上一组</button>
         <span>{start/group+1} / {Math.ceil(list.books/group)}</span>
@@ -89,7 +145,7 @@ export function Books({store:s}:{store:Storage}){
       {reading&&<><Row name="当前页">{a.bookPage} / {a.bookPages}</Row>
         {!!a.chapters&&<Row name="章节">{a.chapters}</Row>}
         <progress className="progress" value={a.bookPage} max={a.bookPages}/></>}
-      {previewing?<p>预览只演示书架管理。连接卡片后点书名阅读。</p>:
+      {previewing?<p>连接卡片后可按需读取封面，点书名直接在卡片上阅读。</p>:
       <div className="actions">
         {reading&&<><button className="btn" disabled={!!busy||a.bookPage<=1} onClick={()=>action(12)}>上一页</button>
           <button className="btn" disabled={!!busy||a.bookPage>=a.bookPages} onClick={()=>action(13)}>下一页</button></>}
@@ -110,7 +166,7 @@ export function Books({store:s}:{store:Storage}){
       <Box heading="读卡器导入" action={<HardDrive/>}>
         <p>大文件建议直接复制到 TF 卡根目录或 BOOKS 文件夹，保留原文件名。装回卡片后进入电子书，按中键打开书架。</p>
         <Row name="单个原文件">≤ 128 MiB</Row><Row name="解析后 UTF-8 正文">≤ 4 MiB</Row>
-        <p>仅读取正文，插图、复杂版式和扫描版不适用。手动拷入的书请用读卡器管理。</p>
+        <p>支持封面和文字正文，暂不排版内页插图和扫描页。手动拷入的书请用读卡器管理。</p>
       </Box>
     </div>
   </>

@@ -16,7 +16,7 @@ export function originalType(name:string):Original|undefined{
 }
 export const isOriginal=(t:number):t is Original=>Number.isInteger(t)&&t>=10&&t<10+suffixes.length
 export const CHUNK = 176
-export const LIMIT = [0,48012,2*1024*1024,19420,256,48,2141,4*1024*1024,4*1024*1024,0,...suffixes.map(()=>4*1024*1024)]
+export const LIMIT = [0,192016,2*1024*1024,19420,256,48,2141,4*1024*1024,4*1024*1024,0,...suffixes.map(()=>4*1024*1024)]
 export const labels = ['空气质量','我的相框','小智助手','电子书','气体识别','连接状态','游戏','功能与设置']
 export const pageFor = (page:number,view:number) =>
   view===40?'书架':view===25?'海拔计':view===1?'空气趋势':view===36?'Home Assistant':view===37?'设备管理':view===38?'等待确认':view===7?'设置':labels[page]||'未知页面'
@@ -75,12 +75,13 @@ export function parseSnapshot(a:Uint8Array) {
   return {
     firmware:version(n(4)),seq:n(8),age:n(12),flags,usb:!!(n(20)&1),charging:(n(20)&3)===3,
     mv:n(24),temperature:v(0,28,100),humidity:v(0,32,100),pressure:v(0,36,100),
-    gas:v(1,40,1000),iaq:v(2,44,10),tvoc:v(3,48),eco2:v(4,52),height:v(5,56),
+    gas:v(1,40,1000),iaq:v(2,44,10),tvoc:v(3,48),eco2:v(4,52),height:flags&16384?v(5,140,10):v(5,56),
     uptime:n(60),page:a[64],view:a[65],focus:a[66],accuracy:a[67],beacon:!!a[68],voice:a[69],
     reference:a[70],owners:a[71],qnh:n(72),photo:a[76],photos:a[77],airOnly:!!a[78],
     confirm:a[79],ownerScreen:a[181],ip:str(a.subarray(80,96)),trim:[96,100,104,108].map(s),
     bookCount:a[182],bookChoice:a[183],chapters:n(184),bookCRC:n(188),
     bookPage:n(112),bookPages:n(116),builtin:n(120),epoch:n(124),localHeight:s(128)/10,
+    frameStyle:a[133],frameTone:a[134],canPrint:!!(a[135]&1)&&a[133]<4&&a[134]<5,
     model:{state:a[132],id:n(136),label:str(a.subarray(144,176)),complete:a[176],votes:a[177],best:a[178],classes:a[179],error:a[180]},
     paused:!!(flags&64),running:!!(flags&128),online:!!(flags&256),direct:!!(flags&8192),checkHeight:!!(flags&512),
     at:Date.now(),
@@ -113,7 +114,7 @@ export function parseIndex(a:Uint8Array) {
   const ids=(n:number,offset:number)=>Array.from({length:n},(_,i)=>i).filter(i=>a[offset+(i>>3)]&1<<(i&7))
   return {photos:ids(100,16),games:ids(16,30),epoch:u32(a,8),sizes:LIMIT.slice(0,9).map((_,i)=>u32(a,32+i*4)),
     originals:a[68]===1,slots:suffixes.map((_,i)=>ids(8,69+i)),books:a[79],cut:!!a[80],
-    catalog:a[81]===1,revision:u32(a,84)}
+    catalog:a[81]===1,jackets:a[81]===1&&a[82]===1,packedJackets:a[83]===1,revision:u32(a,84)}
 }
 export type Contents=ReturnType<typeof parseIndex>
 export type BookEntry={index:number,type:Original|2,slot:number,title:string,clipped:boolean,size:number}
@@ -130,6 +131,39 @@ export function parseBooks(a:Uint8Array,list:Contents,start:number):BookEntry[]{
     const title=new TextDecoder('utf-8',{fatal:true}).decode(a.slice(p+8,p+8+len))
     return {index:start+i,type:type as Original|2,slot,title,clipped:!!a[p+3],size:u32(a,p+4)}
   })
+}
+// The size comes only from a checked ICJ2 header. Decode runs before
+// undoing the row predictor (including any low padding bits).
+function unpackJacket(b:Uint8Array,stride:number,size:number){
+  const pixels=new Uint8Array(size)
+  let p=0
+  for(let i=0;i<b.length;){
+    const code=b[i++],n=code<128?code+1:257-code
+    check(code!==128&&n<=size-p&&i+(code<128?n:1)<=b.length,'封面压缩数据超出范围')
+    if(code<128){pixels.set(b.subarray(i,i+n),p);i+=n}
+    else pixels.fill(b[i++],p,p+n)
+    p+=n
+  }
+  check(p===size,'封面压缩数据不完整')
+  for(let i=stride;i<size;i++)pixels[i]^=pixels[i-stride]
+  return pixels
+}
+export type Jacket=ReturnType<typeof parseJacket>
+export function parseJacket(b:Uint8Array,list:Contents,entry:BookEntry){
+  check(b.length>=28&&b.length<=LIMIT[3],'封面数据无效')
+  const packed=list.packedJackets&&u32(b,0)===0x324a4349
+  check(packed||u32(b,0)===0x314a4349,'封面格式不支持')
+  check(u32(b,4)===list.epoch&&u32(b,8)===list.revision&&u32(b,12)===entry.index&&
+    u32(b,16)===entry.size,'书架内容已变化，请刷新')
+  const w=u16(b,20),h=u16(b,22),nt=b[24],na=b[25],offset=28+nt+na
+  const stride=Math.ceil(w/8),size=stride*h
+  check(nt>0&&nt<=120&&na<=72&&!u16(b,26)&&w<=384&&h<=400&&!!w===!!h&&
+    (packed?offset<b.length&&b.length<offset+size:offset+size===b.length),'封面尺寸或文字长度有误')
+  const payload=b.subarray(offset)
+  const pixels=packed?unpackJacket(payload,stride,size):payload
+  const text=new TextDecoder('utf-8',{fatal:true})
+  return {title:text.decode(b.subarray(28,28+nt)),author:text.decode(b.subarray(28+nt,offset)),
+    art:w?{w,h,pixels}:undefined}
 }
 export function fileName(t:Type,i=0){
   if(isOriginal(t))return 'ICB'+String(i).padStart(2,'0')+'.'+suffixes[t-10]
@@ -190,6 +224,18 @@ export class Controller {
     check(Number.isInteger(index)&&index>=0&&index<list.books,'所选书籍已变化')
     await this.send(withCatalog(packet(1,20,index),list))
   }
+  async showJacket(list:Contents,index:number){
+    check(list.jackets&&Number.isInteger(index)&&index>=0&&index<list.books,'书架已变化或固件不支持封面')
+    await this.send(withCatalog(packet(1,22,index),list))
+  }
+  async jacket(list:Contents,entry:BookEntry,progress:Progress,signal?:AbortSignal){
+    check(list.jackets&&Number.isInteger(entry.index)&&entry.index>=0&&entry.index<list.books,'书架已变化或固件不支持封面')
+    // Type 20 is an in-memory snapshot. It is never a path or a writable slot.
+    const q=withCatalog(packet(13,20,entry.index),list)
+    if(list.packedJackets)put(q,12,1)
+    const bytes=await this.exchangeFile(q,LIMIT[3],null,progress,signal)
+    return parseJacket(bytes,list,entry)
+  }
   async action(n:number,i=0){await this.send(packet(1,n,i))}
   async consent(kind:number,values:number[]=[]){
     const q=kind<=4?packet(2,kind,kind<=2?values[0]:0):packet(11,kind-4)
@@ -202,24 +248,28 @@ export class Controller {
     check(!id||u32(a,4)===id,'任务号不一致，请先刷新状态')
     return parseJob(a)
   }
-  transfer(t:Type,i:number,src:Uint8Array|'remove'|null,progress:Progress,signal?:AbortSignal,overwrite=false){
+  async transfer(t:Type,i:number,src:Uint8Array|'remove'|null,progress:Progress,signal?:AbortSignal,overwrite=false){
+    const upload=src instanceof Uint8Array
+    check(Number.isInteger(i) && i>=0 && i<(t===1?100:t===4?16:isOriginal(t)?8:1),'文件槽位无效')
+    check(!(isOriginal(t)&&overwrite),'原版书只可写入空位')
+    check(!src||(t<7||isOriginal(t)) && (src!=='remove'||t!==6),'不能删除模型或修改气体记录')
+    const q=packet(upload?4:7,t,i)
+    if(upload){
+      check(src.length>0 && src.length<=LIMIT[t],'文件大小超出限制')
+      q[4]=+overwrite;put(q,8,src.length);put(q,12,crc32(src))
+    }
+    return this.exchangeFile(q,LIMIT[t],src,progress,signal)
+  }
+  private exchangeFile(q:Uint8Array,limit:number,src:Uint8Array|'remove'|null,progress:Progress,signal?:AbortSignal){
     return this.ordered(async()=>{
       const upload=src instanceof Uint8Array
-      check(Number.isInteger(i) && i>=0 && i<(t===1?100:t===4?16:isOriginal(t)?8:1),'文件槽位无效')
-      check(!(isOriginal(t)&&overwrite),'原版书只可写入空位')
-      check(!src||(t<7||isOriginal(t)) && (src!=='remove'||t!==6),'不能删除模型或修改气体记录')
-      const q=packet(upload?4:7,t,i)
-      if(upload){
-        check(src.length>0 && src.length<=LIMIT[t],'文件大小超出限制')
-        q[4]=+overwrite;put(q,8,src.length);put(q,12,crc32(src))
-      }
       signal?.throwIfAborted()
       const a=await this.checkFrame(q)
       let release=true
       try {
         const size=u32(a,8),crc=u32(a,12)
-        check(size>0 && size<=LIMIT[t] && (!upload||size===src.length && crc===u32(q,12)),'传输清单校验失败')
-        const b=packet(upload?5:8,t,i);put(b,8,size);put(b,12,crc)
+        check(size>0 && size<=limit && (!upload||size===src.length && crc===u32(q,12)),'传输清单校验失败')
+        const b=packet(upload?5:8,q[2],q[3]);put(b,8,size);put(b,12,crc)
         if(src==='remove'){
           b[1]=9;b.set(encoder.encode('REMOVE'),16)
           await this.checkFrame(b);release=false;return new Uint8Array()

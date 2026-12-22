@@ -13,10 +13,20 @@ const char *book_list_path(unsigned i){return i<listed?library[i].path:"";}
 unsigned book_list_bytes(unsigned i){return i<listed?library[i].size:0;}
 static bool legacy_item(unsigned i){return i>=listed || !strcmp(library[i].path,"BOOK.TXT");}
 
+#include "book_jackets.inc"
+
 static void select_front(unsigned i)
 {
+    if(choice<listed && legacy_item(choice) && !legacy_item(i) && front.custom){
+        clear_legacy();
+        legacy_jacket=front;
+        legacy_bytes=card_alloc;
+        card_alloc=NULL;
+    }
+    front_loaded=false;
     choice=i<listed?i:0;
     if(legacy_item(choice)){
+        clear_legacy();
         uint8_t head[BOOK_FRONT];
         int size=storage_head("BOOK.TXT",head,sizeof head);
         book_catalog(head,size);
@@ -33,6 +43,7 @@ static void select_front(unsigned i)
 }
 void book_scan(void)
 {
+    clear_jackets();
     char last[20]={0};
     if(choice<listed)strcpy(last,library[choice].path);
     if(!++revision)revision=1;
@@ -84,6 +95,7 @@ static const char *load_document(void)
         front.pixels=card_alloc=d.cover;
         d.cover=NULL;
         front.invalid=false;
+        front_loaded=true;
     }
     doc_release(&d);
     return error;
@@ -103,13 +115,18 @@ static bool same_volume(void)
 {
     return reader.original?storage_same_book(&reader.item):storage_size("BOOK.TXT")==reader.source_size;
 }
-bool book_select(unsigned index)
+bool book_show_front(unsigned index)
 {
-    if(index>=listed)return false;
+    if(index>=listed || shelf_epoch!=card_change_count())return false;
     book_close();
     storage_read_begin();
     select_front(index);
     storage_read_end();
+    return shelf_epoch==card_change_count();
+}
+bool book_select(unsigned index)
+{
+    if(!book_show_front(index))return false;
     book_open();
     return book_total()!=0;
 }

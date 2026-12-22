@@ -240,7 +240,7 @@ export async function connectWeb(config:Config,show:ProgressUpdate):Promise<Link
     const session=async(q:Uint8Array,pair=false)=>{
       const session=await begin(pair)
       await wire.write(await session.encrypt(q),false)
-      return session.decrypt(await wire.read(208,pair?72500:q[0]===68&&(q[1]===6||q[1]===7||q[1]===1&&[15,19,20].includes(q[2]))?96000:15000))
+      return session.decrypt(await wire.read(208,pair?72500:q[0]===68&&(q[1]===6||q[1]===7||q[1]===13||q[1]===1&&[15,19,20,22].includes(q[2]))?96000:15000))
     }
     if(config.pair){
       const request=new Uint8Array(192);request.set(encoder.encode('PAIR-LINK-2'))

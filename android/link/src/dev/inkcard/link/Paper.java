@@ -9,12 +9,12 @@ import android.text.*;
 import android.view.*;
 import android.widget.*;
 
-/** Native measurements, focus order and accessible text. Only the small
- * landscape and the six grade marks are drawn without a font. */
+/** Native measurements, focus order and accessible text. Keep labels as native
+ * text. Symbols and the seven grade marks scale with screen density. */
 abstract class Paper extends Activity {
-    static final int FG=0xff191b17, BG=0xfff3f4ed, DIM=0xff565951, LINE=0xffb4b8a9,
-        WHITE=0xffffffff, LIGHT=0xffd7d9d1, LIME=0xffe0fc44, RUST=0xff962d18;
-    Typeface face;
+    static final int FG=0xff17191d, BG=0xffebedef, DIM=0xff555e69, LINE=0xffb5bbc5,
+        WHITE=0xffffffff, LIGHT=0xffd5d9df, SIGNAL=0xfffff100, RUST=0xffab301f;
+    Typeface face,strong,number;
     ScrollView scroll;
     LinearLayout page,header,dock;
     boolean front;
@@ -35,7 +35,7 @@ abstract class Paper extends Activity {
     LinearLayout.LayoutParams weighted(){return new LinearLayout.LayoutParams(0,-2,1);}
     TextView text(String s,int sp,int color,boolean bold){
         TextView v=new TextView(this);quiet(v);v.setText(s);v.setTextSize(sp);v.setTextColor(color);
-        v.setTypeface(face);v.getPaint().setFakeBoldText(bold);
+        v.setTypeface(bold?strong:face);
         v.setIncludeFontPadding(false);v.setLineSpacing(dp(2),1.04f);
         v.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
         v.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
@@ -62,12 +62,13 @@ abstract class Paper extends Activity {
                 super.onInitializeAccessibilityNodeInfo(v,info);info.setClassName(Button.class.getName());
             }
         });
-        t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x50809265),solid(color,color==WHITE?LINE:0),null));
+        Drawable surface=color==WHITE?solid(WHITE,LINE):new Ink(this,Ink.Shape.TAG,color);
+        t.setBackground(new RippleDrawable(ColorStateList.valueOf(color==FG?0x43ffffff:0x3517191d),surface,null));
         t.setOnClickListener(v->{if(front&&v.isAttachedToWindow()&&v.isEnabled())fn.run();});
         return t;
     }
     TextView button(String title,boolean primary,Runnable fn){
-        TextView v=action(title,primary?FG:WHITE,primary?WHITE:FG,fn);
+        TextView v=action(title,primary?SIGNAL:WHITE,FG,fn);
         page.addView(v,fill(primary?18:10));return v;
     }
     void enable(View v,boolean value){v.setEnabled(value);v.setAlpha(value?1f:.45f);}
@@ -90,7 +91,7 @@ abstract class Paper extends Activity {
         Contours(){super(Paper.this);quiet(this);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);}
         @Override protected void onDraw(Canvas c){
             float sx=getWidth()/116f,sy=getHeight()/113f;c.save();c.scale(sx,sy);
-            p.setColor(LIME);p.setStyle(Paint.Style.FILL);
+            p.setColor(SIGNAL);p.setStyle(Paint.Style.FILL);
             c.drawCircle(80,21,13,p);
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.15f);p.setStrokeJoin(Paint.Join.ROUND);
             for(int j=0;j<10;j++){
@@ -104,8 +105,8 @@ abstract class Paper extends Activity {
         }
     }
     void hero(String over,String title,String subtitle){
-        LinearLayout row=stack(false);row.setBackgroundColor(FG);row.setPadding(dp(17),dp(19),dp(10),dp(22));
-        LinearLayout left=stack(true);TextView head=text(over,12,LIME,true);head.setLetterSpacing(.08f);
+        LinearLayout row=stack(false);row.setBackground(new Ink(this,Ink.Shape.FIELD,FG));row.setPadding(dp(17),dp(19),dp(10),dp(22));
+        LinearLayout left=stack(true);TextView head=text(over,12,SIGNAL,true);head.setLetterSpacing(.08f);
         left.addView(head,fill(0));left.addView(text(title,27,WHITE,true),fill(12));
         left.addView(text(subtitle,13,LIGHT,false),fill(11));
         row.addView(left,weighted());
@@ -115,7 +116,7 @@ abstract class Paper extends Activity {
     }
     void section(String number,String title,String caption){
         LinearLayout row=stack(false);TextView num=text(number,13,FG,true);
-        num.setPadding(dp(6),dp(3),dp(6),dp(3));num.setBackgroundColor(LIME);row.addView(num);
+        num.setPadding(dp(6),dp(3),dp(6),dp(3));num.setBackgroundColor(SIGNAL);row.addView(num);
         TextView h=text(title,17,FG,true);h.setPadding(dp(9),0,0,0);row.addView(h,weighted());
         page.addView(row,fill(20));put(caption,14,DIM,8);
     }
@@ -126,6 +127,8 @@ abstract class Paper extends Activity {
     @Override protected void onCreate(Bundle b){
         super.onCreate(b);
         face=Typeface.create("sans-serif",Typeface.NORMAL);
+        strong=Build.VERSION.SDK_INT>=28?Typeface.create(face,600,false):Typeface.create(face,Typeface.BOLD);
+        number=Typeface.create("sans-serif-condensed",Typeface.BOLD);
         FrameLayout root=new FrameLayout(this);quiet(root);root.setBackgroundColor(BG);
         root.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         scroll=new ScrollView(this);quiet(scroll);scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);

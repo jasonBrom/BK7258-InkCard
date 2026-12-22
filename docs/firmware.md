@@ -73,7 +73,7 @@ bash firmware/build.sh both
 
 **蓝牙需要当前固件已经支持接收升级包。** 4.0.2 能通过蓝牙管理设备，第一次更新要走有线或可用的 Wi-Fi。4.0.3 开始支持蓝牙 OTA。在「设置 → 设备管理」打开蓝牙窗口，配对后回到空气页，确认客户端的连接方式显示为蓝牙。USB 线只负责供电即可。传输全程保持两台设备靠近，电脑不要休眠，手机和网页保持前台。蓝牙和直连热点都可能在重启时断开。重启后重新打开设备管理，读取运行版本。
 
-一次实测，2,488,848 字节的包先用约 167 秒试传，确认安装后再用约 168 秒传一遍，随后才是写入和重启。实际时间随适配器和信号变化。不同设备协商的分片长度不一样，最小路径可用 20 字节。单次连接中的丢包能从已接收的块内偏移补发，跨连接需要重新试传。详情见[实测](validation.md)和[传输协议](../protocol/README.md)。
+从 4.0.5 升到 4.0.6 时，带本机模型的 2,725,408 字节升级包试传用了 151.6 秒，确认安装后再传一遍用了 152.2 秒。写入和重启另计。实际时间随适配器和信号变化。不同设备协商的分片长度不一样，最小路径可用 20 字节。单次连接中的丢包能从已接收的块内偏移补发，跨连接需要重新试传。详情见[实测](validation.md)和[传输协议](../protocol/README.md)。
 
 开发时优先使用管理台。已有本地 `ICM1` 开发配对的旧设备还可以使用 [Python 蓝牙工具](../firmware/tools/ink_ble_ota.py)。它复用本机开发身份，不会自动替新设备配对，也不会从客户端读取私钥。公开版没有预置该身份。支持 `--status` 查询、`--bundle` 试传和显式指定目标版本的 `--install`。有多个设备时用 `--device` 指定，适配器异常可加 `--reliable`。无安装参数只做内存校验。
 
@@ -96,9 +96,9 @@ python3 tools/test_igp.py
 python3 firmware/tests/run.py --sanitize
 # 原书读取和虚拟 FAT32 卡需要已设置的 SDK_DIR
 python3 firmware/tests/check_books.py --sanitize
-# 先生成显示包
+# 下面两项使用本次构建的 OTA 文件，需先运行 bash firmware/build.sh display 或 both
+# 在前面安装了 cryptography 和 pyserial 的 Python 虚拟环境中运行
 python3 firmware/tests/check_ota.py
-# 本机虚拟升级通道另需 cryptography 和 pyserial
 python3 firmware/tests/check_ota_link.py
 # 可选，另需授权的 BSEC 和 ARM 工具
 bash firmware/tests/test_trial.sh
@@ -109,7 +109,11 @@ bash firmware/tests/test_trial.sh
 ```bash
 export INK_FRAMES="$(mktemp -d)"
 python3 firmware/tests/run.py --sanitize
+python3 -B firmware/tests/test_glyphs.py
+# 样书与封面测试另需 SDK_DIR
+python3 -B firmware/tests/story_frames.py
 node tools/render-frames.mjs "$INK_FRAMES" "$INK_FRAMES/png" air_ready boot_left boot_right
+node tools/badge-delta.mjs "$INK_FRAMES" "$INK_FRAMES/badge.png"
 ```
 
 ## 5　动手改固件
@@ -119,6 +123,9 @@ node tools/render-frames.mjs "$INK_FRAMES" "$INK_FRAMES/png" air_ready boot_left
 | 开机两步显字、启动时机 | [boot.inc](../firmware/project/ap/boot.inc) 和 [badge_app.c](../firmware/project/ap/badge_app.c) |
 | 空气页、页眉图标、目录 | [field_air.inc](../firmware/project/ap/field_air.inc) · [field_ui.inc](../firmware/project/ap/field_ui.inc) · [launcher.inc](../firmware/project/ap/launcher.inc) |
 | 原厂差分和清屏 | [display.c](../firmware/project/ap/display.c) · [display_mode.inc](../firmware/project/ap/display_mode.inc) |
+| [单色字形和图标](display.md) | [ink_grid.py](../firmware/tools/ink_grid.py) · [symbols.cjs](../firmware/tools/symbols.cjs) |
+| [相框和原图](frame.md) | [gallery.inc](../firmware/project/ap/gallery.inc) · [photo_raster.h](../firmware/project/ap/photo_raster.h) · [originals.inc](../firmware/project/ap/originals.inc) |
+| [书架与封面](reader.md) | [book_jackets.inc](../firmware/project/ap/book_jackets.inc) · [book_card.inc](../firmware/project/ap/book_card.inc) · [jacket_pack.h](../firmware/project/ap/jacket_pack.h) |
 | 已知海拔、气压和参考值保存 | [elevation.c](../firmware/project/ap/elevation.c) · [profile_store.inc](../firmware/project/ap/profile_store.inc) |
 | TF、采样和设备管理 | [media.c](../firmware/project/ap/media.c) · [offline.c](../firmware/project/ap/offline.c) · [control.c](../firmware/project/ap/control.c) |
 

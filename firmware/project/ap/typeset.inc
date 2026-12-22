@@ -1,5 +1,6 @@
 /* A native UI weight for titles, compact labels and numeric telemetry.
- * Books and arbitrary received text keep the full MiSans 24px face. */
+ * Large print has a separate strike. Rare words retain the full repertoire. */
+#include "mi_titles.inc"
 #include "field_symbols.inc"
 #include "symbol_map.h"
 static bool reading_body;
@@ -30,10 +31,37 @@ static void latin_ink(int x,int y,const ink_latin_t *face,unsigned i,unsigned sh
     ink_unpack_latin(tile,face,i,sh);
     ink(x,y,tile,(int)sh/2,(int)sh,size/2,size,black);
 }
+static const uint8_t *headline(unsigned c,int size)
+{
+    if(size<=32 || size>64 || c>65535)return NULL;
+    unsigned key=((unsigned)size<<16)|c;
+    unsigned a=0,b=COUNT(title_keys);
+    while(a<b){
+        unsigned m=(a+b)/2;
+        if(title_keys[m]<key)a=m+1;else b=m;
+    }
+    return a<COUNT(title_keys) && title_keys[a]==key?title_bits+title_offset[a]:NULL;
+}
+static const uint8_t *large_prose(unsigned c)
+{
+    unsigned a=0,b=COUNT(prose_chars);
+    while(a<b){
+        unsigned m=(a+b)/2;
+        if(prose_chars[m]<c)a=m+1;else b=m;
+    }
+    return a<COUNT(prose_chars) && prose_chars[a]==c?face_tile(PROSE_BASE+a,32):NULL;
+}
 static bool native_letter(int x,int y,unsigned c,int size,bool black)
 {
     const uint8_t *p=NULL;
     int w=size,h=size;
+    if(size>32 && (p=headline(c,size))!=NULL){
+        if(c<128)w/=2;
+        ink(x,y,p,w,h,w,h,black);return true;
+    }
+    if(reading_body && size==32 && c>=128 && (p=large_prose(c))!=NULL){
+        ink(x,y,p,w,h,w,h,black);return true;
+    }
     if(c>=32 && c<127){
         unsigned i=c-32;
         const ink_latin_t *face;
@@ -134,9 +162,10 @@ static void text_box(int x,int y,const char *str,int size,int align,bool black,i
      * strokes by thinning a 24px tile to an arbitrary 18 or 19px. */
     if(size<20)size=20;
     if(size>20 && size<32)size=size>=28?28:size>=24?24:22;
+    if(size>32 && size<40)size=size>=36?36:32;
     int w=width(str,size);
     while(w>space && size>20){
-        size=size>32?size-1:size==32?28:size==28?24:size-2;
+        size=size>40?40:size>36?36:size>32?32:size==32?28:size==28?24:size>22?22:20;
         w=width(str,size);
     }
     bool cut=w>space;

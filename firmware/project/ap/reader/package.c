@@ -133,11 +133,10 @@ static int hexit(byte c)
     if(fold(c)>='a' && fold(c)<='f')return (int)fold(c)-'a'+10;
     return -1;
 }
-static bool resolve(archive_t *a,slice_t href)
+/* Use a directory length inside name, never a host / FAT path. */
+static bool relative_to(archive_t *a,slice_t href,unsigned pos)
 {
     if(!href.n || !unescape(href,a->raw,PATH_BYTES))return false;
-    unsigned pos=(unsigned)strlen(a->base);
-    memcpy(a->name,a->base,pos);
     char *s=a->raw;
     for(unsigned i=0,j=0;;){
         byte c=(byte)s[i++];
@@ -174,6 +173,12 @@ static bool resolve(archive_t *a,slice_t href)
     return pos!=0;
 }
 
+static bool resolve(archive_t *a,slice_t href)
+{
+    unsigned pos=(unsigned)strlen(a->base);
+    memcpy(a->name,a->base,pos);
+    return relative_to(a,href,pos);
+}
 static bool token(slice_t tokens,const char *word)
 {
     unsigned i=0;
@@ -251,19 +256,43 @@ static bool chapter(archive_t *a,item_t item)
     doc_free(html);
     return ok;
 }
-static void cover(archive_t *a,slice_t href)
+/* Accept a single, local image inside a declared EPUB 2 title page
+ * or an SVG wrapper. Do not render scripts, follow links or recurse. */
+static void jacket(archive_t *a,const byte *rec,bool wrapper)
 {
-    if(!href.n || !resolve(a,href))return;
-    const byte *rec=find(a,a->name);
-    if(!rec || le32(rec+24)>1024u*1024u)return;
+    if(!rec || a->b->out->cover || a->b->error || le32(rec+24)>1024u*1024u)return;
     unsigned n;
     byte *p=extract(a,rec,1024*1024,&n);
+    const byte *nested=NULL;
     if(p){
-        doc_thumbnail(a->b->out,p,n);
+        if(n>=4 && (p[0]==0xff || p[0]==0x89))doc_thumbnail(a->b->out,p,n);
+        else if(wrapper && n<=128*1024){
+            xml_t x={p,n,0,false};
+            tag_t t;
+            while(next_tag(&x,&t)){
+                if(t.end)continue;
+                slice_t link={0};
+                if(tag_is(t.name,"img"))link=attribute(t,"src");
+                else if(tag_is(t.name,"image"))link=attribute(t,"href");
+                if(!link.n)continue;
+                char *slash=strrchr(a->name,'/');
+                unsigned dir=slash?(unsigned)(slash-a->name)+1:0;
+                if(relative_to(a,link,dir))nested=find(a,a->name);
+                break;
+            }
+        }
         doc_free(p);
     }
-    /* A missing, unsupported or malformed dust jacket cannot hide the text. */
+    /* An unsupported image is a text-only book. Never hide an I/O error. */
     if(a->b->error!=DOC_IO)a->b->error=DOC_OK;
+    if(nested && nested!=rec)jacket(a,nested,false);
+}
+static bool cover_filename(slice_t href)
+{
+    unsigned first=href.n;
+    while(first && href.p[first-1]!='/')--first;
+    slice_t leaf={href.p+first,href.n-first};
+    return tag_is(leaf,"cover.jpg") || tag_is(leaf,"cover.jpeg") || tag_is(leaf,"cover.png");
 }
 static bool epub(archive_t *a,item_t *items)
 {
@@ -278,7 +307,7 @@ static bool epub(archive_t *a,item_t *items)
     bool manifest=false,spine=false;
     int meta=0;
     unsigned entries=0,chapters=0;
-    slice_t cover_id={0},cover_path={0};
+    slice_t cover_id={0},cover_path={0},guide={0},by_name={0};
     tag_t t;
     while(!b->error && next_tag(&x,&t)){
         if(t.text.n){
@@ -293,6 +322,8 @@ static bool epub(archive_t *a,item_t *items)
         if(tag_is(t.name,"title"))meta=1;
         else if(tag_is(t.name,"creator"))meta=2;
         else if(tag_is(t.name,"meta") && tag_is(attribute(t,"name"),"cover"))cover_id=attribute(t,"content");
+        else if(tag_is(t.name,"reference") && token(attribute(t,"type"),"cover"))
+            guide=attribute(t,"href");
         else if(manifest && tag_is(t.name,"item")){
             if(++entries>ITEM_SLOTS-1){fail(b,DOC_LIMIT);break;}
             slice_t id=attribute(t,"id"),href=attribute(t,"href"),type=attribute(t,"media-type");
@@ -304,18 +335,26 @@ static bool epub(archive_t *a,item_t *items)
             item->picture=type.n>=6 && !memcmp(type.p,"image/",6);
             item->svg=tag_is(type,"image/svg+xml");
             if(token(attribute(t,"properties"),"cover-image"))cover_path=href;
+            if(item->picture && !by_name.n && (tag_is(id,"cover") || cover_filename(href)))by_name=href;
         }else if(spine && tag_is(t.name,"itemref")){
             if(tag_is(attribute(t,"linear"),"no"))continue;
             if(++chapters>SPINE_LIMIT){fail(b,DOC_LIMIT);break;}
             slice_t ref=attribute(t,"idref");
             if(!ref.n){fail(b,DOC_DAMAGED);break;}
-            if(!chapter(a,*slot(items,ref)))break;
+            if(b->preview){
+                if(!slot(items,ref)->href.n){fail(b,DOC_DAMAGED);break;}
+            }else if(!chapter(a,*slot(items,ref)))break;
         }
     }
     if(x.bad || !chapters)fail(b,DOC_DAMAGED);
-    if(!b->error && b->out->length){
-        if(!cover_path.n && cover_id.n)cover_path=slot(items,cover_id)->href;
-        cover(a,cover_path);
+    if(!b->error && (b->preview || b->out->length)){
+        slice_t paths[]={cover_path,cover_id.n?slot(items,cover_id)->href:(slice_t){0},guide,by_name};
+        for(unsigned i=0;i<4 && !b->out->cover && !b->error;i++){
+            if(!paths[i].n)continue;
+            bool seen=false;
+            for(unsigned j=0;j<i;j++)if(same(paths[i],paths[j]))seen=true;
+            if(!seen && resolve(a,paths[i]))jacket(a,find(a,a->name),true);
+        }
     }
     doc_free(opf);
     return !b->error;
@@ -337,7 +376,14 @@ bool read_package(builder_t *b,doc_kind_t mode)
     a->b=b;
     a->budget=24u*1024*1024;
     bool ok=directory(a);
-    if(ok && mode==DOC_DOCX)ok=word_document(a);
+    if(ok && mode==DOC_DOCX){
+        ok=b->preview?find(a,"word/document.xml")!=NULL:word_document(a);
+        if(ok && !b->error){
+            jacket(a,find(a,"docProps/thumbnail.jpeg"),false);
+            jacket(a,find(a,"docProps/thumbnail.jpg"),false);
+            jacket(a,find(a,"docProps/thumbnail.png"),false);
+        }
+    }
     else if(ok){
         item_t *items=(item_t *)allocate(b,ITEM_SLOTS*sizeof *items);
         if(items){

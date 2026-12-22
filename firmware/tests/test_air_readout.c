@@ -38,6 +38,7 @@ int main(void)
         assert(a.ready && a.kind==HEIGHT_STANDARD && a.metres<=d);
         double m=44330.77*(1.0-pow(e.pressure_pa/101325.0,.1902632));
         assert(fabs(a.metres-m)<.56);
+        assert(fabs(a.decimetres/10.0-m)<.061);
         d=a.metres;
     }
     assert(!air_height(&z,e,true,0).ready);
@@ -57,7 +58,7 @@ int main(void)
         z.local_height10=h;
         a=air_height(&z,e,false,n);
         assert(a.ready && !a.expired && a.kind==HEIGHT_LOCAL);
-        assert(a.metres==(h+(h<0?-5:5))/10);
+        assert(a.metres==(h+(h<0?-5:5))/10 && a.decimetres==h);
     }
     z.local_pa=0;
     a=air_height(&z,e,true,n);

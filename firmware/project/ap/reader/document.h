@@ -30,4 +30,7 @@ doc_kind_t doc_format(const char *name);
 const char *doc_label(doc_kind_t format);
 const char *doc_message(doc_result_t result);
 doc_result_t doc_read(const doc_source_t *src,doc_kind_t format,document_t *out);
+/* Bounded shelf lookup. Never constructs the text stream or changes
+ * a bookmark. A successful result can have metadata without artwork. */
+doc_result_t doc_preview(const doc_source_t *src,doc_kind_t format,document_t *out);
 void doc_release(document_t *doc);

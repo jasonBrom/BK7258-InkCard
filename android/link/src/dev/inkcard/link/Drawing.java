@@ -20,13 +20,23 @@ final class Drawing {
         }
         @Override protected void onDraw(Canvas c){
             c.scale(getWidth()/32f,getHeight()/32f);
-            p.setColor(active||id<0?FG:DIM);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.7f);p.setStrokeCap(Paint.Cap.ROUND);
-            if(active){p.setStyle(Paint.Style.FILL);p.setColor(LIME);c.drawRect(15,9,26,21,p);p.setColor(FG);p.setStyle(Paint.Style.STROKE);}
+            p.setColor(active||id<0?FG:DIM);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.8f);
+            p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);
+            if(active){
+                p.setStyle(Paint.Style.FILL);p.setColor(SIGNAL);
+                c.drawRect(11,12,28,25,p);p.setColor(FG);p.setStyle(Paint.Style.STROKE);
+            }
             switch(id){
                 case -1:
-                    p.setStrokeWidth(3.5f);p.setStrokeCap(Paint.Cap.SQUARE);
-                    line(c,3,19,3,24,28,24,28,12);line(c,10,8,10,24);line(c,18,16,18,24);
-                    p.setColor(0xff8ca800);line(c,18,7,18,10);break;
+                    c.scale(32f/56f,32f/56f);
+                    Path tile=new Path();tile.moveTo(0,0);tile.lineTo(56,0);tile.lineTo(56,44);
+                    tile.lineTo(44,56);tile.lineTo(0,56);tile.close();p.setStyle(Paint.Style.FILL);
+                    p.setColor(SIGNAL);c.drawPath(tile,p);p.setColor(FG);tile.reset();
+                    tile.moveTo(5,39);tile.lineTo(21,7);tile.lineTo(29.5f,24);tile.lineTo(22,39);tile.close();
+                    tile.moveTo(26,39);tile.lineTo(38,15);tile.lineTo(50,39);tile.close();
+                    tile.moveTo(5,43);tile.lineTo(41,43);tile.lineTo(39,47);tile.lineTo(5,47);tile.close();
+                    tile.moveTo(44,43);tile.lineTo(49,43);tile.lineTo(47,47);tile.lineTo(42,47);tile.close();c.drawPath(tile,p);
+                    break;
                 case 0:
                     c.drawRect(7,8,14,17,p);c.drawRect(18,15,25,24,p);
                     c.drawRect(7,21,14,24,p);c.drawRect(18,8,25,11,p);break;
@@ -37,6 +47,41 @@ final class Drawing {
                     for(int j=0;j<3;j++){
                         int x=j==1?20:12,y=9+j*7;line(c,7,y,x-2,y);line(c,x+2,y,25,y);c.drawCircle(x,y,2,p);
                     }break;
+            }
+        }
+    }
+    static final class Probe extends View {
+        final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Path path=new Path();
+        final int key;
+        Probe(Paper app,int k){
+            super(app);key=k;app.quiet(this);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            p.setColor(DIM);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.75f);
+            p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);
+        }
+        @Override protected void onDraw(Canvas c){
+            c.scale(getWidth()/24f,getHeight()/24f);path.reset();
+            switch(key){
+                case 1:
+                    path.moveTo(9,13);path.lineTo(9,5);path.cubicTo(9,1,15,1,15,5);path.lineTo(15,13);
+                    path.arcTo(7,12,17,22,-53,286,false);c.drawPath(path,p);
+                    c.drawLine(12,9,12,17,p);c.drawCircle(12,17,1.4f,p);break;
+                case 2:
+                    path.moveTo(12,2);path.cubicTo(14,7,20,10,20,15);path.cubicTo(20,24,4,24,4,15);
+                    path.cubicTo(4,10,10,7,12,2);c.drawPath(path,p);c.drawArc(8,11,16,19,100,75,false,p);break;
+                case 3:
+                    c.drawArc(2,4,22,24,150,240,false,p);c.drawLine(3.5f,19,20.5f,19,p);
+                    c.drawLine(12,14,17,9,p);c.drawCircle(12,14,1.2f,p);break;
+                case 4:
+                    path.moveTo(2,20);path.lineTo(9,4);path.lineTo(14,12);path.lineTo(17,8);
+                    path.lineTo(22,20);path.close();c.drawPath(path,p);c.drawLine(7,10,11,10,p);break;
+                case 5:
+                    path.moveTo(3,8);path.lineTo(12,8);path.cubicTo(18,8,17,1,13,4);
+                    path.moveTo(1,12);path.lineTo(18,12);path.cubicTo(23,12,23,6,19,7);
+                    path.moveTo(4,16);path.lineTo(14,16);path.cubicTo(19,16,17,23,13,20);c.drawPath(path,p);break;
+                default:
+                    path.moveTo(7,19);path.cubicTo(0,19,1,10,6,10);path.cubicTo(7,2,17,3,18,10);
+                    path.cubicTo(23,10,24,19,18,19);path.close();c.drawPath(path,p);break;
             }
         }
     }
@@ -84,10 +129,10 @@ final class Drawing {
                 else{stroke.moveTo(x,y);shade.moveTo(x,y);active=true;first=x;}
                 last=t;
             }
-            p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(0,top,0,base,0xa7cde754,0x08cde754,Shader.TileMode.CLAMP));
+            p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(0,top,0,base,0xbafff100,0x06fff100,Shader.TileMode.CLAMP));
             c.drawPath(shade,p);p.setShader(null);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(app.dp(1.7f));p.setColor(FG);
             c.drawPath(stroke,p);p.setStyle(Paint.Style.FILL);
-            c.drawCircle(x,y,app.dp(5),p);p.setColor(LIME);c.drawCircle(x,y,app.dp(3),p);
+            c.drawCircle(x,y,app.dp(5),p);p.setColor(SIGNAL);c.drawCircle(x,y,app.dp(3),p);
         }
     }
     static final class Model extends View {
@@ -96,7 +141,10 @@ final class Drawing {
         float yaw=-.35f,pitch=.09f,x0,y0,dx;
         final Matrix matrix=new Matrix();
         final float[] front=new float[8],back=new float[8];
-        final String[] frames={"air_ready","02photo","03voice","book_absent","05nose","06link","game_empty","hub_functions","alt_calibrated","07history"};
+        final String[] frames={"air_ready","02photo","03voice","book_absent","05nose","06link","game_empty","hub_functions","alt_calibrated","07history",
+            "gallery_orbit","orbit_matte","orbit_print","orbit_reverse",
+            "08album","frame_matte","frame_print","frame_reverse",
+            "lighthouse","lighthouse_list","lighthouse_first"};
         int last=-1;Bitmap frame;
         Model(ManagerActivity a){super(a);app=a;a.quiet(this);setClickable(true);setFocusable(true);
             setContentDescription("卡片外观示意，拖动旋转，轻点复位");}
@@ -143,8 +191,14 @@ final class Drawing {
                 int grade=app.stale?-1:Overview.grade(a);
                 p.setColor(Color.WHITE);c.drawRect(21,136,465,290,p);
                 label(c,app.overview.reading(0),27,230,108,222,Color.BLACK);
-                p.setColor(Color.BLACK);c.drawRect(256,145,454,206,p);
-                label(c,grade<0?"等待样本":Overview.GRADES[grade],281,184,30,155,Color.WHITE);
+                p.setColor(Color.BLACK);c.drawRect(259,144,452,146,p);c.drawRect(259,144,264,204,p);
+                c.drawRect(259,202,452,204,p);
+                if(grade<0)label(c,"等待样本",292,185,26,149,Color.BLACK);
+                else{
+                    label(c,Overview.GRADES[grade],grade<=2?287:271,185,29,67,Color.BLACK);
+                    c.drawRect(343,160,345,188,p);
+                    label(c,Overview.RANGES[grade],354,183,21,94,Color.BLACK);
+                }
                 label(c,"校准 "+(app.stale?"—":u(a.raw,67))+" / 3",301,239,24,150,Color.BLACK);
                 for(int i=0;i<7;i++)c.drawRect(28+i*61,i==grade?262:271,84+i*61,274,p);
                 int[] order={1,2,3,5,4,6};
@@ -169,17 +223,20 @@ final class Drawing {
             c.restore();
         }
         @Override protected void onDraw(Canvas c){
-            c.drawColor(0xffe7e9df);p.setColor(0xffc5c9b6);int pitchPx=app.dp(14);
+            c.drawColor(0xffe7eaee);p.setColor(0xffb9c1cb);int pitchPx=app.dp(14);
             for(int x=app.dp(8);x<getWidth();x+=pitchPx)for(int y=app.dp(8);y<getHeight();y+=pitchPx)c.drawCircle(x,y,1.5f,p);
-            p.setColor(0x1e303125);c.drawOval(getWidth()*.27f,getHeight()*.89f,getWidth()*.74f,getHeight()*.965f,p);
-            project(front,5.1f);project(back,-5.1f);face(c,back,0xff898882);
+            p.setColor(0x2017191d);c.drawOval(getWidth()*.27f,getHeight()*.89f,getWidth()*.74f,getHeight()*.965f,p);
+            project(front,5.1f);project(back,-5.1f);face(c,back,0xff7a8088);
             for(int k=1;k<12;k++){
                 float[] pts=new float[8];for(int i=0;i<8;i++)pts[i]=back[i]+(front[i]-back[i])*k/12;
-                face(c,pts,k==4?0xff8b8c80:0xffbbb9ab);
+                face(c,pts,k==4?0xff787f8a:0xffc1c6cb);
             }
-            face(c,front,0xfff5f2e6);c.save();c.concat(matrix);
-            p.setColor(0xff878778);c.drawRoundRect(233,39,467,65,10,10,p);c.drawRoundRect(39,102,661,1146,7,7,p);
+            face(c,front,0xfff2f3f3);c.save();c.concat(matrix);
+            p.setColor(0xff707681);c.drawRoundRect(233,39,467,65,10,10,p);c.drawRoundRect(39,102,661,1146,7,7,p);
             Air a=app.state;int idx=a.view==25?8:a.view==1?9:a.page;
+            if(a.page==1&&a.view==2&&u(a.raw,76)<2)
+                idx=10+u(a.raw,76)*4+(a.canPrint()?u(a.raw,133):0);
+            if(a.page==3&&app.simulated)idx=a.view==40?19:a.view==3?20:18;
             if(last!=idx){
                 try(InputStream in=app.getAssets().open(frames[idx]+".png")){
                     frame=BitmapFactory.decodeStream(in);last=idx;
@@ -188,9 +245,21 @@ final class Drawing {
             if(frame!=null){
                 c.drawBitmap(frame,null,new RectF(44,106,656,1142),p);
                 if(idx==0||idx==8)overlay(c,a,idx);
-                p.setColor(0x18b8bc97);c.drawRect(44,106,656,1142,p);
+                if(idx==3&&u(a.raw,182)>0){
+                    // State packets carry a page and count. Never fetch a personal
+                    // cover or title while painting the model.
+                    p.setColor(Color.WHITE);c.drawRect(44,213,656,1031,p);
+                    p.setColor(FG);c.drawRect(170,333,531,826,p);
+                    p.setColor(WHITE);c.drawRect(175,338,526,821,p);
+                    p.setColor(FG);c.drawRect(193,338,198,821,p);
+                    p.setTextAlign(Paint.Align.CENTER);
+                    label(c,"我的书架   /   "+u(a.raw,182),350,286,37,470,FG);
+                    label(c,fmt("%02d",u(a.raw,183)),350,608,94,279,FG);
+                    if(get(a.raw,116)>0)label(c,"第 "+get(a.raw,112)+" / "+get(a.raw,116)+" 页",350,930,42,450,FG);
+                }
+                p.setColor(0x13a2b0bf);c.drawRect(44,106,656,1142,p);
             }
-            p.setColor(0xffa8a896);p.setTextSize(21);p.setTextAlign(Paint.Align.CENTER);
+            p.setColor(0xff8a929c);p.setTextSize(21);p.setTextAlign(Paint.Align.CENTER);
             c.drawText("I N K C A R D     /     I D 1 0",350,1206,p);c.restore();
             p.setTextAlign(Paint.Align.LEFT);p.setTextSize(app.dp(10));p.setTypeface(Typeface.MONOSPACE);
             p.setColor(DIM);c.drawText("3D   /   ID10",app.dp(12),app.dp(22),p);

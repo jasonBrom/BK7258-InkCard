@@ -6,7 +6,7 @@
  * replace a missing reading with sea level. The six-axis view owns the
  * live filter. A stored local reference still works after leaving it. */
 typedef struct {
-    int32_t metres;
+    int32_t metres,decimetres;
     unsigned kind;
     bool ready,expired;
 } air_height_t;
@@ -23,6 +23,7 @@ static inline air_height_t air_height(const elevation_t *z,reading_t e,bool clim
     h.kind=(local || qnh)?z->reference_type:HEIGHT_STANDARD;
     int32_t n=h.kind==HEIGHT_STANDARD?height_absolute((float)e.pressure_pa,101325.f):height_estimate(z,e);
     if(n==INT32_MIN)return h;
+    h.decimetres=n;
     h.metres=(n+(n<0?-5:5))/10;
     h.ready=true;
     return h;

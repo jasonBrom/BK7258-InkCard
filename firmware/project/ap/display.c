@@ -8,6 +8,7 @@
 #include <os/mem.h>
 #include "ink_change.h"
 #include "ink_phase.h"
+#include "ink_exposure.h"
 #ifndef BOOK_HOST_TEST
 #include <driver/aon_rtc.h>
 #endif
@@ -36,6 +37,7 @@ static bool picture_outstanding;
 static uint32_t stock_finished,stock_flips,stock_full_at;
 static unsigned stock_gap;
 static bool stock_large;
+static ink_exposure_t exposure;
 /* Retain glass content across controller sleep. Only a completed drive
  * commits a role. Count actual stock activations, not timer ticks. */
 static unsigned glass_photo;
@@ -50,7 +52,8 @@ uint32_t epd_air_wait(uint32_t now)
 }
 bool epd_air_care(uint32_t now)
 {
-    return (stock_large || stock_flips>=INK_DOTS || stock_passes>=STOCK_PASS_LIMIT) &&
+    return (stock_large || stock_flips>=INK_DOTS || stock_passes>=STOCK_PASS_LIMIT ||
+            exposure.peak>=EX_LIMIT) &&
         now-stock_full_at>=300000u && !epd_air_wait(now);
 }
 uint32_t epd_clean_wait(uint32_t now)
@@ -482,6 +485,21 @@ static area_t prior_box(area_t a)
     unsigned setup=((b.w!=a.w)+(b.h!=a.h))*(INK_WINDOW_COST/2u);
     return b.w*b.h/8u+setup<a.w*a.h/8u?b:a;
 }
+/* The SSD1677 RAM window is an address range. Do not assume that
+ * limiting it also isolates the electric field outside the rectangle.
+ * Only select this range if every bit which changed is inside it. */
+static area_t sample_range(const band_t *bands)
+{
+    unsigned a=BANDS,b=0,left=480,right=0;
+    for(unsigned i=0;i<BANDS;i++)if(bands[i].hi){
+        if(i<a)a=i;
+        b=i+1;
+        if(left>bands[i].lo)left=bands[i].lo;
+        if(right<bands[i].hi)right=bands[i].hi;
+    }
+    if(!b)return screen;
+    return (area_t){800-b*8,480-right,(b-a)*8,right-left};
+}
 static bool window(area_t a,const area_t *prior)
 {
     unsigned x=a.x+a.w-1,y=a.y+a.h-1;
@@ -601,6 +619,8 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
     bool play=(policy&EPD_PLAY)!=0;
     unsigned photo=policy&(EPD_PHOTO_INDEX|EPD_PHOTO_FULL);
     bool trace_return=(policy&EPD_RETURN)!=0;
+    const bool sample=(policy&EPD_SENSOR) && !photo && !(policy&(EPD_PLAY|EPD_RAPID));
+    policy&=~EPD_SENSOR;
     policy&=~EPD_RETURN;
     bool photo_edge=photo!=glass_photo;
     /* A gallery destination with trusted history uses a single stock
@@ -675,7 +695,7 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
     bool local=!full && primed && count;
     if(!local){areas[0]=screen;count=1;bytes=BADGE_FB_SIZE;}
     bool warm=primed && !full;
-    bool ok=false;
+    bool ok=false,mirrored=false;
     synced=false;
     if(!powered && !startup())goto done;
     const uint8_t ctrl[]={full?0x40:0,0};
@@ -698,7 +718,9 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
         }
         if(!window(areas[i],cursor) || !write_plane(0x24,pixels,areas[i]))goto done;
     }
-    if(local && !window(screen,NULL))goto done;
+    area_t active=(sample && !full)?sample_range(changed):screen;
+    bool restricted=active.w!=screen.w || active.h!=screen.h;
+    if((local || restricted) && !window(active,NULL))goto done;
     if(trace_return){
         unsigned footer_hit=0,tag_hit=0;
         for(unsigned i=0;i<count;i++){
@@ -719,12 +741,33 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
      * Both factory sequences disable the analog rails and oscillator.
      * Re-read the panel temperature even if the user never leaves the
      * page. This only reloads the standard differential waveform. */
-    bool fresh=online_lut && (uint32_t)(drive-factory_lut_at)<45000u;
+    bool fresh=!sample && online_lut && (uint32_t)(drive-factory_lut_at)<45000u;
     uint8_t mode=full?0xF7:!rapid?(fresh?0xCF:0xFF):keep?(hot?0x0C:0xCC):0xCF;
     ok=activate(mode,true);
     finish=panel_us();elapsed=rtos_get_time()-drive;
     if(!ok)goto done;
     if(mode==0xFF)factory_lut_at=drive;
+    /* Same contract as OSPTEK's BW example. Once BUSY falls, synchronize
+     * the two controller planes to the target before leaving the panel
+     * idle. No second activation. Small USB sensor deltas only. A dense
+     * transition still defers the old-plane repair to the next transfer.
+     * If either write fails, abandon digital RAM. Glass was already driven
+     * so preserve the host history and rehydrate both planes next time. */
+    if(sample && local && usb && bytes<=8192u && count<=10u){
+        bool sent_all=true;
+        for(unsigned i=0;i<count && sent_all;i++){
+            area_t a=areas[i];
+            sent_all=window(a,NULL) && write_plane(0x26,pixels,a) && write_plane(0x24,pixels,a);
+        }
+        mirrored=sent_all && window(screen,NULL);
+        if(!mirrored)shutdown_panel(false);
+        BK_LOGI("ink","EPMIR=%u,%u,%u,%u,%u,%u\r\n",(unsigned)drive,
+             (unsigned)mirrored,bytes*2u,active.w,active.h,(unsigned)(rtos_get_time()-drive-elapsed));
+    }else if(restricted && burst && !window(screen,NULL)){
+        shutdown_panel(false);
+    }
+    if(full)memset(&exposure,0,sizeof exposure);
+    else if(sample && shown)ink_expose(&exposure,shown,pixels);
     /* Count only an experimental waveform which reached BUSY release,
      * never a duplicate frame or a safety fallback to a factory full. */
     full_completed=full;
@@ -734,9 +777,10 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
     continued_only=phase_n && !work.moved && work.continued;
     if(full)phase_unavailable=false;
     hot=keep;
-    primed=true;
-    memcpy(previous,changed,sizeof previous);
-    online_lut=!full;
+    primed=powered;
+    if(mirrored || !powered)memset(previous,0,sizeof previous);
+    else memcpy(previous,changed,sizeof previous);
+    online_lut=powered && !full;
     if(shown){
         if(sprites)memcpy(shown+376*60,pixels+376*60,173*60);
         else memcpy(shown,pixels,BADGE_FB_SIZE);
@@ -755,6 +799,8 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
         if(ink.flips>=INK_DENSE)stock_large=true;
         if(stock_flips<INK_DOTS)stock_flips+=ink.flips;
     }
+    if(sample)BK_LOGI("ink","EPWEAR=%u,%u,%u,%u,%u\r\n",(unsigned)painted,
+        stock_passes,stock_flips,(unsigned)exposure.peak,(unsigned)mode);
     if(full){
         needs_clean=picture_outstanding=false;erased_total=0;
     }else if(rapid){
@@ -810,7 +856,7 @@ done:
     BK_LOGI("ink","paint %s windows=%u bytes=%u drive=%u total=%u ok=%u\r\n",
        full?"full":local?"local":"fast",count,bytes,elapsed,(unsigned)(rtos_get_time()-start),ok);
     BK_LOGI("ink","EPX=%u,%u,%u,%u,%u,%u,%u,%u\r\n",(unsigned)start,policy,warm,full,
-       rapid,bytes+old_bytes,(unsigned)elapsed,(unsigned)(rtos_get_time()-start));
+       rapid,bytes+old_bytes+(mirrored?2u*bytes:0u),(unsigned)elapsed,(unsigned)(rtos_get_time()-start));
     (void)warm;(void)elapsed;
     return ok;
 }

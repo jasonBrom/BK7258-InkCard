@@ -1,6 +1,7 @@
 /* Run the production codecs with bounded, random-access input. The Python
  * driver generates all the books in its own temporary directory. */
 #include "reader/document.h"
+#include "photo_files.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -24,6 +25,20 @@ int main(int argc,char **argv)
     assert(file.f && !fseek(file.f,0,SEEK_END));
     file.size=(unsigned)ftell(file.f);
     doc_source_t src={&file,file.size,part};
+    if(!strncmp(argv[2],"photo",5)){
+        if(argv[2][5]=='!')file.abort_at=3;
+        photo_light_t image={0};
+        bool got=original_read(&src,&image);
+        if(got){
+            assert(image.w && image.h && image.w<=960 && image.h<=1600);
+            save("luma",image.pixels,image.w*image.h);
+        }else assert(!image.w && !image.h && !image.pixels);
+        printf("%u %u %u %u\n",(unsigned)got,image.w,image.h,file.reads);
+        original_release(&image);
+        assert(!image.pixels);
+        fclose(file.f);
+        return 0;
+    }
     doc_kind_t kind=doc_format(argv[1]);
     assert(kind && *doc_label(kind));
     document_t doc;
@@ -41,10 +56,34 @@ int main(int argc,char **argv)
             save("cover",doc.cover,((doc.width+7)/8)*doc.height);
         }else assert(!doc.width && !doc.height);
     }else assert(!doc.text && !doc.cover);
+    unsigned full_reads=file.reads;
+    if(kind>=DOC_DOCX && kind<=DOC_AZW3){
+        document_t preview;
+        file.reads=0;
+        doc_result_t p=doc_preview(&src,kind,&preview);
+        assert(!preview.text && !preview.length);
+        if(!status){
+            assert(p==DOC_OK && doc.width==preview.width && doc.height==preview.height);
+            if(doc.cover)assert(preview.cover && !memcmp(doc.cover,preview.cover,((doc.width+7)/8)*doc.height));
+            if(kind!=DOC_DOCX)assert(!strcmp(doc.title,preview.title) && !strcmp(doc.author,preview.author));
+            if(kind!=DOC_DOCX)assert(file.reads<full_reads);
+        }
+        if(status==DOC_LOCKED)assert(p==DOC_LOCKED && !preview.cover);
+        doc_release(&preview);
+        if(!p && !strcmp(argv[2],"interrupt")){
+            unsigned reads=file.reads;
+            for(unsigned at=1;at<=reads;at++){
+                file.reads=0;file.abort_at=at;
+                assert(doc_preview(&src,kind,&preview)!=DOC_OK);
+                assert(!preview.text && !preview.cover);
+            }
+            file.abort_at=0;
+        }
+    }
     doc_release(&doc);
     if(!status && !strcmp(argv[2],"interrupt")){
         /* Removing the card mid-read must not return a partial book. */
-        unsigned reads=file.reads;
+        unsigned reads=full_reads;
         for(unsigned at=1;at<=reads;at++){
             file.reads=0;file.abort_at=at;
             assert(doc_read(&src,kind,&doc)!=DOC_OK);

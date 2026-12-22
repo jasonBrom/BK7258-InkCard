@@ -69,8 +69,9 @@ export function Preferences(){
       </div>
       <div className="stack">
         <Box heading="海拔基准" kicker="ALTIMETER">
+          {a.checkHeight&&<div className="soft">上次校准需要复核。可在卡片的海拔计页面用已知高度重新校准。</div>}
           <Row name="当前基准">{a.reference===1?'本地校准 · '+a.localHeight.toFixed(1)+' m':a.reference===2?(a.qnh/100).toFixed(2)+' hPa':'标准气压'}</Row>
-          <p>{a.checkHeight?'基准需要复核。':''}手边有已知海拔时，用卡片「功能 → 海拔计」校准。这里也可以填入当地海平面气压，范围 800～1,100 hPa。</p>
+          <p>手边有已知海拔时，用卡片「功能 → 海拔计」校准。这里也可以填入当地海平面气压，范围 800～1,100 hPa。</p>
           <label>海平面气压 / hPa<input type="number" step=".01" min="800" max="1100" className="input" value={baro} onChange={e=>change(e.target.value)}/></label>
           <div className="actions">
             <button className="btn" disabled={disabled||a.reference===0} onClick={()=>consent(3,[0])}>恢复标准气压</button>

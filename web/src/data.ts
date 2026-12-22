@@ -2,7 +2,7 @@ import {Air} from './protocol'
 export type Metric='iaq'|'temperature'|'humidity'|'pressure'|'gas'|'height'|'tvoc'|'eco2'
 export const metrics:Record<Metric,[string,string,number]> = {
   iaq:['室内空气指数','IAQ',0],temperature:['温度','°C',1], humidity:['相对湿度','%',1],
-  pressure:['大气压','hPa',1],height:['估算海拔','m',0], tvoc:['TVOC 等效','ppb',0],
+  pressure:['大气压','hPa',1],height:['估算海拔','m',1], tvoc:['TVOC 等效','ppb',0],
   eco2:['eCO₂ 估算','ppm',0], gas:['气体电阻','kΩ',1],
 }
 export const metricKeys=Object.keys(metrics) as Metric[]

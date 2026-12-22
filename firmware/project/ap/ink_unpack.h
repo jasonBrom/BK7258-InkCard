@@ -166,9 +166,9 @@ static inline unsigned ink_ceil(unsigned edge,unsigned size,unsigned source)
 /* Fixed-size monochrome assets. Decode directly over the
  * next framebuffer row, consulting only the completed row above it.
  * The range stream has an implicit zero tail just like a glyph. */
-static inline bool ink_unpack_strip(uint8_t *dst,unsigned pitch,unsigned rows,const uint8_t *codes,unsigned len)
+static inline bool ink_unpack_bitmap(uint8_t *dst,unsigned stride,unsigned pitch,unsigned rows,const uint8_t *codes,unsigned len)
 {
-    if(len<260u || !pitch || pitch>60u || !rows || rows>800u)return false;
+    if(!dst || !codes || len<260u || !pitch || pitch>stride || stride>60u || !rows || rows>800u)return false;
     const uint8_t *p=codes+256,*end=codes+len;
     uint32_t code=0,width=UINT32_MAX;
     for(unsigned k=0;k<4;k++)code=(code<<8)|*p++;
@@ -177,9 +177,10 @@ static inline bool ink_unpack_strip(uint8_t *dst,unsigned pitch,unsigned rows,co
         for(unsigned j=0;j<pitch;j++){
             unsigned up=0;
             if(y){
-                up=(unsigned)dst[-60]<<8;
-                if(j)up|=(unsigned)dst[-61]<<16;
-                if(j+1<pitch)up|=dst[-59];
+                const uint8_t *above=dst-stride;
+                up=(unsigned)above[0]<<8;
+                if(j)up|=(unsigned)above[-1]<<16;
+                if(j+1<pitch)up|=above[1];
             }
             for(unsigned i=10;i>=3;i--){
                 unsigned ctx=(row&7u)|((up>>i)&248u);
@@ -193,7 +194,11 @@ static inline bool ink_unpack_strip(uint8_t *dst,unsigned pitch,unsigned rows,co
             }
             *dst++=(uint8_t)row;
         }
-        if(y+1<rows)dst+=60u-pitch;
+        if(y+1<rows)dst+=stride-pitch;
     }
     return p==end;
+}
+static inline bool ink_unpack_strip(uint8_t *dst,unsigned pitch,unsigned rows,const uint8_t *codes,unsigned len)
+{
+    return ink_unpack_bitmap(dst,60,pitch,rows,codes,len);
 }

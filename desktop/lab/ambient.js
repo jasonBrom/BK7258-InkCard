@@ -21,7 +21,7 @@ function readAmbient(l,now=Date.now()){
  if(!l.HasAir||!Number.isFinite(stamp)||now-stamp>8500||stamp>now+2000)return {...blank,stage:'等待更新',explain:'没有近期读数，等待卡片返回新样本。'};
  if(!a.Fresh||!a.Serial)return {...blank,stage:'暂无新样本',explain:'扫描结束后先散热。没有实时样本时，下方曲线留空。'};
  const matched=x.Serial===a.Serial&&x.Ticket===a.Ticket;
- const source=['3.0.9','3.0.10','3.0.11','3.0.12','3.0.13','4.0.0','4.0.1','4.0.2','4.0.3','4.0.4'].includes(x.Version);
+ const source=['3.0.9','3.0.10','3.0.11','3.0.12','3.0.13','4.0.0','4.0.1','4.0.2','4.0.3','4.0.4','4.0.5','4.0.6'].includes(x.Version);
  if(source&&(!matched||!v?.Fresh||v.Published!==a.MS))return {...blank,stage:'等待同步',explain:'读数与屏幕状态来自不同采样周期，等待下一组。'};
  const climate=source?v.Pair:a.Valid;
  const gas=source?v.Gas:a.Stable&&a.RunIn&&a.Grade>0&&a.Grade<=3&&a.IAQ10>=0&&a.IAQ10<=5000;
@@ -122,7 +122,7 @@ function amTrend(){
  const X=n=>l+Math.min(1,Math.max(0,(n-start)/(end-start)))*(r-l),Y=n=>b-(b-t)*(n-bottom)/viewSpan;
  const grid=Array.from({length:5},(_,i)=>{
    const yy=t+i*(b-t)/4,stamp=start+i*(end-start)/4;
-   return `<path d="M${l} ${yy}H${r}" stroke="#dbe5df" stroke-dasharray="3 4"/>
+   return `<path d="M${l} ${yy}H${r}" stroke="#d6d9de" stroke-dasharray="3 4"/>
     <text x="${l-12}" y="${yy+4}" text-anchor="end">${airFmt(bottom+viewSpan*(4-i)/4,v.digits)}</text>
     <text x="${X(stamp)}" y="220" text-anchor="${i===0?'start':i===4?'end':'middle'}">${airClock(stamp).slice(0,end-start<300000?8:5)}</text>`
  }).join('');
@@ -141,8 +141,8 @@ function amTrend(){
   return `<path d="${path}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" ${dash?'stroke-dasharray="5 4"':''}/>${marks}${tail&&prev?dot(tail,3.7):''}`;
  };
  return `<div class="amTipRow">${cap}<span id="amHover" class="mono">${v.unit}　·　移动鼠标查看读数</span></div>
- <svg class="amPlot" data-begin="${start}" data-end="${end}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${v.label}，${a.length} 个有效点">${grid}${shape(k,'#126b50',false)}${dual?shape(v.second,'#ba652c',true):''}
- <path id="amCursor" stroke="#6d7a74" stroke-dasharray="2 3" visibility="hidden"/></svg>${sub}`
+ <svg class="amPlot" data-begin="${start}" data-end="${end}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${v.label}，${a.length} 个有效点">${grid}${shape(k,'#191c20',false)}${dual?shape(v.second,'#ba652c',true):''}
+ <path id="amCursor" stroke="#545b65" stroke-dasharray="2 3" visibility="hidden"/></svg>${sub}`
 }
 function airMedian(list){const a=list.slice().sort((x,y)=>x-y),m=a.length>>1;return a.length?(a[m]+a[(a.length-1)>>1])/2:null}
 

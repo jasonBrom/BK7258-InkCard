@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 300" fill="none" stroke="#e3e8ef" stroke-width="1.15">
+  <defs>
+    <path id="ridge" d="M-125 356C-29 176 54 222 126 226S231 208 251 171 285 91 330 90 381 103 408 76 403 17 438 -18 558 -24 601 -45 692 -88 753 -49 858 -42 945 -117"/>
+    <g id="pass">
+      <use href="#ridge"/><use href="#ridge" transform="translate(6 10)"/>
+      <use href="#ridge" transform="translate(13 20)"/><use href="#ridge" transform="translate(20 30)"/>
+      <use href="#ridge" transform="translate(25 40)"/>
+    </g>
+  </defs>
+  <g opacity=".115">
+    <use href="#pass"/><use href="#pass" transform="translate(32 50) skewX(4)"/>
+    <use href="#pass" transform="translate(69 101) skewX(9)"/>
+    <use href="#pass" transform="translate(112 150) skewX(12)"/>
+    <use href="#pass" transform="translate(159 202) skewX(11)"/>
+    <use href="#pass" transform="translate(201 251) skewX(7)"/>
+    <use href="#pass" transform="translate(237 301) skewX(4)"/>
+    <use href="#pass" transform="translate(270 351)"/>
+  </g>
+</svg>

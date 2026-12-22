@@ -204,7 +204,7 @@ public final class LinkActivity extends Paper {
         pairState=put(simulated?"请点下方按钮模拟卡片按键。":"请在卡片上短按中键确认。",15,FG,18);
         if(simulated){
             TextView mock=button("模拟卡片确认",false,this::matched);
-            mock.setBackgroundColor(LIME);
+            mock.setBackgroundColor(SIGNAL);
         }
         accept=button("号码一致，继续",true,()->{
             if(simulated){dashboard();return;}

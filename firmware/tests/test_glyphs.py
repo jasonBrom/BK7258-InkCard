@@ -10,6 +10,8 @@ code=r'''
 #include "ink_assets.inc"
 #include "ink_unpack.h"
 #include "mi_labels.inc"
+#include "mi_reading.inc"
+#include "mi_titles.inc"
 int main(void){
     unsigned char frame[48002]={0};
     {
@@ -97,6 +99,22 @@ int main(void){
             if(tmp[0]!=0x55||tmp[used+1]!=0x55||fwrite(tmp+1,1,used,stdout)!=used)return 4;
         }
     }
+    n=sizeof prose_chars/sizeof prose_chars[0];
+    if(prose_index[0] || prose_index[n]!=sizeof prose32)return 40;
+    for(unsigned i=0;i<n;i++){
+        if(prose_index[i]>=prose_index[i+1] || (i && prose_chars[i]<=prose_chars[i-1]))return 41;
+        memset(tmp,0x55,sizeof tmp);
+        ink_decode(tmp+1,32,zone32,prose32+prose_index[i],prose32+prose_index[i+1]);
+        if(tmp[0]!=0x55||tmp[129]!=0x55||fwrite(tmp+1,1,128,stdout)!=128)return 42;
+    }
+    n=sizeof title_keys/sizeof title_keys[0];
+    if(title_offset[0] || title_offset[n]!=sizeof title_bits)return 43;
+    for(unsigned i=0;i<n;i++){
+        unsigned h=title_keys[i]>>16, w=(title_keys[i]&65535u)<128?h/2:h;
+        if((unsigned)(title_offset[i+1]-title_offset[i])!=h*((w+7)/8) ||
+           (i && title_keys[i]<=title_keys[i-1]))return 44;
+    }
+    if(fwrite(title_bits,1,sizeof title_bits,stdout)!=sizeof title_bits)return 45;
     const ink_latin_t *const faces[]={&latin16,&latin20,&latin22,&latin24,&latin28,&latin32,&latin40,&latin44};
     const unsigned dims[]={16,20,22,24,28,32,40,44};
     for(unsigned j=0;j<8;j++){
@@ -165,6 +183,15 @@ with tempfile.TemporaryDirectory() as tmp:
             assert not any(tile[:step]) and not any(tile[-step:])
             assert all((tile[j]&128)==0 and not tile[j+step-1]&((1<<(step*8-w+1))-1) for j in range(0,len(tile),step))
         print("PASS native MiSans",w,"px",ref['glyphs'],"UI glyphs,",n,"bytes bit-exact and 1px clear")
+    for name in ('reader32','headings'):
+        ref=aux[name]
+        n=ref.get('size',128*ref['glyphs'])
+        part,labels=labels[:n],labels[n:]
+        assert len(part)==n and hashlib.sha256(part).hexdigest()==ref['sha256']
+        if name=='reader32':
+            assert all(not any(part[k:k+4]+part[k+124:k+128]) and any(part[k:k+128]) for k in range(0,n,128))
+            assert all(not(part[k]&128 or part[k+3]&1) for k in range(0,n,4))
+        print('PASS MiSans',name,ref['glyphs'],'native cells',n,'bytes bit-exact')
     for h in (16,20,22,24,28,32,40,44):
         ref=aux['latin'][str(h)]
         n=ref['size']

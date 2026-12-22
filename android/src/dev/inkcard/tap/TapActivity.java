@@ -17,8 +17,8 @@ import java.util.Locale;
 /** Local UI. A draft is transient unless the user chooses a document in
  * Android's own picker. There is no browser, network access or tag log. */
 public final class TapActivity extends Activity {
-    private static final int FG=0xff191b17, DIM=0xff54584e, BG=0xfff5f6f0,
-        LIME=0xffddf84a, GRAY=0xffd2d5c9, WHITE=0xffffffff, RUST=0xff9d381b;
+    private static final int FG=0xff17191d, DIM=0xff535c68, BG=0xffebedef,
+        SIGNAL=0xfffff100, GRAY=0xffd1d5dc, WHITE=0xffffffff, RUST=0xffab301f;
     private static final int HOME=0, SCAN=1, REVIEW=2, RESULT=3, SAVE=712;
     private Typeface face;
     private TapRadio radio;
@@ -80,7 +80,7 @@ public final class TapActivity extends Activity {
                 super.onInitializeAccessibilityNodeInfo(host,info);info.setClassName(Button.class.getName());
             }
         });
-        v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x50798754),
+        v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x3517191d),
             fill(bg,bg==WHITE?GRAY:0),null));
         v.setOnClickListener(b->{if(foreground)action.run();});
         return v;
@@ -103,7 +103,7 @@ public final class TapActivity extends Activity {
         LinearLayout row=linear(false);
         for(int i=0;i<names.length;i++){
             final int position=i;
-            TextView v=button(names[i],i==active?FG:WHITE,i==active?LIME:FG,()->pick.accept(position));
+            TextView v=button(names[i],i==active?FG:WHITE,i==active?SIGNAL:FG,()->pick.accept(position));
             if(i==active)v.setSelected(true);
             v.setPadding(dp(2),dp(10),dp(2),dp(10));
             LinearLayout.LayoutParams p=spec(v,0,1);
@@ -125,14 +125,14 @@ public final class TapActivity extends Activity {
         hideKeyboard();
         body.removeAllViews();
         LinearLayout top=linear(false);
-        TextView mark=label("08",14,LIME,true);mark.setBackgroundColor(FG);mark.setGravity(Gravity.CENTER);
+        TextView mark=label("08",14,SIGNAL,true);mark.setBackgroundColor(FG);mark.setGravity(Gravity.CENTER);
         top.addView(mark,new LinearLayout.LayoutParams(dp(37),dp(33)));
         TextView brand=label("山岚  /  NFC",17,FG,true);
         LinearLayout.LayoutParams br=spec(brand,0,1);br.leftMargin=dp(11);
         top.addView(brand,br);
         String toggle=demo?"退出模拟":"模拟标签";
         if(stage==HOME){
-            TextView change=button(toggle,demo?LIME:WHITE,FG,()->{
+            TextView change=button(toggle,demo?SIGNAL:WHITE,FG,()->{
                 demo=!demo;owner=overwrite=false;tab=0;notice="";home();
             });
             change.setTextSize(13);change.setMinHeight(dp(43));
@@ -141,7 +141,7 @@ public final class TapActivity extends Activity {
         insert(body,top,0);divider(12);
         if(demo){
             TextView tag=add("模拟标签   /   不接触真实 NFC",13,FG,12);
-            tag.setBackgroundColor(LIME);tag.setPadding(dp(11),dp(8),dp(11),dp(8));
+            tag.setBackgroundColor(SIGNAL);tag.setPadding(dp(11),dp(8),dp(11),dp(8));
         }
         if(stage==HOME)tabs(new String[]{"读卡","写卡","使用说明"},tab,i->{
             if(i!=tab){tab=i;notice="";owner=overwrite=false;home();}
@@ -153,9 +153,9 @@ public final class TapActivity extends Activity {
         LinearLayout row=linear(false);
         row.setPadding(dp(19),dp(24),dp(13),dp(24));row.setBackgroundColor(FG);
         LinearLayout labels=linear(true);
-        TextView kicker=label(demo?"NDEF   /   DEMO":"INKCARD   /   NFC",11,LIME,true);
+        TextView kicker=label(demo?"NDEF   /   DEMO":"INKCARD   /   NFC",11,SIGNAL,true);
         kicker.setLetterSpacing(.095f);
-        insert(labels,kicker,0);insert(labels,label(large,25,WHITE,true),10);insert(labels,label(small,13,0xffd5d9ce,false),10);
+        insert(labels,kicker,0);insert(labels,label(large,25,WHITE,true),10);insert(labels,label(small,13,0xffd5d9df,false),10);
         row.addView(labels,spec(labels,0,1));
         ImageView icon=new ImageView(this);icon.setImageResource(R.drawable.icon);
         row.addView(icon,new LinearLayout.LayoutParams(dp(100),dp(100)));insert(body,row,19);

@@ -8,6 +8,9 @@
 #include "ff.h"
 #include "diskio.h"
 #include "book_storage.h"
+#include "photo_files.h"
+static uint32_t media_epoch;
+uint32_t card_change_count(void){return media_epoch;}
 
 static FILE *fixture;
 static bool present=true;
@@ -56,6 +59,11 @@ int main(void)
         assert(!strcmp(b->title,names[i]) && !strcmp(b->path,paths[i]));
         assert(storage_same_book(b));
         document_t out={0};
+        if(i>=2){
+            assert(storage_preview(b,&out)==DOC_OK && !out.length && !out.text);
+            if(i==2)assert(out.width==384 && out.height==288 && out.cover && *out.title && *out.author);
+            doc_release(&out);
+        }else assert(storage_preview(b,&out)==DOC_UNSUPPORTED && !out.text);
         assert(storage_document(b,&out)==DOC_OK && out.length);
         unsigned n=(unsigned)strlen(expect[i]);
         bool found=false;
@@ -64,9 +72,20 @@ int main(void)
         doc_release(&out);
         b->modified++;
         assert(!storage_same_book(b) && storage_document(b,&out)==DOC_IO);
+        assert(storage_preview(b,&out)==DOC_IO && !out.text && !out.cover);
     }
     count=0;
     assert(!storage_books(books,&count,3) && count==3);
+    uint8_t ids[3]={0};
+    assert(originals_scan(ids,3)==1 && ids[0]==100 && !ids[1]);
+    assert(!strcmp(original_name(100),"山野的风") && !original_name(101));
+    photo_light_t image;
+    assert(original_load(100,&image) && image.w==16 && image.h==12);
+    for(unsigned i=0;i<16;i++)assert(image.pixels[i]==(i<8?0:255));
+    original_release(&image);
+    ++media_epoch;
+    assert(!original_name(100) && !original_load(100,&image));
+    assert(!originals_scan(ids,0));
     present=false;
     assert(!storage_same_book(books));
     assert(f_mount(NULL,"1:",0)==FR_OK);

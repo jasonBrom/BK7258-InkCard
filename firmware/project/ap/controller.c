@@ -1,5 +1,6 @@
 #include "ui.h"
 #include "book.h"
+#include "photo_files.h"
 #include "voice.h"
 #include "connectivity.h"
 #include "nose.h"
@@ -30,7 +31,8 @@ void app_media(model_t *m)
 {
     storage_read_begin();
     book_scan();
-    m->photo_count=2+photo_index(m->ids,sizeof m->ids);
+    unsigned slots=photo_index(m->ids,sizeof m->ids);
+    m->photo_count=2+slots+originals_scan(m->ids+slots,sizeof m->ids-slots);
     m->photo=0;
     m->auto_photo=false;
     if (!app_voice_active(voice_state())) m->bridge=configure_bridge();
@@ -91,6 +93,7 @@ static void tag_home(model_t *m);
 static void back(model_t *m)
 {
     switch (m->view) {
+    case FRAME_OPTIONS:m->view=ALBUM;m->focus=0;break;
     case MODULE_PLAY:m->view=ROOT;game_list(m);break;
     case HA_OPTIONS:m->page=HUB_PAGE;m->view=DIRECTORY;m->focus=DIR_HA;break;
     case DIRECT_OPTIONS:
@@ -381,6 +384,9 @@ void app_input(model_t *m,button_t key,bool can_confirm)
         }
         return;
     }
+    if(m->view==ALBUM && m->page==CARD_PAGE && key==KEY_SOUND){
+        m->auto_photo=false;m->view=FRAME_OPTIONS;m->focus=0;return;
+    }
     if (key==KEY_SOUND) {
         if (m->view==ROOT && m->page==VOICE_PAGE && !m->bridge) {
             voice_toggle_speaker();
@@ -483,6 +489,12 @@ void app_input(model_t *m,button_t key,bool can_confirm)
     case TREND:
         if (dir) m->focus=cycle(m->focus,dir,8);
         else m->sample_request=true;
+        break;
+    case FRAME_OPTIONS:
+        if(dir)m->focus=cycle(m->focus,dir,3);
+        else if(m->focus==0)m->frame_style=(m->frame_style+1)%FRAME_COUNT;
+        else if(m->focus==1)m->frame_tone=(m->frame_tone+1)%PRINT_COUNT;
+        else {m->view=ALBUM;m->focus=0;}
         break;
     case ALBUM:
         m->auto_photo=false;

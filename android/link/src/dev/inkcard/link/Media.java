@@ -18,10 +18,14 @@ final class Media {
             return EXT[t-10]+"  /  "+n+" B";
         }
         switch(t){
-            case PHOTO:
-                require(n==48012&&tag.equals("BKG1")&&word(b,4)==480&&word(b,6)==800&&
-                        crc(b,12,n-12)==get(b,8),"需要 480 × 800 的 BKG1 照片");
-                return "480 × 800 / 黑白";
+            case PHOTO:{
+                boolean packed=tag.equals("BKG4");
+                require((packed?n==Halftone.PACKED:n==48012&&tag.equals("BKG1"))&&word(b,4)==480&&word(b,6)==800,
+                        "需要 480 × 800 的 BKG1 或 BKG4 照片");
+                require(!packed||(u(b,12)>=1&&u(b,12)<=4&&(b[13]|b[14]|b[15])==0),"BKG4 参数无效");
+                require(crc(b,12,n-12)==get(b,8),"照片校验失败");
+                return "480 × 800 / "+(packed?Halftone.METHOD[u(b,12)]+" / 可调":"固定黑白");
+            }
             case BOOK:{
                 String book=strict(b,0,n);
                 require(!book.trim().isEmpty(),"电子书为空");
@@ -102,23 +106,7 @@ final class Media {
         copy(b,28,t);copy(b,28+t.length,a);copy(b,28+t.length+a.length,image);
         put(b,4,crc(b,8,b.length-8));validate(COVER,b);return b;
     }
-    /** Floyd–Steinberg, white padding at the right edge, MSB first. */
     static byte[] bits(int[] argb,int w,int h,boolean dither){
-        int stride=(w+7)/8;byte[] result=new byte[stride*h];Arrays.fill(result,(byte)255);
-        float[] row=new float[w+2];
-        for(int y=0;y<h;y++){
-            float[] next=new float[w+2];
-            for(int x=0;x<w;x++){
-                int rgb=argb[x+y*w];
-                float level=((rgb>>16)&255)*.2126f+((rgb>>8)&255)*.7152f+(rgb&255)*.0722f+row[x+1];
-                if(level<128)result[y*stride+(x>>3)]&=~(128>>(x&7));
-                if(dither){
-                    float error=(level-(level<128?0:255))/16;
-                    row[x+2]+=error*7;next[x]+=error*3;next[x+1]+=error*5;next[x+2]+=error;
-                }
-            }
-            row=next;
-        }
-        return result;
+        return Halftone.raster(Halftone.luma(argb,100),w,h,dither?1:4);
     }
 }

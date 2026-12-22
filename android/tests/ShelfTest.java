@@ -12,17 +12,37 @@ import static dev.inkcard.link.Channel.*;
 public final class ShelfTest {
     static final int EPOCH=0xf1112312,REV=0x81652723;
     static final class Shelf implements Link {
-        int revision=REV,opened=-1;
+        int revision=REV,opened=-1,shown=-1,closed=0;
+        boolean fail=false;
+        int format=0;
+        byte[] cover=new byte[40+101*2];
+        Shelf(){
+            copy(cover,0,utf("ICJ1"));put(cover,4,EPOCH);put(cover,8,REV);
+            put(cover,12,3);put(cover,16,1003);put(cover,20,13|(101<<16));
+            cover[24]=cover[25]=6;copy(cover,28,utf("日出小树"));
+            Arrays.fill(cover,40,cover.length,(byte)0x55);
+        }
         public void close(){}
         public byte[] exchange(byte[] q)throws Exception{
             byte[] a=packet(0,u(q,1),1);
             if(q[1]==3){
-                put(a,8,EPOCH);a[68]=1;a[69]=5;a[79]=4;a[81]=1;put(a,84,revision);
+                put(a,8,EPOCH);a[68]=1;a[69]=5;a[79]=4;a[81]=a[82]=1;a[83]=(byte)format;put(a,84,revision);
+                return a;
+            }
+            if(q[1]==10){closed++;return a;}
+            if(q[1]==8){
+                int off=get(q,4),sum=crc(cover);
+                require(q[2]==20&&q[3]==3&&get(q,8)==cover.length&&get(q,12)==sum,"D8 manifest");
+                put(a,4,off);put(a,8,cover.length);put(a,12,sum);
+                System.arraycopy(cover,off,a,16,Math.min(176,cover.length-off));
+                if(fail)a[16]^=1;
                 return a;
             }
             require(get(q,4)==EPOCH,"epoch");
             if(get(q,8)!=revision){a[1]=7;return a;}
             if(q[1]==1&&q[2]==20){opened=u(q,3);return a;}
+            if(q[1]==1&&q[2]==22){shown=u(q,3);return a;}
+            if(q[1]==13){require(q[2]==20&&q[3]==3&&get(q,12)==format,"jacket index");put(a,8,cover.length);put(a,12,crc(cover));return a;}
             require(q[1]==12,"expected D12");
             a[4]=4;a[5]=q[2];a[6]=(byte)Math.min(3,4-a[5]);put(a,8,revision);
             for(int i=0;i<a[6];i++){
@@ -42,12 +62,51 @@ public final class ShelfTest {
         Entry[] rows=device.shelf(list,0);
         require(rows.length==3&&rows[0].title.equals("山间漫步")&&rows[1].slot==255&&
             rows[1].title.equals("初心…")&&rows[2].type==BOOK,"direct/legacy/managed");
+        Entry other=rows[1];
         rows=device.shelf(list,3);
         require(rows.length==1&&rows[0].slot==2&&rows[0].size==1003&&rows[0].index==3,"page 2");
         require(format("山间漫步.aZw3")==12&&format("书.prc")==11&&format("DOC.xhtml")==14,"extensions");
         CardTest.block(()->format("书.kfx"));
         device.openBook(list,3);require(peer.opened==3,"open by index");
+        Entry entry=rows[0];
+        Jacket j=device.jacket(list,entry,(n,m)->{});
+        device.remember(list,entry,j);
+        require(device.preview(new Index(list.raw.clone()),entry)==j,"thumbnail reuse");
+        require(device.preview(list,other)==null,"separate titles");
+        require(new Card(peer).preview(list,entry)==null,"connection boundary");
+        for(int pos:new int[]{8,79,82,84}){
+            byte[] stale=list.raw.clone();stale[pos]^=1;
+            require(device.preview(new Index(stale),entry)==null,"stale shelf "+pos);
+        }
+        device.forgetJackets();
+        require(device.preview(list,entry)==null,"manual refresh invalidates thumbnails");
+        require(j.title.equals("日出")&&j.author.equals("小树")&&j.width==13&&j.height==101&&
+            j.pixels.length==202&&j.pixels[201]==0x55&&peer.closed==1,"jacket");
+        device.showJacket(list,3);require(peer.shown==3,"display cover");
+        Shelf zip=new Shelf();zip.format=1;
+        Card newer=new Card(zip);Index updated=newer.list();
+        require(Arrays.equals(j.pixels,newer.jacket(updated,entry,(n,m)->{}).pixels),"raw fallback");
+        zip.cover=Arrays.copyOf(peer.cover,47);zip.cover[3]='2';
+        copy(zip.cover,40,new byte[]{1,85,85,(byte)129,0,(byte)185,0});
+        CardTest.block(()->new Jacket(zip.cover,list,entry));
+        require(Arrays.equals(j.pixels,newer.jacket(updated,entry,(n,m)->{}).pixels),"ICJ2 exact with padding");
+        for(byte[] run:new byte[][]{{},{0},{(byte)128,0},{(byte)129},{1,85,85,(byte)129,0,(byte)186,0},
+                {(byte)129,1,(byte)129,2},{5,1,2},{1,85,85,(byte)129,0,(byte)185,0,0,0}}){
+            zip.cover=Arrays.copyOf(zip.cover,40+run.length);
+            copy(zip.cover,40,run);
+            CardTest.block(()->newer.jacket(updated,entry,(n,m)->{}));
+        }
+        require(zip.closed==10,"always release ICJ2");
+        for(int at:new int[]{0,4,8,12,16,20,22,24,25,26,27,28}){
+            byte[] broken=peer.cover.clone();broken[at]^=(byte)255;
+            CardTest.block(()->new Jacket(broken,list,entry));
+        }
+        peer.fail=true;
+        CardTest.block(()->device.jacket(list,entry,(n,m)->{}));
+        require(peer.closed==2,"release after bad CRC");
         peer.revision++;
+        CardTest.block(()->device.jacket(list,entry,(n,m)->{}));
+        require(peer.closed==2,"never release a rejected manifest");
         CardTest.block(()->device.shelf(list,0));
         CardTest.block(()->device.openBook(list,1));
         CardTest.block(()->device.openBook(device.list(),4));

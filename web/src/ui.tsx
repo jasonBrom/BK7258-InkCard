@@ -30,11 +30,11 @@ export function HomeCheck({title='写入前请回到空气主页'}:{title?:strin
   if(!previewing && (a.page!==0||a.view!==0))return <div className="warn flexline">{title}<button className="btn btn-sm" disabled={!!busy} onClick={()=>action(0)}>回到主页<ArrowRight/></button></div>
   return null
 }
-export function Popup({title,close,children}:{title:string,close?:()=>void,children:ReactNode}){
+export function Popup({title,close,children,wide=false}:{title:string,close?:()=>void,children:ReactNode,wide?:boolean}){
   const ref=useRef<HTMLDialogElement>(null)
   useEffect(()=>{const x=ref.current!;x.showModal();return ()=>x.close()},[])
   return <dialog ref={ref} className="modal" aria-label={title} onCancel={e=>{e.preventDefault();close?.()}} onClick={e=>{if(e.target===ref.current)close?.()}}>
-    <div className="modal-box panel">
+    <div className={wide?'modal-box panel wideProof':'modal-box panel'}>
       <div className="flexline"><h2>{title}</h2>{close&&<button className="btn btn-ghost btn-sm btn-square" aria-label="关闭" onClick={close}><X/></button>}</div>
       {children}
     </div>

@@ -31,7 +31,9 @@ def picture(m):
     name=m[1]
     if name=='pic_pass' or name[4:] not in PLATES:return m[0]
     w,h=PLATES[name[4:]][1:]
-    src=by(m[2])
+    return compress_plate(name,by(m[2]),w,h)
+
+def compress_plate(name,src,w,h):
     freq=[[0,0] for _ in range(256)]
     for ctx,bit in photo_bits(src,w,h):freq[ctx][bit]+=1
     codes=bytes(round(510*math.asin(math.sqrt(a/(a+b)))/math.pi) if a+b else 128

@@ -33,6 +33,13 @@ gas_state_t gas_state(bool fresh, bool stable, bool valid)
     return valid ? GAS_VALID : GAS_INVALID;
 }
 
+bool photo_packed_valid(const uint8_t *p,unsigned len)
+{
+    if(!p || len!=PHOTO_PACKED || memcmp(p,"BKG4\xe0\x01\x20\x03",8) ||
+       !p[12] || p[12]>=PRINT_COUNT || p[13] || p[14] || p[15])return false;
+    uint32_t crc=(uint32_t)p[8]|((uint32_t)p[9]<<8)|((uint32_t)p[10]<<16)|((uint32_t)p[11]<<24);
+    return badge_crc32(p+12,len-12)==crc;
+}
 bool image_valid(const uint8_t header[12], const uint8_t *pixels, size_t size)
 {
     const uint8_t magic[] = {'B','K','G','1',0xE0,1,0x20,3};

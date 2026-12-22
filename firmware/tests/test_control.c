@@ -6,6 +6,44 @@ void bk_reboot(void);
 #include "control.c"
 #include "profile_store.inc"
 
+static void check_pack(const uint8_t *payload,unsigned n,const uint8_t *original,unsigned size,unsigned stride)
+{
+    uint8_t result[COVER_LIMIT];
+    unsigned got=0;
+    assert(n<size && size<=sizeof result);
+    for(unsigned i=0;i<n;){
+        unsigned code=payload[i++],run=code<128?code+1:257-code;
+        assert(code!=128 && run<=size-got);
+        if(code<128){assert(i+run<=n);memcpy(result+got,payload+i,run);i+=run;}
+        else{assert(i<n);memset(result+got,payload[i++],run);}
+        got+=run;
+    }
+    assert(got==size);
+    for(unsigned i=stride;i<size;i++)result[i]^=result[i-stride];
+    assert(!memcmp(result,original,size));
+}
+static void jacket_codec(void)
+{
+    uint8_t raw[48*400],packed[sizeof raw+1];
+    unsigned cases=0,seed=42;
+    memset(raw,0x55,202);
+    unsigned len=jacket_pack(packed,raw,202,2);
+    const uint8_t known[]={1,85,85,129,0,185,0};
+    assert(len==sizeof known && !memcmp(known,packed,len));
+    assert(!jacket_pack(packed,raw,0,0) && !jacket_pack(packed,raw,3,2));
+    for(unsigned pitch=1;pitch<=48;pitch++)for(unsigned h=1;h<=400;h+=19){
+        unsigned n=pitch*h;
+        for(unsigned i=0;i<n;i++){
+            seed=1664525*seed+1013904223;
+            raw[i]=i>=pitch && i%300>137?raw[i-pitch]:(uint8_t)(seed>>24);
+        }
+        packed[n]=0x5e;
+        len=jacket_pack(packed,raw,n,pitch);
+        assert(packed[n]==0x5e);
+        if(len){check_pack(packed,len,raw,n,pitch);cases++;}
+    }
+    assert(cases>800);
+}
 static model_t m;
 static uint32_t ms=10000,sensor=99;
 static bool busy,failed,tf=true,freeze;
@@ -151,6 +189,14 @@ int main(void){
     start(ACT,CARD_PAGE,0);busy=true;ask(0,C_BUSY);busy=false;
     ask(0,0);assert(m.page==CARD_PAGE);
     start(ACT,ENV_PAGE,0);ask(0,0);assert(m.page==ENV_PAGE);
+    start(ACT,21,0x12);ask(0,C_INPUT);
+    start(ACT,CARD_PAGE,0);ask(0,0);
+    start(ACT,21,0x40);ask(0,C_RANGE);
+    start(ACT,21,0x05);ask(0,C_RANGE);
+    start(ACT,21,0x23);ask(0,0);
+    assert(m.view==ALBUM && m.frame_style==FRAME_PRINT && m.frame_tone==PRINT_ATKINSON);
+    start(SNAPSHOT,0,0);ask(0,0);assert(a[133]==2 && a[134]==3 && (a[135]&1));
+    start(ACT,ENV_PAGE,0);ask(0,0);
     test_options=0;start(ACT,VOICE_PAGE,0);ask(0,C_CONSENT);
     start(OPTION,3,0);set32(q+4,113000);ask(0,C_RANGE);
     set32(q+4,102100);ask(0,0);assert(m.view==REMOTE_CONFIRM);
@@ -163,7 +209,68 @@ int main(void){
     fixture_books=8;book_scan();
     start(LIST,0,0);ask(0,0);
     assert(a[68]==1 && a[79]>=8 && a[81]==1 && le(a+84)==book_revision());
+    assert(a[82]==1 && a[83]==1);
+    jacket_codec();
     unsigned gen=book_revision();
+    unsigned num=0;
+    while(num<book_count() && strcmp(book_list_kind(num),"EPUB"))num++;
+    assert(num<book_count());
+    start(JACKET,JACKET_DATA,num);
+    set32(q+4,card_change_count());set32(q+8,gen-1);ask(0,C_CHANGED);
+    set32(q+8,gen);q[3]=200;ask(0,C_RANGE);q[3]=(uint8_t)num;
+    unsigned before=book_choice(),commits=writes;
+    ask(0,C_OK);
+    assert(!book_total() && book_choice()==before && writes==commits);
+    unsigned total=le(a+8),digest=le(a+12);
+    assert(total>28u && total<=COVER_LIMIT);
+    ask(1,C_OCCUPIED);
+    start(FETCH,JACKET_DATA,num);set32(q+8,total);set32(q+12,digest);
+    ask(1,C_CHANGED);
+    q[1]=APPEND;ask(0,C_INPUT);q[1]=FETCH;
+    uint8_t packet[COVER_LIMIT];
+    for(unsigned pos=0;pos<total;pos+=176){
+        set32(q+4,pos);ask(0,0);
+        assert(le(a+4)==pos && le(a+8)==total && le(a+12)==digest);
+        memcpy(packet+pos,a+16,total-pos>176?176:total-pos);
+    }
+    assert(badge_crc32(packet,total)==digest && !memcmp(packet,"ICJ1",4));
+    assert(le(packet+4)==card_change_count() && le(packet+8)==gen && le(packet+12)==num);
+    assert(le(packet+16)==book_list_bytes(num));
+    assert(packet[24] && packet[25] && !packet[26] && !packet[27]);
+    assert(total==28u+packet[24]+packet[25]+((le(packet+20)%65536+7)/8)*(le(packet+20)>>16));
+    start(CLOSE,0,0);ask(0,0);
+    start(JACKET,JACKET_DATA,num);
+    set32(q+4,card_change_count());set32(q+8,gen);
+    set32(q+12,2);ask(0,C_RANGE);
+    set32(q+12,1);ask(0,C_OK);
+    unsigned zip=le(a+8),offset=28u+packet[24]+packet[25];
+    digest=le(a+12);assert(zip>offset && zip<total);
+    uint8_t packed[COVER_LIMIT];
+    start(FETCH,JACKET_DATA,num);set32(q+8,zip);set32(q+12,digest);
+    for(unsigned pos=0;pos<zip;pos+=176){
+        set32(q+4,pos);ask(0,0);
+        memcpy(packed+pos,a+16,zip-pos>176?176:zip-pos);
+    }
+    assert(badge_crc32(packed,zip)==digest && !memcmp(packed,"ICJ2",4));
+    assert(!memcmp(packed+4,packet+4,offset-4));
+    check_pack(packed+offset,zip-offset,packet+offset,total-offset,(le(packet+20)%65536+7)/8);
+    start(CLOSE,0,0);ask(0,0);
+    assert(!allocations && !book_total() && book_choice()==before && writes==commits);
+    puts("PASS ICJ2 lossless cover predictor, raw fallback, 48 strides, legacy frames and no writes");
+    start(ACT,22,num);set32(q+4,card_change_count());set32(q+8,gen);ask(0,0);
+    assert(book_choice()==num && !book_total() && m.page==BOOK_PAGE && m.view==ROOT);
+    start(ACT,ENV_PAGE,0);ask(0,0);
+    start(ACT,21,18);ask(0,C_INPUT);
+    start(ACT,CARD_PAGE,0);ask(0,0);
+    start(ACT,21,64);ask(0,C_RANGE);q[3]=5;ask(0,C_RANGE);
+    for(unsigned style=0;style<4;style++)for(unsigned method=0;method<5;method++){
+        start(ACT,21,style*16+method);ask(0,0);
+        assert(m.view==ALBUM && !m.auto_photo);
+        start(SNAPSHOT,0,0);ask(0,0);
+        assert(a[133]==style && a[134]==method && a[135]==1);
+    }
+    start(ACT,ENV_PAGE,0);ask(0,0);
+    puts("PASS jacket preview D13 bound to TF and catalogue, owner and CRC, no opening; D1/22 and four frame styles");
     start(CATALOG,0,0);set32(q+4,card_change_count());set32(q+8,gen);
     ask(0,0);assert(a[4]==book_count() && a[6]==3 && le(a+8)==gen);
     for(unsigned i=0;i<3;i++){

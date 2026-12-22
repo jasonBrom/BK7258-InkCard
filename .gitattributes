@@ -8,6 +8,8 @@
 *.pdf binary
 *.ico binary
 *.apk binary
+*.epub binary
+firmware/tools/glyph-prediction.bin binary
 *.woff2 binary
 *.igp binary
 *.IGP binary

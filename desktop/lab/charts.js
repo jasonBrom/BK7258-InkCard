@@ -17,7 +17,7 @@ function chartHTML(){
  return `<div class="section"><div class="row"><h2>${gas?'气阻指纹':'加热程序'}</h2>${badge(mode,state.mode==='example'?'warm':has?'green':'')}</div><div class="seg"><button data-act="chart" data-key="gas" class="${gas?'selected':''}" ${has?'':'disabled'}>气阻</button><button data-act="chart" data-key="heat" class="${gas?'':'selected'}">加热</button></div></div>
  <div class="graphHeader"><div><div class="hint">${gas?'本轮峰值':'最高目标温度'}</div><strong>${gas?compact(peak).split(' ')[0]:peak}</strong><b>${gas?compact(peak).split(' ')[1]:'℃'}</b></div><div class="hint">${gas?'有效轮次 '+rows.length+' · 设备序号 '+c.Seq:'HP-354 · 10 步'}<br>${gas?'横轴按加热步骤排列':'10.78 秒 / 周期'}</div></div>
  <div class="chartplot"><svg id="chart" class="graph" role="img" aria-label="${gas?'各加热步的实测气阻，对数纵轴':'HP-354 每个加热步骤的设定温度'}"></svg><div class="tip" id="tip" hidden></div></div>
- <div class="stepgrid">${profile.map(([t,d],i)=>`<div data-step="${i}" style="background:${t===320?'#dceede':t===200?'#ebf3e7':'#f2f5ed'}"><b>${t}°</b><small>${(d*.14).toFixed(2)}s</small></div>`).join('')}</div>
+ <div class="stepgrid">${profile.map(([t,d],i)=>`<div data-step="${i}" style="background:${t===320?'#fff584':t===200?'#e0e3e8':'#f2f3f5'}"><b>${t}°</b><small>${(d*.14).toFixed(2)}s</small></div>`).join('')}</div>
  <div class="plotfoot"><span><i class="swatch"></i>${gas?'本轮气阻':'设定温度'}${gas&&rows.length>1?'　<i class="swatch ghost"></i> 上轮':''}</span><span>${gas?'Ω · 对数刻度':'按步骤等宽 · 下方为实际时长'}</span></div>`
 }
 function plotted(){
@@ -32,16 +32,16 @@ function plotted(){
  const lo=gas?Math.floor(Math.log10(Math.min(...vals,...prev))):0,hi=gas?Math.max(lo+1,Math.ceil(Math.log10(Math.max(...vals,...prev)))):400;
  const y=v=>b-dy*((gas?Math.log10(v):v)-lo)/(hi-lo);
  const labels=gas?Array.from({length:hi-lo+1},(_,k)=>10**(lo+k)):[0,100,200,300,400];
- let markup=`<defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#68ad79" stop-opacity=".24"/><stop offset="100%" stop-color="#68ad79" stop-opacity=".025"/></linearGradient></defs>`;
+ let markup=`<defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#efd500" stop-opacity=".24"/><stop offset="100%" stop-color="#efd500" stop-opacity=".025"/></linearGradient></defs>`;
  const axisV=v=>v>=1e6?(v/1e6)+'M':v>=1e3?(v/1e3)+'k':v;
  markup+=labels.map(t=>`<path d="M${pad} ${y(t)}H${w-r}" class="tick"/><text x="${pad-9}" y="${y(t)+4}" text-anchor="end">${axisV(t)}</text>`).join('');
  const line=(v)=>v.map((t,k)=>(k?'L':'M')+x(k)+' '+y(t)).join(' ');
  const d=gas?line(vals):vals.map((t,k)=>(k?'V'+y(t):'M'+pad+' '+y(t))+'H'+(pad+dx*(k+1))).join('');
  markup+=`<path d="${d}L${gas?x(9):w-r} ${b}L${gas?x(0):pad} ${b}Z" fill="url(#fade)"/>`;
- if(prev.length)markup+=`<path d="${line(prev)}" fill="none" stroke="#a4b6aa" stroke-width="1.6" stroke-dasharray="4 3" />`;
- markup+=`<path d="${d}" stroke="#167251" stroke-width="2.4" stroke-linejoin="round" fill="none"/>`;
+ if(prev.length)markup+=`<path d="${line(prev)}" fill="none" stroke="#818995" stroke-width="1.6" stroke-dasharray="4 3" />`;
+ markup+=`<path d="${d}" stroke="#191c20" stroke-width="2.4" stroke-linejoin="round" fill="none"/>`;
  for(let i=0;i<10;i++){
-  markup+=`<circle cx="${x(i)}" cy="${y(vals[i])}" r="3.8" stroke="#17704e" stroke-width="2" fill="#fff"/><text x="${x(i)}" y="${h-5}" text-anchor="middle">${String(i+1).padStart(2,'0')}</text><rect class="hit" x="${pad+i*dx}" y="0" width="${dx}" height="${h}" data-step="${i}" tabindex="0" aria-label="步骤 ${i+1} · ${gas?compact(vals[i]):vals[i]+' ℃'}"/>`
+  markup+=`<circle cx="${x(i)}" cy="${y(vals[i])}" r="3.8" stroke="#191c20" stroke-width="2" fill="#fff"/><text x="${x(i)}" y="${h-5}" text-anchor="middle">${String(i+1).padStart(2,'0')}</text><rect class="hit" x="${pad+i*dx}" y="0" width="${dx}" height="${h}" data-step="${i}" tabindex="0" aria-label="步骤 ${i+1} · ${gas?compact(vals[i]):vals[i]+' ℃'}"/>`
  }
  svg.setAttribute('viewBox',`0 0 ${w} ${h}`);svg.innerHTML=markup;
  const tip=document.querySelector('#tip');
@@ -95,7 +95,7 @@ function raster(){
  });
  const shade=q=>{
   let a=Math.min(1,Math.sqrt(Math.abs(Math.log2(q))));
-  let target=q<1?[191,76,30]:[1,105,81],c=[240,244,241];
+  let target=q<1?[192,72,22]:[39,78,138],c=[244,245,246];
   return 'rgb('+c.map((v,i)=>Math.round(v*(1-a)+target[i]*a)).join(',')+')'
  };
  const titles=profile.map(([t],j)=>`<div>${String(j+1).padStart(2,'0')}<span>${t}°</span></div>`).join('');

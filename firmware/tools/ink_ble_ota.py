@@ -47,12 +47,15 @@ class Transport:
         return bytes(await asyncio.wait_for(
             self.device.read_gatt_char(self.handle, use_cached=False), remaining))
 
-    async def receive(self, length, timeout=15):
+    async def receive(self, length, timeout=15, *, opening=False):
         data = bytearray()
         end = time.monotonic() + timeout
         while len(data) < length:
             part = await self.read(end)
-            if part in (b"", b"\0\0"):
+            # 4.0.3–5 can expose block zero before the opening receipt
+            # is ready. Wait only for this exact, empty progress marker.
+            early = opening and not data and part == struct.pack("<BBBBHH", 0, 85, self.ident, 1, 0, 0)
+            if early or part in (b"", b"\0\0"):
                 await asyncio.sleep(0.025)
                 continue
             need(part[:2] == bytes((self.ident, len(data)//18)) and
@@ -118,7 +121,7 @@ class Transport:
         cipher = await self.exchange(key, raw)
 
         async def stage(i, timeout=15):
-            reply = cipher.decrypt(bytes((82, i)) + bytes(10), await self.receive(48, timeout), None)
+            reply = cipher.decrypt(bytes((82, i)) + bytes(10), await self.receive(48, timeout, opening=i == 0), None)
             return result(reply, i, len(image))
 
         info = await stage(0)
@@ -197,7 +200,7 @@ def main():
     parser.add_argument("--device", help="仅选择指定的 InkCard 蓝牙地址或系统设备 ID")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--status", action="store_true")
-    group.add_argument("--install", metavar="版本号", help="明确安装新版本，例如 4.0.4")
+    group.add_argument("--install", metavar="版本号", help="明确安装新版本，例如 4.0.6")
     try:
         asyncio.run(run(parser.parse_args()))
     except (Failure, Problem, OSError, ValueError, KeyError, TypeError, InvalidTag) as exc:

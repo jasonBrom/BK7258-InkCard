@@ -23,8 +23,35 @@ public final class CardTest {
         require(Media.validate(GAME,Files.readAllBytes(path)).contains("6 关"),"game module");
         byte[] game=Files.readAllBytes(path);game[147]=7;put(game,4,crc(game,8,248));
         block(()->Media.validate(GAME,game));
-        byte[] p=Media.bits(new int[]{0,0xffffff,0},3,1,true);
+        byte[] p=Media.bits(new int[]{0xff000000,0xffffffff,0xff000000},3,1,true);
         assert p.length==1&&u(p,0)==0x5f;
+        assert Arrays.equals(Halftone.luma(new int[]{0,0xff000000,0xffff0000},100),new byte[]{-1,0,54});
+        byte[] dots=new byte[48000];
+        for(int i=0;i<dots.length;i++)dots[i]=(byte)((i/60%2)==0?0x55:0xaa);
+        for(int shade:Halftone.previewPixels(dots,240,400))assert shade==0xff808080;
+        for(int shade:Halftone.previewPixels(dots,127,211))assert (shade&255)>=110&&(shade&255)<=145;
+        int[] source=Halftone.previewPixels(dots,480,800);
+        assert source[0]==0xff000000&&source[1]==0xffffffff&&source[480]==0xffffffff;
+        byte[] levels=new byte[480*800];
+        for(int y=0;y<800;y++)for(int x=0;x<480;x++)
+            levels[480*y+x]=(byte)((((x*17+y*3+(x^y))%256)>>4)*17);
+        int[] golden={0,0x1e565196,0x7a2529c3,0x87d0bfbe,0xda4a5161};
+        for(int i=1;i<=4;i++){
+            byte[] packed=Halftone.pack(levels,i);
+            byte[] original=Halftone.unpack(packed);
+            assert !Arrays.equals(original,Halftone.adjust(original,175));
+            assert Arrays.equals(packed,Halftone.pack(Halftone.adjust(original,100),i));
+            assert packed[12]==i&&packed.length==192016&&crc(Halftone.preview(packed))==golden[i];
+            for(int j=0;j<20;j++){
+                packed[j]^=128;block(()->Halftone.preview(packed));packed[j]^=128;
+            }
+            packed[13]=1;put(packed,8,crc(packed,12,packed.length-12));block(()->Halftone.preview(packed));
+        }
+        byte[] dm=packet(0,0,1);put(dm,4,0x40005);put(dm,16,16384|32);put(dm,56,-33);put(dm,140,-328);dm[135]=1;
+        assert new Air(dm).canPrint()&&new Air(dm).metric(4).equals("-32.8");
+        put(dm,16,32);dm[135]=0;
+        assert !new Air(dm).canPrint()&&new Air(dm).metric(4).equals("-33");
+        System.out.println("PASS four print modes, BKG4, signed decimetres and legacy card");
         byte[] photo=Media.photo(new byte[48000]);
         Media.validate(PHOTO,photo);photo[11]++;block(()->Media.validate(PHOTO,photo));
         Media.validate(COVER,Media.jacket(utf("一页"),"书名","作者",new byte[3],7,3));

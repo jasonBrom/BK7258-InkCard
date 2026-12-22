@@ -74,7 +74,7 @@ final class Tools {
         });
         a.row(reset,"恢复默认设置","保留 TF",()->a.setting(6,"恢复设备默认设置"));
         a.row(reset,"撤销全部管理授权","所有客户端",()->a.setting(7,"撤销全部客户端授权并断开"));
-        a.put("山岚随行   /   4.0.4    ·    BK7258 InkCard\n本软件使用 MiSans 字体。",12,DIM,18);
+        a.put("山岚随行   /   4.0.6    ·    BK7258 InkCard\n本软件使用 MiSans 字体。",12,DIM,18);
         a.refresh(()->{
             Air s=a.state;byte[] b=s.raw;
             info.setText(a.simulated?"当前为模拟预览。所有设备写入操作均需连接。":
@@ -130,7 +130,7 @@ final class Tools {
         a.label(send,"预演会发送全部固件并在卡片内存中校验，保留现有固件。安装时请接入 USB，停在空气主页，保持手机前台运行。",11);
         if(a.connection!=null&&a.connection.radio instanceof BleWire)a.label(send,"已选蓝牙。请保持应用在前台、手机靠近卡片。重启后重新连接确认版本。",10);
         else if((a.state.flags&8192)!=0)a.label(send,"升级重启后热点会关闭。稍后通过 USB 或重新连接，核对运行版本。",10);
-        if(!message.isEmpty())a.label(send,message,10).setTextColor(OLIVE);
+        if(!message.isEmpty())a.label(send,message,10).setTextColor(INFO);
         TextView demo=a.btn(send,"只预演传输",false,()->{if(wireless()&&image!=null)update(image,false);});
         TextView install=a.btn(send,"确认安装新版本",true,()->{
             if(wireless()&&a.requireHome()&&image!=null&&passed==image)

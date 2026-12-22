@@ -1,0 +1,67 @@
+# 把一张照片放上墨水屏
+
+[网页相框](https://jasonbrom.github.io/BK7258-InkCard/#gallery)里有一张[越过雪线](../examples/frame/ridgeline.png)。不接卡片也能换效果、看细节、导出文件。想先看构图，点「对比效果」。想把同一张照片换几种摆法，看「卡片上的画框」。
+
+![电脑相片处理，选中一种效果后返回编辑器](assets/gallery-compare.png)
+
+## 哪种效果适合我的照片
+
+下面四张图来自固件端的同一个转换函数。点击图片下方的链接，可查看一个像素对应一个黑点的原始输出。
+
+![细腻扩散、有序网点、柔和颗粒、黑白线稿的同源相片对比](assets/tones.png)
+
+| 效果 | 可以先试 | 取舍 |
+| --- | --- | --- |
+| [细腻扩散](assets/screens/tone_diffuse.png) | 风景、人像 | Floyd–Steinberg 蛇形误差扩散，保留明暗层次。大面积平涂会有颗粒 |
+| [有序网点](assets/screens/tone_bayer.png) | 海报、平面构成 | 4 × 4 Bayer，网点间距固定。看细线和重复纹理时留意干涉条纹 |
+| [柔和颗粒](assets/screens/tone_atkinson.png) | 插画、云层 | Atkinson 只传递部分误差，暗部更容易并成整片 |
+| [黑白线稿](assets/screens/tone_ink.png) | 黑字白纸、剪影 | 固定阈值，最少杂点，浅色细节容易丢 |
+
+从 100% 对比度开始。暗部挤在一起，可以先往左调。背景发灰，试试往右调。缩小预览时，管理台和安卓编辑器会按每个显示像素覆盖的黑点面积估算明暗，避免手机或电脑把网点显示成大格子。放到卡片上的画面始终是 480 × 800、黑白两色。
+
+## 上卡有三种方法
+
+**一、直接复制 JPG 或 PNG。** 先结束写入，卡片彻底断电后再取 TF 卡。用读卡器在 FAT32 卡根目录创建 `PHOTOS`，把原片放进去，例如 `PHOTOS/海边.jpg`。不要再套一层文件夹。断电装回卡片后进入相框，短按中键看全屏，上下拨换图。
+
+- 基线 JPEG 的文件上限是 8 MiB，最长边 8,192 像素，总像素不超过 16,777,216。识别常见 EXIF 方向，分块读取。渐进 JPEG 先用客户端转换。
+- 非隔行 PNG 的文件上限是 2 MiB，最长边 4,096 像素，总像素不超过 4,194,304。透明区域按白纸处理。
+- 卡片按原比例居中显示原片。`PHOTOS` 只读，管理台的文件列表只显示可以直接管理的 BIN。内置的两张图另计，BIN 优先，剩余位置给原片，两者合计最多 100 张。不要用很大的缩略图库测试，目录扫描有 4,096 项上限。
+
+**二、让管理台转换并写入。** Windows 和网页选「相框」，安卓选「文件 → 相册」。保留整幅或居中裁切，调整对比度，点「对比效果」挑一张。写卡前回到空气首页，核对目标位置。想用读卡器搬运，也可在本机保存 BIN。
+
+| 存储方式 | 字节 | 在卡片上还能改什么 |
+| --- | ---: | --- |
+| 可调效果 BKG4 | 192,016 | 画幅和黑白转换方式。保留 16 级源亮度及默认效果 |
+| 固定黑白 BKG1 | 48,012 | 画幅。旧版固件也能读，网点已固定 |
+| 原片 JPG、PNG | 取决于文件 | 画幅和黑白转换方式。大图需要额外解码时间 |
+
+BKG4 需要 4.0.5 起的相框能力。把 BIN 复制到 TF 根目录，用 `IMG001.BIN` 至 `IMG099.BIN` 中的空位，`BADGE.BIN` 是第 0 位。不要改 JPG 的后缀冒充 BIN。
+
+网页和 Windows 可把已有 BIN 拖回编辑器。安卓用「导入已转换的照片」，或先选 TF 里的照片，再点「读回并预览」。BKG4 可从原有亮度重新调对比度、换效果、另存。裁切范围已经固定。如需改构图，重新选原始图像。
+
+**三、批量处理。** 下例在仓库根目录运行，往本地 `album` 文件夹写入新文件。脚本从 001 开始跳过已有的文件名。复制到 TF 前仍要检查目标卡有没有同名文件。
+
+```sh
+python -m pip install Pillow
+python firmware/tools/make_album.py examples/frame/ridgeline.png --packed --output album
+python firmware/tools/make_album.py a.jpg b.png --fit --packed --method atkinson --contrast 105 --output album
+```
+
+省略 `--fit` 会从中央裁切。省略 `--packed` 会生成老格式。`--method` 接受 `diffuse`、`bayer`、`atkinson`、`ink`。不同平台对彩色源图的解码和缩放略有差异，核对算法时要从同一份 BKG4 开始。
+
+## 在卡片上换画幅
+
+![相框四种版式，满屏、留白、题签和负片](assets/frame.png)
+
+1. 空气页向下拨到「我的相框」，短按中键进入全屏。
+2. 向上长拨，进入「相框样式」。上下短拨选「画面」或「图像处理」，按中键循环切换。
+3. 选「返回相册」并按中键。向下长拨开关轮播，每 5 分钟换图。更改样式会先停止轮播。
+4. 选「随文件」时，BKG4 使用文件里保存的默认效果，JPG 和 PNG 使用细腻扩散。内置图和 BKG1 已经定稿，只能换画幅。
+
+卡片上的选择保留到关机，不会覆盖 TF 上的图。想把效果存下来，在编辑器中保存 BKG4。题签模式保留标题区，满屏模式把可用面积全留给照片。横版原片仍会留白。
+
+## 代码入口
+
+[鱼鹰原厂示例](https://github.com/osptek/display-epd-4.26inch-480x800/blob/8c5828fcee5a9fafc14241276cc21de7d34d635f/examples/esp32s3-ssd1677-spi-bringup/main/app_init/epd_ssd1677.c)里有基于 Bayer 的灰阶演示。这里借用网点分配思路，在主机和卡片上均输出一位图，没有开启示例的四灰阶电压配置。[Waveshare](https://www.waveshare.com/wiki/E-Paper_Floyd-Steinberg)和 [eink-dither](https://github.com/msamsonoff/eink-dither)也有误差扩散实例。
+
+[固件光栅化](../firmware/project/ap/photo_raster.h) · [相册和画幅](../firmware/project/ap/gallery.inc) · [原片读取](../firmware/project/ap/originals.inc) · [网页](../web/src/print.ts) · [安卓](../android/link/src/dev/inkcard/link/Halftone.java) · [文件格式](../protocol/README.md)

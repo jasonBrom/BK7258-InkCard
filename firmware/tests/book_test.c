@@ -187,6 +187,61 @@ static void contents(void)
     puts("PASS Chinese and Markdown chapters, Roman numbers, bounded 4096-item index and reflow");
 }
 
+static void keep_titles(void)
+{
+    static const char *const headings[]={"# Heading","第二章 山外","  Chapter III","序言"};
+    static const char *const endings[]={"\r\n","\n","\r","\u2028","\u2029"};
+    char input[256],preview[BOOK_LINE_CAP],name[BOOK_LINE_CAP];
+    for(unsigned large=0;large<2;large++)for(unsigned gap=1;gap<=2;gap++){
+        unsigned max=large?13:16;
+        for(unsigned k=0;k<4;k++)for(unsigned e=0;e<5;e++){
+            const char *br=endings[e];
+            memset(input,'\n',max-gap);
+            snprintf(input+max-gap,sizeof(input)-(max-gap),"%s%sbody%snext",headings[k],br,br);
+            sizes[0]=sizes[1]=-1;
+            open_text(input);
+            if(large)book_resize();
+            read_page();
+            assert(emitted==max-gap && book_total()==2);
+            assert(book_sections()==1 && book_section(0,name)==2);
+            book_plan_t next;assert(book_plan(&next));
+            const char *lines[]={headings[k],"body","next"};
+            for(unsigned j=0;j<3;j++){
+                assert(book_plan_line(&next,preview));
+                assert(!strcmp(preview,lines[j]));
+            }
+            assert(!book_plan_line(&next,preview));
+            book_turn(1);
+            read_page();
+            assert(emitted==3);
+            for(unsigned j=0;j<3;j++)assert(!strcmp(rows[j],lines[j]));
+            assert(book_mark());book_turn(-1);
+            assert(book_plan(&next));
+            unsigned count=0;
+            while(book_plan_line(&next,preview))count++;
+            assert(count==3 && book_jump() && book_page()==2);
+            assert(book_plan(&next));count=0;
+            while(book_plan_line(&next,preview))count++;
+            assert(count==max-gap);
+            book_resize();book_resize();
+            assert(book_page()==2);
+            book_close();
+            open_text(input);
+            assert(book_large()==large && book_page()==2);
+            read_page();assert(emitted==3 && !strcmp(rows[1],"body"));
+            book_close();
+        }
+    }
+    memset(input,'\n',14);strcpy(input+14,"第一章\nlast");
+    open_text(input);read_page();
+    assert(book_total()==1 && emitted==16 && !strcmp(rows[15],"last"));book_close();
+    strcpy(input+14,"第二章\n\nlast");
+    open_text(input);read_page();assert(emitted==14 && book_total()==2);
+    book_turn(1);read_page();assert(emitted==3 && !strcmp(rows[0],"第二章") && !strcmp(rows[2],"last"));
+    book_close();
+    puts("PASS 80 title breaks, title list, EOF, bookmarks, exact reflow and lookahead");
+}
+
 int main(void)
 {
     book_open();
@@ -327,6 +382,7 @@ int main(void)
     book_close();assert(writes==before+2 && !groups);
     puts("PASS book turn coalescing, idle checkpoint, exit and card-swap invalidation");
     contents();
+    keep_titles();
     puts("PASS book: UTF-8, BOM, CRLF, line widths, resize, CRC, bookmarks, hot removal, 2 MiB");
     return 0;
 }

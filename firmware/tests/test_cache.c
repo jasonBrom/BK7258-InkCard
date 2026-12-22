@@ -54,6 +54,16 @@ int main(void)
         CHECK_LABEL(24,INK_GLYPH_COUNT+i);
 #undef CHECK_LABEL
     }
+    for(unsigned i=0;i<COUNT(prose_chars);i++){
+        uint8_t ref[128];
+        ink_decode(ref,32,zone32,prose32+prose_index[i],prose32+prose_index[i+1]);
+        assert(!memcmp(ref,large_prose(prose_chars[i]),128));
+        (void)face_tile(i%COUNT(label_chars),28);
+        assert(!memcmp(ref,large_prose(prose_chars[i]),128));
+    }
+    assert(!large_prose(0x20000));
+    for(unsigned i=0;i<COUNT(title_keys);i++)
+        assert(headline(title_keys[i]&65535,title_keys[i]>>16)==title_bits+title_offset[i]);
     for(unsigned i=0;i<COUNT(symbol_map);i++){
         unsigned cp=symbol_map[i]>>8,idx=symbol_map[i]&255;
         assert(idx<COUNT(symbols) && pictogram(cp)==symbols[idx]);

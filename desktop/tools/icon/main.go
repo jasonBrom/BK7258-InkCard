@@ -8,7 +8,6 @@ import (
 	"image"
 	"image/color"
 	"image/png"
-	"math"
 	"os"
 )
 
@@ -17,19 +16,23 @@ func must(e error) {
 		panic(e)
 	}
 }
-func square(x float64) float64 { return x * x }
+
+// Same 56-unit silhouette as web/public/mark.svg. Sample the vector
+// outline separately for each Windows size to keep small icons crisp.
 func pixel(x, y float64) color.NRGBA {
 	x *= 1.4
 	y *= 1.4
-	if square(max(0, math.Abs(x-28)-20))+square(max(0, math.Abs(y-28)-20)) > 64 {
+	if x+y > 100 {
 		return color.NRGBA{}
 	}
-	if (y >= 44 && y <= 47 && x >= 5 && x <= 51) ||
-		(y >= 18 && y <= 40 && x >= 39-(y-18)*.5 && x <= 39+(y-18)*12/22) ||
-		(y >= 6 && y <= 40 && x >= 22-(y-6)*.5 && x <= 22+(y-6)*.5 && x <= 25+(40-y)*.5) {
-		return color.NRGBA{23, 25, 21, 255}
+	left := y >= 7 && y <= 39 && x >= 5+(39-y)*.5 && x <= 21+(y-7)*.5 && x <= 22+(39-y)*.5
+	right := y >= 15 && y <= 39 && x >= 38-(y-15)*.5 && x <= 38+(y-15)*.5
+	d := (y - 43) * .5
+	base := y >= 43 && y <= 47 && (x >= 5 && x <= 41-d || x >= 44-d && x <= 49-d)
+	if left || right || base {
+		return color.NRGBA{23, 25, 29, 255}
 	}
-	return color.NRGBA{211, 251, 64, 255}
+	return color.NRGBA{255, 241, 0, 255}
 }
 func draw(n int) []byte {
 	b := image.NewNRGBA(image.Rect(0, 0, n, n))
@@ -75,6 +78,7 @@ func main() {
 		idx += len(p)
 		if s == 256 {
 			must(os.WriteFile("../web/public/logo.png", p, 0644))
+			must(os.WriteFile("lab/logo.png", p, 0644))
 		}
 	}
 	must(os.WriteFile("tools/icon/InkCard.ico", header, 0644))

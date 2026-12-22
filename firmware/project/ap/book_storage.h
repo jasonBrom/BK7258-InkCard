@@ -12,5 +12,6 @@ typedef struct {
 
 /* All functions run in a storage_read_begin / storage_read_end group. */
 bool storage_books(book_item_t *list,unsigned *count,unsigned limit);
+doc_result_t storage_preview(const book_item_t *item,document_t *out);
 doc_result_t storage_document(const book_item_t *item,document_t *out);
 bool storage_same_book(const book_item_t *item);

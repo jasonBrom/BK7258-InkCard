@@ -37,11 +37,14 @@ static void header(const char *title)
 {
     char text[32];
     bool sub=s->view!=ROOT;
-    tab(24,18,64,46,11);
     if(!sub){
+        box(24,18,64,3);box(24,61,53,3);
+        box(24,18,4,46);box(85,18,3,35);
+        for(int i=0;i<11;i++)box(84-i,53+i,4,1);
         snprintf(text,sizeof text,"%02u",s->page<=BOOK_PAGE?(unsigned)s->page+1u:5u);
-        put(55,40,text,32,1,false);
+        put(55,40,text,32,1,true);
     }else{
+        tab(24,18,64,46,11);
         for(int i=0;i<4;i++){
             for(int j=0;j<=11;j++){
                 white(45+i+j,40-j,2,2);

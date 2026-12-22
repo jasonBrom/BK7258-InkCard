@@ -5,6 +5,11 @@
 #include <os/mem.h>
 #endif
 #include "mi_labels.inc"
+#include "mi_reading.inc"
+/* The 28 and 32 px faces share the large pool. Their key ranges must
+ * remain disjoint even if the interface acquires more translated labels. */
+enum { PROSE_BASE=2*sizeof label_chars/sizeof *label_chars };
+_Static_assert(PROSE_BASE+sizeof prose_chars/sizeof *prose_chars < 65536, "tile key range");
 
 enum { GLYPH_WAYS=8, BODY_SETS=32, COMPACT_SETS=16, TITLE_SETS=8 };
 typedef struct {
@@ -74,6 +79,10 @@ static const uint8_t *face_tile(unsigned idx,unsigned size)
     else if(size==22)ink_decode(p,22,zone22,label22+offset22[idx],label22+offset22[idx+1]);
     else if(size==28)ink_decode(p,28,zone28,label28+offset28[idx],label28+offset28[idx+1]);
     else if(size==20)ink_decode(p,20,zone20,label20+offset20[idx],label20+offset20[idx+1]);
+    else if(idx>=PROSE_BASE){
+        unsigned i=idx-PROSE_BASE;
+        ink_decode(p,32,zone32,prose32+prose_index[i],prose32+prose_index[i+1]);
+    }
     else ink_decode(p,32,zone32,label32+offset32[idx],label32+offset32[idx+1]);
     if(set){
         set->id[way]=(uint16_t)key;

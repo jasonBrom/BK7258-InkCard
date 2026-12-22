@@ -72,10 +72,11 @@ static int access_file(const char *name, enum operation op, void *buf, unsigned 
         if (f_size(&fp)==len+12 && f_read(&fp,header,12,&n)==FR_OK && n==12 &&
             f_read(&fp,buf,len,&n)==FR_OK && image_valid(header,buf,n)) result=0;
     } else if (f_size(&fp)==len) {
-        if(len==AI_OFFSET+AI_LIMIT+4 && (!strcmp(name,"GASMODEL.BIN") || !strcmp(name,"GASMODEL.OLD") || !strcmp(name,"BOSCH.BIN"))){
+        if(len==PHOTO_PACKED || (len==AI_OFFSET+AI_LIMIT+4 && (!strcmp(name,"GASMODEL.BIN") || !strcmp(name,"GASMODEL.OLD") || !strcmp(name,"BOSCH.BIN")))){
             unsigned pos=0;
             while(pos<len && current_card()){
-                UINT want=len-pos>256u?256u:len-pos;
+                UINT unit=len==PHOTO_PACKED?8192u:256u;
+                UINT want=len-pos>unit?unit:len-pos;
                 if(f_read(&fp,(uint8_t*)buf+pos,want,&n)!=FR_OK || n!=want)break;
                 pos+=want;
             }
@@ -108,7 +109,7 @@ unsigned photo_index(uint8_t *ids,unsigned cap)
             FRESULT r=f_open(&fp,path,FA_READ);
             if (r==FR_NO_FILE) continue;
             if (r!=FR_OK) break;
-            if (f_size(&fp)==BADGE_FB_SIZE+12) ids[count++]=(uint8_t)i;
+            if (f_size(&fp)==PHOTO_LEGACY || f_size(&fp)==PHOTO_PACKED) ids[count++]=(uint8_t)i;
             if (f_close(&fp)!=FR_OK) break;
         }
     }

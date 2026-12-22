@@ -1,9 +1,47 @@
 /* Fixed-file fixtures. Full archive tests use book_storage.c + the real
  * decoder rather than this module. */
 #include "book_storage.h"
+#include "photo_files.h"
 #include <string.h>
 #include <stdlib.h>
+#ifdef INK_STORY_FRAMES
+#include <stdio.h>
+#include <assert.h>
+/* Built only by story_frames.py, in its private extraction directory. */
+static void extracted(const char *path,void *data,size_t n)
+{
+    FILE *file=fopen(path,"rb");
+    assert(file && fread(data,1,n,file)==n && fgetc(file)==EOF);
+    fclose(file);
+}
+static doc_result_t from_story(document_t *out,bool body)
+{
+    out->width=264;out->height=400;out->cover=malloc(13200);
+    assert(out->cover);
+    extracted("cover",out->cover,13200);
+    strcpy(out->title,"雾线以北");strcpy(out->author,"山岚手记");
+    if(body){
+        out->length=INK_STORY_SIZE;out->text=malloc(out->length+1);assert(out->text);
+        extracted("text",out->text,out->length);out->text[out->length]=0;
+    }
+    return DOC_OK;
+}
+#endif
 unsigned fixture_books;
+unsigned originals_scan(uint8_t *ids,unsigned cap){(void)ids;(void)cap;return 0;}
+const char *original_name(unsigned id){(void)id;return "夏日的尽头，走过一条漫长的山路去看晚霞";}
+bool original_load(unsigned id,photo_light_t *out)
+{
+    if(id<100 || id>102)return false;
+    unsigned w=out->w=id==100?315:id==101?209:1;
+    unsigned h=out->h=id==100?201:id==101?458:64;
+    out->pixels=malloc(w*h);
+    if(!out->pixels)return false;
+    for(unsigned j=0;j<h;j++)for(unsigned i=0;i<w;i++)
+        out->pixels[j*w+i]=(uint8_t)((i+j)*200/(w+h));
+    return true;
+}
+void original_release(photo_light_t *out){free(out->pixels);}
 bool storage_books(book_item_t *list,unsigned *count,unsigned limit)
 {
     static const char *const names[]={
@@ -13,13 +51,43 @@ bool storage_books(book_item_t *list,unsigned *count,unsigned limit)
         book_item_t *item=list+(*count)++;
         *item=(book_item_t){.size=2024u+i*412381u,.kind=i%2?DOC_EPUB:DOC_AZW3,.path="BOOKS/BOOK~1.EPU"};
         strcpy(item->title,names[i]);
+#ifdef INK_STORY_FRAMES
+        if(i==1)item->size=INK_STORY_FILE;
+#endif
         item->path[11]=(char)('1'+i);
     }
     return true;
 }
+unsigned preview_reads;
+doc_result_t storage_preview(const book_item_t *item,document_t *out)
+{
+    ++preview_reads;
+#ifdef INK_STORY_FRAMES
+    if(item->path[11]=='2')return from_story(out,false);
+#endif
+    strcpy(out->title,item->title);
+    strcpy(out->author,"山岚实验室");
+    unsigned id=(unsigned)(item->path[11]-'0');
+    if(id==4)return DOC_OK;
+    unsigned w=out->width=id%3==1?384:231,h=out->height=id%3==1?216:364;
+    unsigned pitch=(w+7)/8;
+    out->cover=malloc(h*pitch);
+    if(!out->cover)return DOC_NOMEM;
+    memset(out->cover,255,pitch*h);
+    for(unsigned j=0;j<h;j++)for(unsigned k=0;k<w;k++){
+        int dx=(int)k-(int)w/2,dy=(int)j-(int)h/3;
+        if((k<10 || j+22>h || (j>h/2+(unsigned)abs(dx-37)*2/3 && ((j+k)/7)%2) ||
+            dx*dx+dy*dy<2700) != (id%3==0))
+            out->cover[j*pitch+k/8]&=~(128u>>(k%8));
+    }
+    return DOC_OK;
+}
 doc_result_t storage_document(const book_item_t *item,document_t *out)
 {
     if(!fixture_books)return DOC_IO;
+#ifdef INK_STORY_FRAMES
+    if(item->path[11]=='2')return from_story(out,true);
+#endif
     const char *body="# 清晨\n山路上有几片落叶。\n# 下午\n天色渐暗。";
     out->text=malloc(strlen(body)+1);
     if(!out->text)return DOC_NOMEM;

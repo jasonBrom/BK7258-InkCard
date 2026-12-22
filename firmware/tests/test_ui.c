@@ -158,12 +158,32 @@ static void read_controls(void)
     extern unsigned fixture_books;
     fixture_books=8;
     app_media(&m);
-    assert(book_count()==8);snap("books_shelf");
+    extern unsigned preview_reads;
+    assert(book_count()==8 && !preview_reads);snap("books_shelf");
+    assert(book_jacket_step(0,1)&BOOK_PREVIEW_DRAW);
+    assert(preview_reads==1 && !book_total() && book_jacket(0)->custom);
+    assert(!book_jacket_step(0,1) && preview_reads==1);
+    snap("books_front");
     key(KEY_OK);assert(m.view==BOOK_LIST);snap("books_list");
+    for(unsigned i=0;i<6;i++){
+        unsigned flags=book_jacket_step(m.focus,6);
+        assert((flags&BOOK_PREVIEW_READ) && preview_reads==2+i);
+        assert((flags&BOOK_PREVIEW_DRAW)==(i==5?BOOK_PREVIEW_DRAW:0u));
+    }
+    assert(!book_jacket_step(1,6) && !book_total());
+    snap("books_thumbs");
     key(KEY_AUTO);assert(m.focus==6);snap("books_last");
+    assert(book_jacket_step(6,6)&BOOK_PREVIEW_MORE);
+    assert(book_jacket_step(7,6)&BOOK_PREVIEW_DRAW);
+    assert(book_jacket(6) && book_jacket(7) && !book_jacket(1));
+    assert(!book_jacket_step(8,6) && !book_jacket_step(0,0) && !book_jacket_step(1,8));
+    snap("books_tail");
     key(KEY_NEXT);key(KEY_OK);assert(m.view==READING && book_sections()==2);
     snap("books_open");
     key(KEY_BACK);assert(m.view==BOOK_LIST && m.focus==7);
+    unsigned recent=0;
+    assert(book_recent_page(7,&recent)==1 && recent>=1 && !book_recent_page(0,NULL));
+    snap("books_resume");
     key(KEY_BACK);assert(m.view==ROOT);
     fixture_books=0;
     app_media(&m);assert(!book_count());
@@ -214,6 +234,28 @@ static void independent_speed(void)
 }
 int main(void)
 {
+#ifdef INK_STORY_FRAMES
+    extern unsigned fixture_books;
+    fixture_books=6;
+    m.page=BOOK_PAGE;m.mv=3910;
+    app_media(&m);
+    assert(book_count()==6 && book_show_front(0));
+    assert(book_jacket_step(0,1)&BOOK_PREVIEW_IMAGE);
+    snap("lighthouse");
+    key(KEY_OK);
+    assert(m.view==BOOK_LIST);
+    for(unsigned i=0;i<6;i++)book_jacket_step(0,6);
+    snap("lighthouse_list");
+    key(KEY_OK);
+    assert(m.view==READING && book_sections()==3);
+    snap("lighthouse_first");
+    key(KEY_NEXT);snap("lighthouse_next");
+    assert(book_total()==3);
+    key(KEY_NEXT);snap("lighthouse_end");
+    key(KEY_BACK);snap("lighthouse_return");
+    key(KEY_BACK);snap("lighthouse_front");
+    return 0;
+#endif
     snap("boot_left");snap("boot_right");
     independent_speed();
     app_media(&m);assert(m.photo_count==3);m.mv=3910;
@@ -298,6 +340,22 @@ int main(void)
         m.now+=900000u;snap("nose_expired");m.air_only=true;snap("nose_manual");
         m=keep;
     }
+    /* Replay the field report. A two-character grade becomes a single
+     * glyph and the right cell moves by one RH tick on the next frame. */
+    {
+        model_t keep=m;
+        m.status=1;m.mv=4270;
+        m.air.odor.state=ODOR_BACKGROUND;
+        m.air.filtered=false;m.air.q.accuracy=3;m.air.q.eco2_ppm=1625;
+        m.air.q.tvoc_ppb=671;
+        m.env=(reading_t){true,GAS_VALID,2190,4790,101720,50500};
+        m.air.env=m.env;
+        m.air.q.iaq10=m.air.index10=1510;snap("desk_151");
+        m.air.q.iaq10=m.air.index10=1380;snap("desk_138");
+        m.env.rh_centi=4800;m.air.env=m.env;
+        m.air.q.tvoc_ppb=674;m.air.q.eco2_ppm=1658;snap("desk_138_next");
+        m=keep;
+    }
     snap("air_ready");assert(iaq_ready(&m.air.q)&&tvoc_ready(&m.air.q));
     {
         model_t keep=m;
@@ -349,8 +407,44 @@ int main(void)
     for(int j=0;j<4;j++){key(KEY_NEXT);snap(NULL);}
     key(KEY_OK);assert(m.sample_request);key(KEY_BACK);key(KEY_NEXT);
     /* Stock screens used by the clients show only the two built-in pictures. */
-    m.photo_count=2;snap("02photo");key(KEY_OK);snap("gallery_orbit");key(KEY_NEXT);snap("08album");
+    m.photo_count=2;snap("02photo");key(KEY_OK);snap("gallery_orbit");
+    const char *const orbit[]={"gallery_orbit","orbit_matte","orbit_print","orbit_reverse"};
+    for(unsigned j=1;j<4;j++){m.frame_style=j;snap(orbit[j]);}
+    m.frame_style=0;
+    key(KEY_NEXT);snap("08album");
+    key(KEY_SOUND);assert(m.view==FRAME_OPTIONS && !m.auto_photo);snap("frame_options");
+    const char *const names[]={"frame_full","frame_matte","frame_print","frame_reverse"};
+    for(unsigned j=1;j<=4;j++){
+        key(KEY_OK);assert(m.frame_style==j%4);snap(NULL);key(KEY_BACK);assert(m.view==ALBUM);snap(names[j%4]);
+        if(j<4)key(KEY_SOUND);
+    }
     key(KEY_BACK);snap("gallery_relay");m.photo_count=3;key(KEY_OK);key(KEY_NEXT);snap("09bad");
+    static uint8_t gray[PHOTO_PACKED]="BKG4\xe0\x01\x20\x03";
+    gray[12]=PRINT_ATKINSON;
+    for(unsigned y=0;y<800;y++)for(unsigned x=0;x<480;x+=2){
+        int dx=(int)x-210,dy=(int)y-310;
+        unsigned t=dx*dx+dy*dy<169*169?(x*15)/480:y*15/799;
+        if(y>610)t=(x/30);
+        gray[16+(y*480+x)/2]=(uint8_t)(17*t);
+    }
+    le32(gray+8,badge_crc32(gray+12,PHOTO_PACKED-12));
+    fixture_photo=gray;m.ids[0]=1;
+    const char *const methods[]={"gray_default","gray_diffuse","gray_bayer","gray_atkinson","gray_ink"};
+    snap(methods[0]);
+    for(unsigned j=1;j<=PRINT_COUNT;j++){
+        key(KEY_SOUND);key(KEY_NEXT);key(KEY_OK);assert(m.frame_tone==j%PRINT_COUNT);
+        snap(j==2?"frame_bayer":NULL);key(KEY_NEXT);key(KEY_OK);assert(m.view==ALBUM);
+        snap(methods[j%PRINT_COUNT]);
+    }
+    key(KEY_BACK);snap("gray_shelf");key(KEY_OK);
+    gray[16]^=1;snap("gray_corrupt");
+    fixture_photo=NULL;
+    for(unsigned i=0;i<3;i++){
+        m.ids[0]=(uint8_t)(100+i);snap(i?i==1?"tf_portrait":"tf_line":"tf_landscape");
+        key(KEY_BACK);snap(i?NULL:"tf_preview");key(KEY_OK);
+    }
+    m.ids[0]=1;
+    puts("PASS BKG4, CRC rejection, four print methods, full, matte, caption and negative");
     key(KEY_AUTO);assert(m.auto_photo);key(KEY_BACK);key(KEY_NEXT);
     key(KEY_AUTO);assert(m.view==TRANSCRIBE && !m.focus);snap("28words");
     key(KEY_OK);assert(voice==VOICE_LISTENING && !used_pc);

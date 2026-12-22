@@ -19,6 +19,7 @@ os.chdir(tests.parent)
 cases = {"phase":["display.c"],"phone":[],"preferences":[],"ahead":["controller.c","book.c","elevation.c","tag.c"],"cache":["controller.c","book.c","elevation.c","tag.c"],"stable":[],"reference":[],"climate":[],"elevation":["elevation.c"], "tag":["tag.c"],"odor": [], "speech": [], "meter": [], "air": ["ui.c","controller.c","book.c","elevation.c","tag.c"], "media": ["media.c"], "ui": ["ui.c","controller.c","book.c","elevation.c","tag.c"], "core": [], "storage": ["storage.c"], "ink":["ui.c","controller.c","book.c","elevation.c","tag.c","display.c"],"display": ["display.c"], "sleep": ["input_power.c"]}
 cases["direct"]=[]
 cases["lab_ble"]=[]
+cases["photo"]=[]
 cases["scan_heat"]=[]
 cases["control"]=["controller.c","book.c","elevation.c","tag.c"]
 cases["air_readout"]=["elevation.c"]

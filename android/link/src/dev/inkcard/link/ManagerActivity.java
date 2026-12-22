@@ -22,7 +22,7 @@ import static dev.inkcard.link.Card.*;
 public final class ManagerActivity extends Paper {
     static final int HOME=0,REMOTE=1,FILES=2,LAB=3,TOOLS=4,CONNECT=5,UPDATE=6;
     static final int USB=41,BLE=42,OPEN=43,SAVE=44;
-    static final int SOFT=0xffe7e9df,OLIVE=0xff627700;
+    static final int SOFT=0xffe7eaee,INFO=0xff14546f;
     static final String[] NAMES={"概览","遥控","文件","实验","设置","连接设备","固件升级"};
     final Handler main=new Handler(Looper.getMainLooper());
     final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -76,7 +76,7 @@ public final class ManagerActivity extends Paper {
             .setNegativeButton("取消",null).show();
     }
     LinearLayout panel(int gap){
-        LinearLayout p=stack(true);p.setBackground(solid(WHITE,0xffd7dacf));
+        LinearLayout p=stack(true);p.setBackground(new Ink(this,Ink.Shape.PANEL,WHITE));
         p.setPadding(dp(15),dp(15),dp(15),dp(15));page.addView(p,fill(gap));return p;
     }
     TextView label(LinearLayout p,String s,int gap){
@@ -84,7 +84,12 @@ public final class ManagerActivity extends Paper {
     }
     void title(LinearLayout p,String title,String id){
         LinearLayout r=stack(false);TextView tag=text(id,11,DIM,false);tag.setTypeface(Typeface.MONOSPACE);
-        r.addView(text(title,17,FG,true),weighted());r.addView(tag);p.addView(r,fill(0));
+        View slash=new View(this);slash.setBackground(new Ink(this,Ink.Shape.STRIPES,FG));
+        LinearLayout.LayoutParams slot=new LinearLayout.LayoutParams(dp(10),dp(13));
+        slot.rightMargin=dp(8);r.addView(slash,slot);tag.setMaxWidth(dp(108));
+        r.addView(text(title,17,FG,true),weighted());
+        if(getResources().getConfiguration().fontScale<=1.5f||getResources().getConfiguration().screenWidthDp>470)r.addView(tag);
+        p.addView(r,fill(0));
     }
     EditText field(LinearLayout p,String hint,String value,int input,int limit){
         EditText t=new EditText(this);quiet(t);
@@ -95,27 +100,44 @@ public final class ManagerActivity extends Paper {
         p.addView(t,fill(7));return t;
     }
     TextView btn(LinearLayout p,String s,boolean primary,Runnable fn){
-        TextView t=action(s,primary?FG:WHITE,primary?WHITE:FG,fn);
+        TextView t=action(s,primary?SIGNAL:WHITE,FG,fn);
         p.addView(t,fill(11));return t;
     }
     void both(LinearLayout p,String a,Runnable fn,String b,Runnable gn){
-        LinearLayout r=stack(false);TextView l=action(a,WHITE,FG,fn),t=action(b,FG,WHITE,gn);
-        l.setTextSize(14);t.setTextSize(14);
+        LinearLayout r=stack(false);TextView l=action(a,WHITE,FG,fn),t=action(b,SIGNAL,FG,gn);
+        for(TextView item:new TextView[]{l,t}){
+            item.setTextSize(14);item.setPadding(dp(6),dp(10),dp(6),dp(10));
+            item.setMaxLines(1);
+            item.setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        }
         r.addView(l,weighted());r.addView(new Space(this),new LinearLayout.LayoutParams(dp(8),0));r.addView(t,weighted());
         p.addView(r,fill(10));
     }
     void row(LinearLayout p,String s,String caption,Runnable fn){
         rule(p,10,SOFT);
         LinearLayout r=stack(false);r.setMinimumHeight(dp(48));TextView t=text(s,15,FG,true);
-        r.addView(t,weighted());TextView v=text(caption+"  ›",13,DIM,false);v.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-        v.setMaxWidth(dp(151));r.addView(v);
+        if(getResources().getConfiguration().fontScale>1.45f){
+            r.setOrientation(LinearLayout.VERTICAL);r.setGravity(Gravity.START);r.addView(t,fill(6));
+        }else r.addView(t,weighted());
+        TextView v=text(caption+"  ›",13,DIM,false);v.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        if(r.getOrientation()==LinearLayout.VERTICAL)r.addView(v,fill(2));
+        else{v.setMaxWidth(dp(151));r.addView(v);}
         r.setOnClickListener(q->{if(front&&!busy)fn.run();});r.setFocusable(true);
-        r.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x28778026),null,solid(FG,0)));
+        r.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x2617191d),null,solid(FG,0)));
         p.addView(r,fill(5));
     }
     void headingPage(String title,String over){
-        LinearLayout r=stack(false);r.addView(text(title,24,FG,true),weighted());
-        TextView t=text(over,11,DIM,false);t.setTypeface(Typeface.MONOSPACE);r.addView(t);
+        LinearLayout r=stack(false);
+        TextView code=text(Card.fmt("%02d",tab+1),13,WHITE,true);
+        code.setPadding(dp(10),dp(4),dp(8),dp(4));code.setBackground(new Ink(this,Ink.Shape.NUMBER,FG));
+        code.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);r.addView(code);
+        TextView heading=text(title,23,FG,true);heading.setPadding(dp(10),0,0,0);
+        r.addView(heading,weighted());
+        if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
+        if(getResources().getConfiguration().screenWidthDp>334 && getResources().getConfiguration().fontScale<=1.3f){
+            TextView t=text(over.split(" */ *")[0].trim(),11,DIM,false);
+            t.setTypeface(Typeface.MONOSPACE);t.setLetterSpacing(.11f);r.addView(t);
+        }
         page.addView(r,fill(0));
     }
     void nav(){
@@ -127,18 +149,27 @@ public final class ManagerActivity extends Paper {
             back.setTextSize(15);back.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
             back.setPadding(0,0,0,0);back.setBackgroundColor(WHITE);top.addView(back,weighted());
         }else{
-            top.addView(new Drawing.Mark(this,-1),new LinearLayout.LayoutParams(dp(27),dp(32)));
-            top.addView(text("  山岚",19,FG,true));
-            badge=text("",12,DIM,false);badge.setGravity(Gravity.CENTER);top.addView(badge,weighted());
+            top.addView(new Drawing.Mark(this,-1),new LinearLayout.LayoutParams(dp(32),dp(32)));
+            if(getResources().getConfiguration().fontScale<=1.4f||getResources().getConfiguration().screenWidthDp>=410)
+                top.addView(text("  山岚",19,FG,true));
+            badge=text("",12,DIM,false);badge.setGravity(Gravity.CENTER);badge.setPadding(dp(6),dp(3),dp(6),dp(3));
+            badge.setBackgroundColor(SOFT);
+            LinearLayout.LayoutParams info=new LinearLayout.LayoutParams(-2,-2);info.leftMargin=dp(10);
+            badge.setMaxWidth(dp(115));top.addView(badge,info);
+            top.addView(new Space(this),weighted());
         }
-        status=action("",FG,WHITE,()->select(CONNECT));status.setTextSize(13);
+        status=action("",SIGNAL,FG,()->select(CONNECT));status.setTextSize(14);
+        status.setMaxWidth(dp(132));
+        status.setMaxLines(1);
+        status.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         status.setMinHeight(dp(44));status.setPadding(dp(12),dp(8),dp(12),dp(8));
         if(tab==CONNECT){
-            TextView brand=text("INKCARD   /   LINK",12,DIM,false);
+            boolean small=getResources().getConfiguration().screenWidthDp/getResources().getConfiguration().fontScale<278;
+            TextView brand=text(small?"LINK":"INKCARD   /   LINK",12,DIM,false);
             brand.setTypeface(Typeface.MONOSPACE);top.addView(brand);
         }else top.addView(status);
         header.addView(top,fill(0));rule(header,0,LIGHT);
-        banner=text("",13,FG,false);banner.setBackgroundColor(LIME);banner.setPadding(dp(17),dp(8),dp(17),dp(8));
+        banner=text("",13,FG,false);banner.setBackgroundColor(SIGNAL);banner.setPadding(dp(17),dp(8),dp(17),dp(8));
         banner.setOnClickListener(v->{
             if(busy)return;
             if(!simulated&&!stale&&note.isEmpty()&&state!=null&&state.view==37){
@@ -150,11 +181,11 @@ public final class ManagerActivity extends Paper {
         for(int i=0;i<=TOOLS;i++){
             final int k=i;
             LinearLayout group=stack(true);group.setGravity(Gravity.CENTER_HORIZONTAL);
-            View line=new View(this);line.setBackgroundColor(k==tab?FG:WHITE);
-            group.addView(line,new LinearLayout.LayoutParams(dp(35),dp(3)));
+            View line=new View(this);line.setBackgroundColor(k==tab?SIGNAL:WHITE);
+            group.addView(line,new LinearLayout.LayoutParams(dp(48),dp(4)));
             Drawing.Mark icon=new Drawing.Mark(this,k);icon.active=k==tab;
             group.addView(icon,new LinearLayout.LayoutParams(dp(32),dp(32)));
-            TextView title=text(NAMES[i],12,k==tab?FG:DIM,k==tab);title.setGravity(Gravity.CENTER);
+            TextView title=text(NAMES[i],13,k==tab?FG:DIM,k==tab);title.setGravity(Gravity.CENTER);
             group.addView(title);group.setPadding(0,0,0,dp(8));group.setFocusable(true);
             group.setContentDescription(NAMES[i]);group.setSelected(k==tab);group.setOnClickListener(v->select(k));
             tabs.addView(group,weighted());
@@ -163,8 +194,14 @@ public final class ManagerActivity extends Paper {
     }
     void updateHeader(){
         if(destroyed||status==null)return;
-        if(badge!=null)badge.setText(simulated?"模拟预览":stale?"读数过期":channel+"  ·  "+(chosen+1));
+        if(badge!=null){
+            badge.setText(simulated?"模拟预览":stale?"读数过期":channel+"  ·  "+(chosen+1));
+            boolean compact=getResources().getConfiguration().screenWidthDp<355||getResources().getConfiguration().fontScale>1.22f;
+            if(compact)badge.setText(simulated?"模拟":stale?"过期":channel);
+            badge.setTextSize(compact?11:12);
+        }
         status.setText(simulated?"连接设备":stale?"重连":"管理连接");
+        status.setContentDescription(status.getText());
         enable(status,tab!=CONNECT&&!busy);
         String text=busy?busyText:note;
         if(text.isEmpty()&&stale)text="读数已暂停，点此检查连接";
@@ -359,6 +396,10 @@ public final class ManagerActivity extends Paper {
                 main.post(()->{
                     if(destroyed)return;
                     finishOp();success.accept(value);
+                    // On a slow cover or book transfer an earlier failed poll
+                    // can be much older than the visible result. Only clear its
+                    // stale indicator when a real status response arrives.
+                    if(stale&&!simulated&&front&&device!=null)poll();
                 });
             }catch(Exception failure){
                 main.post(()->{
@@ -392,7 +433,7 @@ public final class ManagerActivity extends Paper {
         if(busy)return;
         if(simulated){
             if(event==17){needDevice();return;}
-            state=Overview.turn(state,event);
+            state=Overview.turn(state,event,value);
             note="已切换预览，未操作实机";updateHeader();refreshView.run();return;
         }
         if(!needDevice())return;
@@ -443,8 +484,10 @@ public final class ManagerActivity extends Paper {
         LinearLayout ways=stack(false);
         for(int j=0;j<3;j++){
             final int i=j;
-            TextView t=action(names[j],method==i?FG:WHITE,method==i?LIME:FG,()->{method=i;select(CONNECT);});
-            t.setTextSize(14);t.setSelected(method==i);ways.addView(t,weighted());
+            TextView t=action(names[j],method==i?FG:WHITE,method==i?SIGNAL:FG,()->{method=i;select(CONNECT);});
+            t.setTextSize(14);t.setMaxLines(1);
+            t.setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+            t.setSelected(method==i);ways.addView(t,weighted());
         }
         p.addView(ways,fill(13));
         label(p,new String[]{"在卡片的「设置 → 设备管理」开启蓝牙通道。两台设备保持靠近。",

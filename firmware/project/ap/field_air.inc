@@ -7,17 +7,21 @@ static void iaq_scale(bool valid,unsigned index)
     for(int i=0;i<7;i++){
         int x=28+61*i;
         box(x,272,56,2);
-        if(valid && i<level)hatch(x,263,56,8);
+        if(valid && i<level)box(x+25,265,6,3);
         if(valid && i==level){
             box(x,263,56,11);
             for(int j=0;j<7;j++)box(x+22+j,278+j,13-2*j,1);
         }
     }
 }
+enum { ICON_TEMP, ICON_HUMIDITY, ICON_PRESSURE, ICON_HEIGHT, ICON_TVOC, ICON_CO2 };
 static void reading_cell(int x,int y,unsigned id,const char *label,const char *unit,const char *value)
 {
-    symbol(x,y,id,true);
-    pair_text(x+30,x+188,y,label,24,unit,24,true);
+    if(id<COUNT(climate_symbols)){
+        CHECK_BOUNDS(x-2,y-14,28,28,"sensor");
+        ink(x-2,y-14,climate_symbols[id],28,28,28,28,true);
+    }
+    pair_text(x+32,x+188,y,label,24,unit,24,true);
     text_box(x,y+46,value,44,0,true,188);
 }
 /* A retained sample is a snapshot, never relabel it as a live sample.
@@ -66,12 +70,15 @@ static void air(void)
     }
     /* Always rate the number on the left. A raw BSEC sample can cross
      * a band before the smoothed display does, and is kept separate. */
-    tab(257,145,196,60,13);
+    /* Negative captions left a readable old grade in the dark fill. Keep
+     * the rail stationary. Both changing fields now put ink on paper. */
+    box(259,144,193,2);box(259,202,193,2);
+    box(259,144,5,60);
     if(usable && index<=500){
-        put(300,174,air_label(index),32,1,false);
-        white(341,159,2,30);
-        text_box(396,174,air_range(index),24,1,false,100);
-    }else text_box(355,174,q->enabled?"等待样本":"环境监测",32,1,false,166);
+        put(304,174,air_label(index),32,1,true);
+        box(343,160,2,28);
+        text_box(398,174,air_range(index),24,1,true,100);
+    }else text_box(357,174,q->enabled?"等待样本":"环境监测",32,1,true,174);
     if(usable){
         if(prior)strcpy(v,"扫描前读数");
         else snprintf(v,sizeof v,"%s校准 %u/3",gap?(gap>0?"本次高 ":"本次低 "):"",(unsigned)q->accuracy);
@@ -82,23 +89,23 @@ static void air(void)
     box(28,404,424,2);
     strcpy(v,"--");
     if(e.valid && a->climate!=CLIMATE_WAIT)temp(v,sizeof v,e.temp_centi);
-    reading_cell(28,322,SYMBOL_TEMP,"温度","°C",v);
+    reading_cell(28,322,ICON_TEMP,"温度","°C",v);
     if(e.valid && a->climate!=CLIMATE_WAIT)snprintf(v,sizeof v,"%u.%u",((unsigned)e.rh_centi+5)/100,((unsigned)e.rh_centi+5)/10%10);
-    reading_cell(264,322,SYMBOL_HUM,"湿度","% RH",v);
+    reading_cell(264,322,ICON_HUMIDITY,"湿度","% RH",v);
     if(e.valid)snprintf(v,sizeof v,"%u.%u",((unsigned)e.pressure_pa+5)/100,((unsigned)e.pressure_pa+5)/10%10);
-    reading_cell(28,434,SYMBOL_PRESS,"气压","hPa",v);
+    reading_cell(28,434,ICON_PRESSURE,"气压","hPa",v);
     if(tvoc_ready(q))snprintf(v,sizeof v,"%u",(unsigned)display_tvoc(g));
     else strcpy(v,"--");
     bool outside=tvoc_ready(q) && (tvoc_outside(display_tvoc(g)) || tvoc_outside(q->tvoc_ppb));
-    reading_cell(264,434,SYMBOL_MOLECULE,prior?"TVOC 上次":outside?"TVOC 参考":"TVOC 等效","ppb",v);
+    reading_cell(264,434,ICON_TVOC,prior?"TVOC 上次":outside?"TVOC 参考":"TVOC 等效","ppb",v);
     box(28,524,424,2);
     const air_height_t h=air_height(&s->height,e,a->climate==CLIMATE_OK,s->now);
     box(239,539,2,86);
-    reading_cell(28,554,9,h.expired?"海拔 参考":"估算海拔","m",
-        h.ready?(snprintf(v,sizeof v,"%ld",(long)h.metres),v):"--");
+    if(h.ready)height_string(v,sizeof v,h.decimetres,false);
+    reading_cell(28,554,ICON_HEIGHT,h.expired?"海拔 参考":"估算海拔","m",h.ready?v:"--");
     if(eco2_ready(q))snprintf(v,sizeof v,"%u",(unsigned)q->eco2_ppm);
     else strcpy(v,"--");
-    reading_cell(264,554,SYMBOL_MOLECULE,prior?"eCO₂ 上次":"eCO₂ 估算","ppm",v);
+    reading_cell(264,554,ICON_CO2,prior?"eCO₂ 上次":"eCO₂ 估算","ppm",v);
     box(28,641,424,2);
     const char *label=a->odor.state==ODOR_BACKGROUND?"近期气阻平稳":
         a->odor.state==ODOR_LEARN?"气阻背景学习中":odor_name(a->odor.state);

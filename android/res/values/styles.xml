@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Tap" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#F6F7F2</item>
-        <item name="android:colorAccent">#243900</item>
-        <item name="android:colorControlActivated">#263D00</item>
-        <item name="android:statusBarColor">#F6F7F2</item>
-        <item name="android:navigationBarColor">#F6F7F2</item>
+        <item name="android:windowBackground">#EBEDEF</item>
+        <item name="android:colorAccent">#17191D</item>
+        <item name="android:colorControlActivated">#17191D</item>
+        <item name="android:statusBarColor">#EBEDEF</item>
+        <item name="android:navigationBarColor">#EBEDEF</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:fontFamily">sans-serif</item>

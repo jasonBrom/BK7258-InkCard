@@ -4,6 +4,8 @@
 
 ![管理台预览，包含趋势图、卡片模型和页面遥控](assets/console.png)
 
+网页和 Windows 共用 [daisyUI 的 ink 主题](../web/src/style.css)，安卓用原生控件重画。配色、窄色条和切角参考了[终末地界面的社区设计整理](https://icaruszezen.github.io/endfield-ui/design/overview/)。炭黑栏放导航，信号黄标出当前位置和主要动作。模拟、连接中和实机状态同时显示文字，先看这里再操作文件。
+
 ## 选哪个客户端
 
 | 要做的事 | Windows x64 | 原生 Android | 网页 |
@@ -77,7 +79,17 @@
 
 ### 文件和数据
 
-相框能把图片整理成黑白图。电子书支持在卡片端读取 EPUB、MOBI、AZW3 等原件。电脑和网页选「电子书 → 原书与书架」，手机选「文件 → 电子书」。通过客户端导入时，每种格式 8 个空位，每本不超过 4 MiB。电脑上有一整套书时，可用读卡器复制到 `BOOKS`，保留文件名。卡片与三个客户端的操作见[阅读指南](reader.md)。
+**相片。** 打开「相框」，安卓从「文件 → 相册」进入。先看构图，再用「对比效果」把同一张图的四种处理放在一起比较。想在卡片上继续换效果，用 BKG4。想兼容旧固件，存成 BKG1。导入已有的 BKG4 再换效果时仍使用文件里的亮度数据。预览缩小后能看见灰色，屏幕上实际由黑白网点组成。[上卡步骤和原图限制](frame.md)
+
+![同一张图的四种网点处理](assets/gallery-compare.png)
+
+<p align="center">
+  <img src="assets/android-edit.png" width="31%" alt="安卓相框编辑器">
+  <img src="assets/android-proof.png" width="31%" alt="安卓切换黑白转换方式">
+  <img src="assets/android-jacket.png" width="31%" alt="安卓读取书封">
+</p>
+
+**书架。** 固件 4.0.6 可按需取回单本书封。使用旧版或书里没有可用封面时，仍可按书名选书。电子书支持在卡片端读取 EPUB、MOBI、AZW3 等原件。电脑和网页选「电子书 → 原书与书架」，手机选「文件 → 电子书」。通过客户端导入时，每种格式 8 个空位，每本不超过 4 MiB。电脑上有一整套书时，可用读卡器复制到 `BOOKS`，保留文件名。卡片与三个客户端的操作见[阅读指南](reader.md)。
 
 旧版 `BOOK.TXT` 和 `BOOK.ICV` 继续可用。要自选插画做封面，请从「TXT 自定义书封」进入。替换正文前先导出需要保留的旧文件。
 
@@ -122,6 +134,6 @@ npm run build
 npm run preview
 ```
 
-按终端给出的本机地址打开。调试使用 `npm run dev`。安装 Playwright 与 Chromium 后可运行 `npm run test:ui` 检查 8 个页面在 8 种宽度下的布局。可用 `PLAYWRIGHT` 指定 Playwright 包路径，`TEST_BROWSER` 指定 Chromium 可执行文件。
+按终端给出的本机地址打开。调试使用 `npm run dev`。安装 Playwright 与 Chromium 后可运行 `npm run test:ui` 检查 8 个页面在 8 种宽度下的布局、书架比例和相册文件往返。可用 `PLAYWRIGHT` 指定 Playwright 包路径，`TEST_BROWSER` 指定 Chromium 可执行文件。
 
 部署只取 `web/dist`。在仓库 Settings → Pages 选择 GitHub Actions 后，[发布脚本](../.github/workflows/pages.yml) 会在相关源文件更新时重建。静态文件使用相对路径，也可以把同一目录放在自己的 HTTPS 服务上。

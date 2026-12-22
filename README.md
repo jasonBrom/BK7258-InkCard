@@ -6,7 +6,7 @@
 
 **BK7258、BME690 和一块 4.26 英寸墨水屏**
 
-[在线管理台](https://jasonbrom.github.io/BK7258-InkCard/)　·　[编译和烧录](docs/firmware.md)　·　[连接卡片](docs/clients.md)　·　[放书和阅读](docs/reader.md)　·　[气体实验室](docs/lab.md)　·　[实测记录](docs/validation.md)
+[在线管理台](https://jasonbrom.github.io/BK7258-InkCard/)　·　[编译和烧录](docs/firmware.md)　·　[连接卡片](docs/clients.md)　·　[放书和阅读](docs/reader.md)　·　[相框](docs/frame.md)　·　[气体实验室](docs/lab.md)　·　[实测记录](docs/validation.md)
 
 </div>
 
@@ -17,6 +17,8 @@
 ## 先玩一下
 
 打开[网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)，试试拖动卡片、切换相框、[打开书架](https://jasonbrom.github.io/BK7258-InkCard/#reader)或[玩一局熄灯时刻](https://jasonbrom.github.io/BK7258-InkCard/#games)。模拟预览使用示例读数。不登录账号、不接硬件也能用这些功能。
+
+当前版本 **4.0.6**。可以直接打开[相片处理](https://jasonbrom.github.io/BK7258-InkCard/#gallery)比较同一张图的四种效果，也可以从[书架](https://jasonbrom.github.io/BK7258-InkCard/#reader)试读三章短篇《雾线以北》。示例由客户端提供，卡片本身不预装电子书。
 
 ![山岚管理台模拟预览，左侧是环境数据，右侧是与页面联动的模型](docs/assets/console.png)
 
@@ -36,19 +38,31 @@ Windows 和网页共用一套 React、daisyUI 和 Three.js 界面。桌面外壳
 - 短按中键进入或确认。在首页长按约 1 秒打开控制中心，子页长按返回，按住约 2 秒回首页。
 - 「功能」里有气体识别、海拔计、NFC 标签和游戏。海拔计可以输入已知海拔或海平面气压，重启后保留参考值。
 - 「设置」里能配网、授权设备、开启临时直连、修改刷屏和语音选项。家庭助理使用 BTHome v2，默认关闭。
-- 相框内置两张图。电子书和游戏库初始为空。把书放到 TF 卡的 `BOOKS` 文件夹即可。
+- 相框内置两张图。自己的相片放到 FAT32 卡的 `PHOTOS`，原书放到 `BOOKS`。游戏库初始为空。
 
 ![海拔计、相框、安装后的游戏、家庭助理](docs/assets/features.png)
 
-第一次配对，在卡片打开「设置 → 设备管理」，在客户端选连接方式，核对两端六位数字后按中键。找不到同一路由器下的卡片，可以使用 4.0.2 的[临时直连](docs/clients.md#不经过路由器临时直连)。直连期间小智等联网服务会暂停。
+第一次配对，在卡片打开「设置 → 设备管理」，在客户端选连接方式，核对两端六位数字后按中键。找不到同一路由器下的卡片，可以使用[临时直连](docs/clients.md#不经过路由器临时直连)。直连期间小智等联网服务会暂停。
 
 ## 几个值得单独说的地方
+
+### 看照片，先选构图还是先选网点
+
+把 JPG 或 PNG 放到 `PHOTOS` 就能看。想精细调整，管理台先选取景和对比度，再从四种黑白效果里选一张。用 BKG4 保存，卡片上还可以换效果。进入全屏后向上长拨，切换满屏、留白、题签或负片。[相框用法和图像大小限制](docs/frame.md)
+
+![同一幅画在四种黑白处理下的样子](docs/assets/tones.png)
 
 ### 原书直接放到 TF 卡
 
 把 `.epub`、`.mobi` 或 `.azw3` 拷到 FAT32 卡的根目录或 `BOOKS`。打开电子书，按中键选书，向下拨翻页。每本记自己的进度。也可以在管理台和安卓端上传原件、浏览书架、遥控翻页。适合无加密文字书。[格式限制、样书和 PDF 文字提取](docs/reader.md)
 
-<p align="center"><img src="docs/assets/book-cover.png" width="31%" alt="电子书封面">　<img src="docs/assets/bookshelf.png" width="31%" alt="我的书架"></p>
+![从六宫格书架到正文，使用固件输出和自制样书](docs/assets/reader.png)
+
+书架优先显示原封面。没有封面时，显示书名、格式或编号。网页、桌面和安卓都可单独取回封面，读到哪一页仍由卡片记着。[下载带插图的 EPUB 样书](examples/reader/lighthouse.epub)
+
+### 黑底上为什么会留下浅字
+
+首页改用白底黑字标出 IAQ 等级，海拔保留一位小数。相框入口沿用一次原厂差分，空气页按实际像素变化和刷新次数安排清屏。[两版位图对照、SSD1677 更新顺序和实拍方法](docs/display.md)
 
 ### 不换网络也能升级
 

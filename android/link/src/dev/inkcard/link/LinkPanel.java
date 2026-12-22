@@ -23,7 +23,7 @@ final class LinkPanel {
         @Override protected void onDraw(Canvas c){
             float gap=host.dp(3),step=(getWidth()+gap)/7f;
             for(int i=0;i<7;i++){
-                p.setColor(i==current?Paper.LIME:0xff585d50);
+                p.setColor(i==current?Paper.SIGNAL:0xff545963);
                 c.drawRect(i*step,i==current?0:getHeight()*.56f,(i+1)*step-gap,getHeight(),p);
             }
         }
@@ -40,7 +40,7 @@ final class LinkPanel {
         values[0]=h.text("—",52,Paper.WHITE,true);
         values[0].setAutoSizeTextTypeUniformWithConfiguration(20,52,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         values[0].setMaxLines(1);
-        badge=h.text("",21,Paper.LIME,true);
+        badge=h.text("",21,Paper.SIGNAL,true);
         h.pair(box,values[0],badge,7);scale=new Scale();
         LinearLayout.LayoutParams line=h.fill(10);line.height=h.dp(8);box.addView(scale,line);
         h.page.addView(box,h.fill(13));

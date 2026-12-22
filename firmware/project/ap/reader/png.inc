@@ -7,7 +7,7 @@ typedef struct {
     unsigned keys;
     byte *prev,*curr;
     z_stream stream;
-    document_t *d;
+    image_target_t *d;
 } png_t;
 
 static int png_abs(int v){return v<0?-v:v;}
@@ -18,7 +18,7 @@ static byte paeth(byte a,byte b,byte c)
 }
 static unsigned gray_value(unsigned r,unsigned g,unsigned b)
 {
-    return (77u*r+150u*g+29u*b)>>8;
+    return (54u*r+183u*g+19u*b+128u)>>8;
 }
 static bool shade(png_t *p,unsigned x,unsigned *gray)
 {
@@ -67,7 +67,7 @@ static bool png_row(png_t *p)
         case 4:p->curr[i]+=paeth(a,b,c);break;
         }
     }
-    document_t *d=p->d;
+    image_target_t *d=p->d;
     while(p->y<d->height && p->y*p->height/d->height==p->row){
         for(unsigned x=0;x<d->width;x++){
             unsigned gray;
@@ -152,7 +152,7 @@ static bool png_chunks(png_t *p,const byte *src,unsigned size)
     }
     return false;
 }
-static bool png(document_t *d,const byte *src,unsigned size)
+static bool png(image_target_t *d,const byte *src,unsigned size)
 {
     png_t p={.stream={.zalloc=znew,.zfree=zdelete},.d=d};
     if(inflateInit(&p.stream)!=Z_OK)return false;

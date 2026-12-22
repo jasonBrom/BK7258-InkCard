@@ -6,7 +6,7 @@ enum { MAX_RAW=5*1024*1024, MAX_RECORD=128*1024, MAX_PIECES=16384 };
 typedef struct {builder_t *b;unsigned count,base;uint32_t *offset;} palm_t;
 typedef struct {
     unsigned compression,raw,records,codepage,version,extra;
-    uint32_t fdst,fragments,skeletons,images,cover,huff,dictionaries;
+    uint32_t fdst,fragments,skeletons,images,cover,thumb,huff,dictionaries;
     bool mobi;
 } header_t;
 
@@ -71,7 +71,7 @@ static bool header(palm_t *p,header_t *h,const byte *r,unsigned n,uint32_t *next
     if(!h->raw || !h->records || h->records>=p->count-p->base)return fail(b,DOC_DAMAGED);
     if(h->raw>MAX_RAW)return fail(b,DOC_LIMIT);
     h->codepage=1252;
-    h->fdst=h->skeletons=h->fragments=h->images=h->cover=UINT32_MAX;
+    h->fdst=h->skeletons=h->fragments=h->images=h->cover=h->thumb=UINT32_MAX;
     if(!h->mobi)return true;
     if(n<92 || memcmp(r+16,"MOBI",4))return fail(b,DOC_DAMAGED);
     unsigned length=be32(r+20);
@@ -105,6 +105,7 @@ static bool header(palm_t *p,header_t *h,const byte *r,unsigned n,uint32_t *next
             if(tag==503)field(d->title,sizeof d->title,value,h->codepage);
             if(tag==121 && value.n==4)*next=be32(value.p);
             if(tag==201 && value.n==4)h->cover=be32(value.p);
+            if(tag==202 && value.n==4)h->thumb=be32(value.p);
             at+=span;
         }
     }
@@ -138,7 +139,8 @@ static bool select_header(palm_t *p,header_t *h)
         /* Dual MOBIs keep their shared image records in the old part. */
         if(h->images!=UINT32_MAX && h->images<p->base){
             newer.images=h->images;
-            newer.cover=h->cover;
+            if(h->cover!=UINT32_MAX)newer.cover=h->cover;
+            if(h->thumb!=UINT32_MAX)newer.thumb=h->thumb;
         }else if(newer.images<p->count-p->base)newer.images+=p->base;
         else newer.images=UINT32_MAX;
         *h=newer;
@@ -229,10 +231,11 @@ static bool decode_records(palm_t *p,header_t *h,byte *raw)
     doc_free(record);
     return (ok && total==h->raw) || fail(b,DOC_DAMAGED);
 }
-static void book_cover(palm_t *p,const header_t *h)
+static void book_cover(palm_t *p,const header_t *h,unsigned offset)
 {
-    if(h->images==UINT32_MAX || h->cover==UINT32_MAX || h->cover>UINT32_MAX-h->images)return;
-    unsigned n,id=h->images+h->cover;
+    if(p->b->error || p->b->out->cover || h->images==UINT32_MAX ||
+       offset==UINT32_MAX || offset>UINT32_MAX-h->images)return;
+    unsigned n,id=h->images+offset;
     if(!record_len(p,id) || record_len(p,id)>1024*1024)return;
     byte *data=record_data(p,id,1024*1024,&n);
     if(data){
@@ -246,10 +249,10 @@ bool read_kindle(builder_t *b)
     palm_t p={.b=b};
     header_t h={0};
     bool ok=database(&p,&h.mobi) && select_header(&p,&h);
-    byte *raw=ok?allocate(b,h.raw):NULL;
-    if(!raw)ok=false;
-    if(ok)ok=decode_records(&p,&h,raw);
-    if(ok){
+    byte *raw=ok && !b->preview?allocate(b,h.raw):NULL;
+    if(!raw && !b->preview)ok=false;
+    if(ok && !b->preview)ok=decode_records(&p,&h,raw);
+    if(ok && !b->preview){
         unsigned n=h.raw;
         while(n && !raw[n-1])n--;
         if(h.version==8)ok=kf8(&p,&h,raw,n);
@@ -259,7 +262,11 @@ bool read_kindle(builder_t *b)
         else ok=fail(b,DOC_ENCODING);
     }
     if(raw)doc_free(raw);
-    if(ok){p.base=0;book_cover(&p,&h);}
+    if(ok){
+        p.base=0;
+        book_cover(&p,&h,h.cover);
+        if(h.thumb!=h.cover)book_cover(&p,&h,h.thumb);
+    }
     if(p.offset)doc_free(p.offset);
     return ok;
 }

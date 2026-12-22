@@ -2,12 +2,18 @@
 
 用读卡器把一本无加密的 EPUB 原样复制到 FAT32 卡的 `BOOKS` 文件夹。装回卡片后从空气页向下拨三次，进入「电子书」，按中键。书架有多本书时，上下拨选书，再按中键打开。
 
-<p align="center">
-  <img src="assets/book-cover.png" width="35%" alt="固件渲染的电子书封面">
-  <img src="assets/bookshelf.png" width="35%" alt="固件渲染的多书列表">
-</p>
+![多书书架、封面和三章正文](assets/reader.png)
 
-这两张图是从固件的 480 × 800 黑白画面导出的。图中的书名用于演示。空卡不会出现示例书。
+这组图由固件直接渲染。第一屏用了几本虚拟邻书，展示竖版、方形、横版和无图封面。灯塔画面和正文取自仓库里的 [《雾线以北》](../examples/reader/lighthouse.epub)。试读可以用网页、Windows 或安卓的模拟预览，卡片上不会自动多出一本书。
+
+## 看封面时，卡片做了什么
+
+借鉴 [KOReader 的网格书架](https://github.com/koreader/koreader/blob/master/plugins/coverbrowser.koplugin/mosaicmenu.lua)和[书目信息缓存](https://github.com/koreader/koreader/blob/master/plugins/coverbrowser.koplugin/bookinfomanager.lua)，卡片把浏览和打开分成两步。书架先列文件，空闲时优先补选中书的图，然后逐本补同一屏的其余书。内存里最多缓存一屏的六本预览。换卡后不用旧图。
+
+- 竖版、横版封面都按比例缩放，空位用白纸补齐。网格缩略图按区域统计墨点，减少细线被跳过的问题。
+- 如果图源损坏、封面格式超出限制，列表仍可用书名、格式和编号辨认。无图不代表正文打不开。
+- 真正开始阅读时才排全文。章节标题尽量与下文同页，切换字号会重新分页。
+- 单独查看封面不修改书签，也不会把读书进度改回第一页。
 
 ## 用读卡器，保留原文件名
 
@@ -22,7 +28,7 @@ TF 卡
 └── 森林来信.mobi
 ```
 
-书架最多列出 128 本，隐藏文件和系统文件会被跳过。第一次先看文件名，选中后才解析正文、封面和章节。有书名元数据时，打开后会优先显示书名。给自己的文件留些辨识度，尽量避开根目录的 `BOOK.TXT`、`NFC.TXT` 和 `ICB00` 至 `ICB07` 这几组保留名。
+书架最多列出 128 本，隐藏文件和系统文件会被跳过。第一次先看文件名，封面和作者会陆续补上。有书名元数据时，打开后会优先显示书名。给自己的文件留些辨识度，尽量避开根目录的 `BOOK.TXT`、`NFC.TXT` 和 `ICB00` 至 `ICB07` 这几组保留名。
 
 | 文件 | 能读什么 | 需要留意 |
 | --- | --- | --- |
@@ -41,7 +47,11 @@ TF 卡
 
 [打开网页书架](https://jasonbrom.github.io/BK7258-InkCard/#reader) 或 Windows 管理台，选择「电子书 → 原书与书架」。安卓端是「文件 → 电子书」。把卡片放在空气页，选择文件，核对要写入的空位。每种目标格式有 8 个传输位置，每本最多 4 MiB。几百 KiB 以上推荐读卡器或 Wi-Fi。
 
-![网页的多书管理界面，使用模拟数据](assets/reader-console.png)
+![客户端在模拟连接下读回一份真实样书的封面，不打开正文](assets/reader-console.png)
+
+连接 4.0.5 及以上显示版后，点书名旁的「封面」单独取图。相同设备和书架下再点一次可以复用缩略图。点「在卡片看封面」可在墨水屏上查看大图，点「阅读」再打开正文。若换过卡或改过书，先刷新书架。4.0.6 可压缩传输封面，小图形、黑白插画受益明显，细密网点图可能直接返回原图。
+
+<p align="center"><img src="assets/android-reader.png" width="28%" alt="安卓端打开试读入口">　<img src="assets/android-shelf.png" width="28%" alt="安卓端预览书架">　<img src="assets/android-jacket.png" width="28%" alt="安卓端显示灯塔封面"></p>
 
 客户端将原件写到 `ICB00.EPUB`、`ICB01.EPUB` 等固定位置，同一个编号可以分别放 EPUB 和 MOBI。写入前会核对位置，已有文件不会被这项导入操作覆盖。传完后点书名即可在卡片上阅读。读卡器手工拷入的文件可以在客户端看到并打开，移除和拷出请用读卡器。客户端只能下载、移除固定位置的文件。
 
@@ -72,6 +82,14 @@ python firmware/tools/pdf_text.py "手册.pdf" --first 12 --last 46 --join-cjk -
 
 ## 复现三章样书
 
+要检查带图书封和阅读顺序，运行 [folio.py](../examples/reader/folio.py)。它会生成包含 PNG 封面、书名、作者和三章正文的 EPUB 3。网页和手机的演示也用这本书。
+
+```sh
+python examples/reader/folio.py "灯塔样书.epub"
+```
+
+### 另一份长文测试
+
 运行 [生成脚本](../examples/reader/sample.py) 只需 Python 标准库。它有意打乱清单顺序，保留正确的阅读顺序和中文文件名。没有自备书也能检查目录、翻页和进度。
 
 ```sh
@@ -88,4 +106,4 @@ ebook-convert walk.epub walk.azw3
 
 正文依次是「松风、水声、归途」，各 45 个编号段落，从 `INK1000` 开始，到 `INK3044` 结束。转换器可能另加封面和印刷目录，所以不同版本的总页数不必相等。实测数据见[验证记录](validation.md)。
 
-实现可从 [文档入口](../firmware/project/ap/reader/document.c)、[ZIP 与 EPUB](../firmware/project/ap/reader/package.c) 和 [Kindle 读取器](../firmware/project/ap/reader/kindle.c) 开始看。格式参考 [W3C EPUB 3.3](https://www.w3.org/TR/epub-33/)、[MOBI 格式资料](https://wiki.mobileread.com/wiki/MOBI)、[PalmDOC](https://wiki.mobileread.com/wiki/PalmDOC) 和 [PNG 规范](https://www.w3.org/TR/png-3/)。
+实现可从 [封面缓存](../firmware/project/ap/book_jackets.inc)、[封面解码](../firmware/project/ap/reader/cover.c)、[文档入口](../firmware/project/ap/reader/document.c)、[ZIP 与 EPUB](../firmware/project/ap/reader/package.c) 和 [Kindle 读取器](../firmware/project/ap/reader/kindle.c) 开始看。格式参考 [W3C EPUB 3.3](https://www.w3.org/TR/epub-33/)、[MOBI 格式资料](https://wiki.mobileread.com/wiki/MOBI)、[PalmDOC](https://wiki.mobileread.com/wiki/PalmDOC) 和 [PNG 规范](https://www.w3.org/TR/png-3/)。

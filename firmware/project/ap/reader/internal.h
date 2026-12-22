@@ -21,7 +21,8 @@ typedef struct {
     document_t *out;
     unsigned capacity;
     doc_result_t error;
-    bool pending_space,heading;
+    bool pending_space,heading,preview;
+    unsigned preview_left;
 } builder_t;
 static inline unsigned be16(const byte *p){return ((unsigned)p[0]<<8)|p[1];}
 static inline uint32_t be32(const byte *p){return ((uint32_t)be16(p)<<16)|be16(p+2);}

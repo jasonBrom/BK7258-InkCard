@@ -15,7 +15,7 @@
 #include <os/mem.h>
 #endif
 
-enum { MAX_FILE = 2 * 1024 * 1024, SMALL_ROWS = 16, BIG_ROWS = 13, LINE_BYTES = BOOK_LINE_CAP };
+enum { MAX_FILE = 2 * 1024 * 1024, SMALL_ROWS = 16, BIG_ROWS = 13, KEEP_ROWS = 2, LINE_BYTES = BOOK_LINE_CAP };
 static const char *const slots[] = {"BOOK0.BIN", "BOOK1.BIN"};
 #define BOOK_MAGIC UINT32_C(0x314b4d42)
 
@@ -170,6 +170,26 @@ static void locate(unsigned offset)
 
 #include "book_contents.inc"
 
+/* Keep a short title with the start of its paragraph. Preserve the
+ * density of a printed list of consecutive titles. A complete final
+ * short paragraph can stay on the current page. */
+static bool keep_heading(unsigned at,unsigned remaining)
+{
+    const uint8_t *p=reader.data;
+    unsigned n=reader.pos.size,end,unused;
+    if(!chapter_title(at,&end))return false;
+    unsigned body=skip_blanks(end,12);
+    if(body>=n)return false;
+    if(p[body]=='\n'||p[body]=='\r'||ink_break(ink_scalar(p+body))){
+        end=line_end(body,NULL);
+        if(end>=n)return false;
+    }
+    if(chapter_title(end,&unused))return false;
+    if(remaining==1)return true;
+    unsigned second=line_end(at,NULL);
+    return second<n && line_end(second,NULL)<n;
+}
+
 static uint32_t layout_generation;
 uint32_t book_generation(void){return layout_generation;}
 static void paginate(void)
@@ -189,6 +209,7 @@ static void paginate(void)
                 if(++at<reader.pos.size && reader.data[at]=='\n')++at;
                 continue;
             }
+            if(rows-row<=KEEP_ROWS && keep_heading(at,rows-row))break;
             if(!reader.indexed && !reader.no_index)chapter_check(at);
             at = line_end(at, NULL);
         }
@@ -306,7 +327,12 @@ static const char *prepare_text(char *allocation,unsigned bytes)
      * An explicit break can be one byte; count each individually. */
     unsigned max_rows=breaks+(bytes-breaks)/8u+1u;
     if(max_rows>bytes)max_rows=bytes;
-    reader.capacity=(max_rows+BIG_ROWS-1u)/BIG_ROWS;
+    /* A non-final page consumes at least BIG_ROWS - KEEP_ROWS.
+     * Each early break also needs a non-break byte in its heading. */
+    unsigned pages=(max_rows+BIG_ROWS-KEEP_ROWS-1u)/(BIG_ROWS-KEEP_ROWS);
+    unsigned slack=KEEP_ROWS*(bytes-breaks);
+    unsigned possible=(max_rows+slack+BIG_ROWS-1u)/BIG_ROWS;
+    reader.capacity=pages<possible?pages:possible;
     reader.pages=psram_malloc(reader.capacity*sizeof(uint32_t));
     if(!reader.pages){psram_free(allocation);return "阅读内存不足";}
     reader.first = first;
@@ -370,6 +396,7 @@ void book_detach(void)
 }
 void book_close(void)
 {
+    remember_volume();
     (void)book_flush();
     if(reader.extra)psram_free(reader.extra);
     if(reader.headings)psram_free(reader.headings);
@@ -453,8 +480,9 @@ void book_lines(void (*emit)(unsigned row, const char *utf8))
     if (!reader.total || !emit) return;
     unsigned at = reader.pages[reader.page];
     unsigned rows = reader.pos.large ? BIG_ROWS : SMALL_ROWS;
+    unsigned end=reader.page+1<reader.total?reader.pages[reader.page+1]:reader.pos.size;
     char line[LINE_BYTES];
-    for (unsigned row = 0; row < rows && at < reader.pos.size; row++) {
+    for (unsigned row = 0; row < rows && at < end; row++) {
         at = line_end(at, line);
         emit(row, line);
     }

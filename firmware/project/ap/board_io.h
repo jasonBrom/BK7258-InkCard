@@ -24,7 +24,8 @@ int storage_air2(const char *line);
 bool storage_image(uint8_t *pixels);
 enum {EPD_BURST=1u, EPD_RAPID=2u, EPD_PLAY=4u, EPD_CLEAN=8u, EPD_SPRITES=16u, EPD_GEAR_SHIFT=5u, EPD_STREAM=256u, EPD_USB_CACHE=512u, EPD_USB_READ=1024u, EPD_LIGHT=2048u,
       EPD_AWAKE_READ=4096u, EPD_AWAKE_CHAT=8192u, EPD_DEPTH=16384u, EPD_PHASE=32768u,
-      EPD_PHOTO_INDEX=65536u, EPD_PHOTO_FULL=131072u, EPD_RETURN=262144u, EPD_BASE_PASS=524288u};
+      EPD_PHOTO_INDEX=65536u, EPD_PHOTO_FULL=131072u, EPD_RETURN=262144u, EPD_BASE_PASS=524288u,
+      EPD_SENSOR=1048576u};
 bool epd_last_full(void);
 bool epd_last_rapid(void);
 bool epd_motion_pending(void);

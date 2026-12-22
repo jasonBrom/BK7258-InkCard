@@ -24,13 +24,13 @@ export function Model(){
   },[])
   useEffect(()=>{
     let mounted=true
-    project(a,a.page===1&&a.view===2?picture?.url:undefined).then(img=>{
+    project(a,a.page===1&&a.view===2?picture?.url:undefined,previewing).then(img=>{
       if(!mounted)return
       if(obj.current)obj.current.update(img)
       else flat(img.toDataURL())
-    }).catch(()=>{if(mounted)flat(png(screen(a)))})
+    }).catch(()=>{if(mounted)flat(png(screen(a,previewing)))})
     return ()=>{mounted=false}
-  },[a,ready,picture])
+  },[a,ready,picture,previewing])
   useEffect(()=>obj.current?.rotate(...tilt),[tilt,ready])
   function reposition(){
     turn(front?[0,0,0]:[-.09,.46,-.075])
@@ -43,7 +43,7 @@ export function Model(){
         <button className="btn btn-square btn-ghost btn-sm" title="重置视角" aria-label="重置视角" onClick={reposition}><RotateCcw/></button>
       </div>
       <div className="shade"/><div className="ticks"/><div className="ticks right"/>
-      <div className="engrave">ID10 / BK7258</div>
+      <div className="engrave">4.26″　 /　480 × 800</div>
       <div ref={mount} tabIndex={0} className={'viewport '+(drag?'dragged':'')} aria-label="卡片外观，可拖动或用方向键旋转"
         onDoubleClick={reposition}
         onKeyDown={e=>{
@@ -54,14 +54,14 @@ export function Model(){
         onPointerUp={()=>move(undefined)} onPointerCancel={()=>move(undefined)} onLostPointerCapture={()=>move(undefined)}
         onPointerMove={e=>{if(drag)turn([Math.max(-1.25,Math.min(1.25,drag[2]+(e.clientY-drag[1])*.008)),drag[3]+(e.clientX-drag[0])*.013,drag[4]])}}>
         {!ready&&<div className="modelFallback" style={{transform:'perspective(700px) rotateX('+(-tilt[0])+'rad) rotateY('+Math.min(1.2,Math.max(-1.2,tilt[1]))+'rad) rotateZ('+(-tilt[2])+'rad)'}}>
-          <img alt="屏幕示意" src={fallback||png(screen(a))}/></div>}
+          <img alt="屏幕示意" className="h-auto object-contain" width="480" height="800" src={fallback||png(screen(a,previewing))}/></div>}
       </div>
       <div className="dragNote"><Rotate3D/> 拖动旋转 <em/> 双击复位</div>
     </div>
     <div className="pagePanel">
-      <div className="flexline"><h3>{previewing?'切换预览':'切换设备页面'}</h3><span className="quiet">页面示意</span></div>
+      <div className="flexline"><h3>{previewing?'切换预览':'切换设备页面'}</h3><span className="quiet">{a.page===3&&previewing?'示例书籍':'页面示意'}</span></div>
       <div className="miniGrid">{[0,1,3,7].map(i=><button key={i} disabled={!!busy||a.running} className={i===a.page&&(a.view===0||i===1&&a.view===2||i===3&&a.view===3)?'selected':''} onClick={()=>action(i)}>
-        <img src={png(['air_ready','02photo','','book_absent','','','','hub_functions'][i])} alt=""/>
+        <img width="480" height="800" className="h-auto object-contain" src={png(['air_ready','02photo','',a.bookCount||previewing?'lighthouse':'book_absent','','','','hub_functions'][i])} alt=""/>
         <span>{['空气','相框','','阅读','','','','菜单'][i]}</span>{i===a.page&&a.view<1&&<Check/>}
       </button>)}</div>
       <label className="selectLine"><span>更多页面</span><span className="activeName">{pageFor(a.page,a.view)} <ChevronDown/></span>

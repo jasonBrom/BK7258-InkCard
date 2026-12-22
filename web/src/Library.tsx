@@ -1,22 +1,20 @@
-import {useEffect,useRef,useState} from 'react'
-import {ArrowDownToLine,ArrowRight,BookOpen,ChevronLeft,ChevronRight,Eye,Gamepad2,Images,Monitor,RotateCcw,Upload} from 'lucide-react'
+import {useEffect,useMemo,useState,useRef} from 'react'
+import {ArrowDownToLine,ArrowRight,BookOpen,ChevronLeft,ChevronRight,Eye,Gamepad2,Images,LayoutGrid,Maximize2,Monitor,RotateCcw,Upload} from 'lucide-react'
 import {Books} from './Books'
-import {Box,Choose,HomeCheck,InfoLink,Row} from './ui'
+import {BitmapView} from './BitmapView'
+import {Box,Choose,HomeCheck,InfoLink,Popup,Row} from './ui'
 import {fileName,u16,check,Type,decoder,LIMIT} from './protocol'
 import {useCard,errorText} from './session'
+import {makePrint,readPrint,reprint,raster,methods,papers,styles,type Method} from './print'
 import {drawBits,humanSize,picture,makeJacket,makePhoto,validate} from './media'
 import {occupied,useStorage,firstFree,Storage} from './storage'
 import {png} from './panel'
 import {apply,Game,readGame} from './game'
 import {save} from './desktop'
+import sampleURL from '../../examples/frame/ridgeline.png'
 import gameURL from '../../examples/lights/G00.IGP?url'
 type Bitmap=Awaited<ReturnType<typeof picture>>
 const accept='image/bmp,image/png,image/webp,image/jpeg'
-export function BitmapView({art}:{art:Bitmap}){
-  const ref=useRef<HTMLCanvasElement>(null)
-  useEffect(()=>{drawBits(ref.current!,art.pixels,art.w,art.h)},[art])
-  return <canvas ref={ref} aria-label="转换后的黑白图片" className="art"/>
-}
 function Slot({t,ids,value,onSelect}:{t:1|4,ids:number[],value:number,onSelect:(i:number)=>void}){
   return <label>目标槽位<select className="select" value={value} onChange={e=>onSelect(+e.target.value)}>
     {Array.from({length:t===1?100:16},(_,i)=><option key={i} value={i}>{fileName(t,i)}{ids.includes(i)?' · 将替换':' · 空闲'}</option>)}
@@ -50,72 +48,180 @@ function GamePad({game:g}:{game:Game}){
     </div>
   </div>
 }
+// Work from the same quantised source as the selected export. Keep the
+// four 48 kB previews only while the comparison is open.
+function PrintProof({tones,current,pick,close}:{
+  tones:Uint8Array,current:Method,pick:(m:Method)=>void,close:()=>void
+}){
+  const arts=useMemo(()=>methods.map(mode=>({w:480,h:800,pixels:raster(tones,480,800,mode)})),[tones])
+  return <Popup wide title="四种黑白效果" close={close}>
+    <p className="text-sm text-base-content/75">同一张照片，同一组取景和对比度。选择一幅返回编辑器。</p>
+    <div className="proofGrid">
+      {methods.map((m,i)=><button key={m} type="button" aria-label={'选用'+papers[i+1]} aria-pressed={current===m}
+        onClick={()=>pick(m)}>
+        <BitmapView art={arts[i]} alt={papers[i+1]+'预览'}/>
+        <span><b>0{i+1}</b>{papers[i+1]}</span>
+      </button>)}
+    </div>
+  </Popup>
+}
+
 function Gallery({store:s}:{store:Storage}){
   const {dev,action,run,busy,setPicture,previewing,a,notice}=useCard()
-  const [source,select]=useState<File>(),[art,preview]=useState<Bitmap>()
+  const [source,select]=useState<File|(Bitmap&{name:string})>(),[art,preview]=useState<Bitmap>()
+  const readyImage=source instanceof File
+  const adjustable=readyImage||!!source?.tones
+  const [zoom,enlarge]=useState(false),[proof,compare]=useState(false)
+  const [demo,isDemo]=useState(false)
+  const chosen=useRef(false)
   const [slot,choose]=useState<number>()
   const [fit,crop]=useState<'fit'|'fill'>('fit')
   const [contrast,tone]=useState(1)
-  const [mode,dots]=useState<'solid'|'dither'>('dither')
+  const [mode,dots]=useState<Method>('dither')
+  const [editable,keep]=useState(true)
+  const packed=editable&&a.canPrint&&(!source||adjustable)
+  const [frame,changeFrame]=useState(a.frameStyle)
+  const [toneChoice,chooseTone]=useState(a.frameTone)
+  useEffect(()=>{changeFrame(a.frameStyle);chooseTone(a.frameTone)},[dev,a.frameStyle,a.frameTone])
+  const printReady=a.page===1&&[0,2,41].includes(a.view)
+  function openMaster(item:Bitmap,name:string){
+    chosen.current=true;isDemo(false);tone(1);crop('fit')
+    keep(!!item.tones);dots(item.method??'dither')
+    select({...item,name})
+  }
+  function importMaster(f:File){
+    chosen.current=true
+    if(!/\.bin$/i.test(f.name)){isDemo(false);select(f);return}
+    run('正在校验黑白相片',async()=>{
+      check(f.size===48012||f.size===192016,'仅支持 480 × 800 的 BKG1 或 BKG4 文件')
+      const item=readPrint(new Uint8Array(await f.arrayBuffer()))
+      openMaster(item,f.name)
+      return '已在本机打开 '+f.name
+    },{refresh:false})
+  }
+  function exportPrint(){
+    check(art,'请先选取图片')
+    return art.tones&&art.method&&a.canPrint?makePrint(art.tones,art.method):makePhoto(art.pixels)
+  }
   const [loading,converting]=useState(false)
   const ids=s.files?.photos||[],index=slot??firstFree(ids,100)
   useEffect(()=>{
-    if(!source)return
+    let live=previewing&&!chosen.current
+    if(live)fetch(sampleURL).then(r=>{
+      check(r.ok,'无法打开相框示例')
+      return r.blob()
+    }).then(b=>{
+      if(live&&!chosen.current){isDemo(true);select(new File([b],'越过雪线.png',{type:'image/png'}))}
+    }).catch(e=>{if(live&&!chosen.current)notice(errorText(e),'err')})
+    return ()=>{live=false}
+  },[previewing])
+  useEffect(()=>{
+    if(!source){converting(false);return}
     let ok=true
-    preview(undefined);converting(true)
-    const timer=setTimeout(()=>picture(source,false,fit,contrast,mode).then(v=>{if(ok)preview(v)})
-      .catch(e=>{if(ok){notice(errorText(e),'err');select(undefined)}}).finally(()=>{if(ok)converting(false)}),80)
+    converting(true)
+    const develop=async()=>source instanceof File?picture(source,false,fit,contrast,mode,packed)
+      :reprint(source,contrast,mode,packed)
+    const timer=setTimeout(()=>develop().then(v=>{if(ok)preview(v)})
+      .catch(e=>{if(ok){notice(errorText(e),'err');select(undefined);preview(undefined);isDemo(false)}}).finally(()=>{if(ok)converting(false)}),80)
     return ()=>{clearTimeout(timer);ok=false}
-  },[source,fit,contrast,mode])
+  },[source,fit,contrast,mode,packed])
   function read(i:number,display=false){
     run('正在读取图片',async(signal,p)=>{
       const b=validate(1,await dev.transfer(1,i,null,p,signal))
-      const item={pixels:b.subarray(12),w:480,h:800}
+      const item=readPrint(b,display?methods[a.frameTone-1]:undefined)
       if(display){
         const c=document.createElement('canvas')
         drawBits(c,item.pixels,item.w,item.h)
         await dev.action(11,i)
-        setPicture({url:c.toDataURL(),index:2+ids.indexOf(i),epoch:a.epoch})
+        if(a.frameStyle===0)setPicture({url:c.toDataURL(),index:2+ids.indexOf(i),epoch:a.epoch})
         return '已切换到指定图片，可在总览查看示意'
       }
-      select(undefined);choose(i);preview(item);converting(false)
+      openMaster(item,fileName(1,i));choose(i)
       return '已读取 '+fileName(1,i)
     },{cancel:true})
   }
   return <>
-    <Box heading="相片处理" kicker="480 × 800 · 1 BIT">
+    <Box heading="相片处理" kicker={packed?`480 × 800 · BKG4`:`480 × 800 · BKG1`}>
       <div className="editor">
-        <div className="previewWell">
-          {art?<BitmapView art={art}/>:<div><Images/>{loading?'正在转换':'选择相片后预览'}</div>}
+        <div className="previewWell relative" aria-busy={loading}>
+          {art?<button type="button" aria-label="放大相片预览" className="relative grid w-full cursor-zoom-in place-items-center" onClick={()=>enlarge(true)}>
+            <BitmapView art={art}/>
+            <span className="absolute right-0 bottom-0 bg-neutral p-2 text-neutral-content"><Maximize2 size={16}/></span>
+          </button>:<div><Images/>{loading?'正在转换':'选择相片后预览'}</div>}
+          {demo&&<span className="absolute top-0 left-0 bg-primary px-2 py-1 font-mono text-xs font-bold text-primary-content">示例 / 越过雪线</span>}
         </div>
+        {proof&&art?.tones&&<PrintProof tones={art.tones} current={mode}
+          close={()=>compare(false)} pick={m=>{dots(m);compare(false)}}/>}
+        {zoom&&art&&<Popup title={source?.name||'卡片相片'} close={()=>enlarge(false)}>
+          <div className="mt-4 grid place-items-center bg-base-200 p-2 zoomPaper"><BitmapView art={art} alt="放大的黑白相片"/></div>
+        </Popup>}
         <div className="stack">
-          <Choose accept={accept} pick={select} disabled={!!busy}>{source?.name||'选择或拖入照片'}<small>PNG / JPG / WebP / BMP</small></Choose>
-          <label>适配方式<select className="select" disabled={!source} value={fit} onChange={e=>crop(e.target.value as typeof fit)}><option value="fit">完整显示 · 留白</option><option value="fill">铺满屏幕 · 居中裁切</option></select></label>
-          <label>黑白转换<select className="select" disabled={!source} value={mode} onChange={e=>dots(e.target.value as typeof mode)}><option value="dither">误差扩散 · 适合照片</option><option value="solid">硬边黑白 · 适合线稿</option></select></label>
-          <label><span className="flexline">对比度 <b>{Math.round(contrast*100)}%</b></span><input type="range" className="range range-xs" aria-label="对比度" min=".5" max="2" step=".05" value={contrast} disabled={!source} onChange={e=>tone(+e.target.value)}/></label>
+          <Choose accept={accept+',.bin'} pick={importMaster} disabled={!!busy}>{!demo&&source?.name||'选择或拖入照片'}<small>PNG / JPG / WebP / BMP / BIN</small></Choose>
+          <label>适配方式<select className="select" disabled={!readyImage} value={fit} onChange={e=>crop(e.target.value as typeof fit)}><option value="fit">完整显示 · 留白</option><option value="fill">铺满屏幕 · 居中裁切</option></select></label>
+          <label>黑白转换<select className="select select-sm min-h-10 w-full" disabled={!adjustable} value={mode} onChange={e=>dots(e.target.value as Method)}>
+            <option value="dither">细腻扩散 · 照片</option>
+            <option value="bayer">有序网点 · 海报</option>
+            <option value="atkinson">柔和颗粒 · 插画</option>
+            <option value="solid">黑白线稿 · 文字</option>
+          </select></label>
+          <label>存储方式<select className="select select-sm min-h-10 w-full" disabled={!adjustable||!a.canPrint} value={packed?'4':'1'} onChange={e=>keep(e.target.value==='4')}>
+            <option value="4">可调效果 · BKG4 · 188 KiB</option><option value="1">固定黑白 · BKG1 · 47 KiB</option>
+          </select></label>
+          {!a.canPrint&&<small>这台卡片支持固定黑白，升级到 4.0.5 或更新版本可在卡片上换效果。</small>}
+          <label><span className="flexline">对比度 <b>{Math.round(contrast*100)}%</b></span><input type="range" className="range range-sm range-neutral" aria-label="对比度" min=".5" max="2" step=".05" value={contrast} disabled={!adjustable} onChange={e=>tone(+e.target.value)}/></label>
           <Slot t={1} ids={ids} value={index} onSelect={choose}/>
         </div>
       </div>
       <div className="actions">
-        <button className="btn" disabled={!art||!!busy||loading} onClick={()=>run('保存本机文件',async()=>save(fileName(1,index),makePhoto(art!.pixels)),{refresh:false})}><ArrowDownToLine/>保存 BIN</button>
-        <button className="btn btn-primary" disabled={!art||loading||s.blocked||!s.home} onClick={()=>s.putFiles(async()=>[{t:1,i:index,bytes:makePhoto(art!.pixels)}],ids.includes(index)?[fileName(1,index)]:[],()=>choose(undefined))}>
+        <button type="button" className="btn" disabled={!art?.tones||!!busy||loading} onClick={()=>compare(true)}>
+          <LayoutGrid/>对比效果
+        </button>
+        <button className="btn" disabled={!art||!!busy||loading} onClick={()=>run('保存本机文件',async()=>save(fileName(1,index),exportPrint()),{refresh:false})}><ArrowDownToLine/>保存 BIN</button>
+        <button className="btn btn-primary" disabled={!art||loading||s.blocked||!s.home} onClick={()=>s.putFiles(async()=>[{t:1,i:index,bytes:exportPrint()}],ids.includes(index)?[fileName(1,index)]:[],()=>choose(undefined))}>
           <Upload/>{previewing?'预览写入':'写入相册'}</button>
       </div>
     </Box>
-    <Box heading="TF 相册" kicker={ids.length+' / 100'} action={s.refetch}>
+    {a.canPrint&&<Box heading="卡片上的画框" kicker="FRAME / 04">
+      <div role="group" aria-label="版式" className="mb-4 grid grid-cols-4 gap-2">
+        {styles.map((label,i)=><button key={i} disabled={!!busy} aria-pressed={frame===i}
+          className={'group relative grid cursor-pointer justify-items-center gap-2 border p-1 pt-2 text-sm font-semibold transition-colors disabled:opacity-60 '+
+            (frame===i?'border-neutral bg-primary text-primary-content':'border-base-300 bg-base-200 hover:border-neutral')}
+          onClick={()=>changeFrame(i)}>
+          <img width="480" height="800" className="h-auto w-4/5 max-w-20 object-contain border border-base-content/20" src={png(['08album','frame_matte','frame_print','frame_reverse'][i])} alt=""/>
+          {label}
+        </button>)}
+      </div>
+      <label>卡片处理<select className="select select-sm mt-2 min-h-10 w-full" disabled={!!busy} value={toneChoice} onChange={e=>chooseTone(Number(e.target.value))}>
+        {papers.map((label,i)=><option key={i} value={i}>{label}</option>)}
+      </select></label>
+      <p className="mt-3 text-sm leading-6">切换效果适用于 BKG4 和 PHOTOS 目录里的 JPG、PNG。内置图和 BKG1 可换版式。应用后停止轮播，原文件保留。</p>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <span className="text-sm">当前　{styles[a.frameStyle]} / {papers[a.frameTone]}</span>
+        {printReady?<button className="btn btn-sm btn-neutral min-h-10" disabled={!!busy} onClick={()=>action(21,(frame<<4)|toneChoice)}><Monitor/>应用到画框</button>
+          :<button className="btn btn-sm btn-neutral min-h-10" disabled={!!busy||a.running} onClick={()=>action(1)}>先打开相框<ArrowRight/></button>}
+      </div>
+    </Box>}
+    <Box heading="TF 相册" className="col-span-full" kicker={ids.length+' / 100'} action={s.refetch}>
+      <div className="grid gap-6 md:grid-cols-[minmax(0,1.65fr)_minmax(300px,1fr)]">
+        <div className="min-w-0">
       {s.state||(!ids.length?<div className="empty"><Images/>还没有写入相片。<small>卡片自带的两张示例图不占 TF 槽位。</small></div>:
         <div className="files">{ids.map(i=><div className="stored" key={i}>
           <button className="entry" disabled={s.blocked} onClick={()=>read(i)}><Eye/>{fileName(1,i)}</button>
           <button className="btn btn-square btn-sm" aria-label={'切换到 '+fileName(1,i)} disabled={s.blocked} onClick={()=>read(i,true)}><Monitor/></button>
           {s.tools(1,i)}
         </div>)}</div>)}
-      <div className="actions">
+          <p className="mt-3 text-sm leading-6">原图也可以直接复制到 TF 的 PHOTOS 文件夹，支持 JPG 和 PNG。这里列出通过客户端管理的 BIN 文件。</p>
+        </div>
+        <div className="min-w-0">
+          <div className="actions mt-0! justify-start!">
         <button className="btn" disabled={!!busy||a.page!==1||(!previewing&&a.view!==2)} onClick={()=>action(12)} aria-label="上一张"><ChevronLeft/></button>
         <button className="btn" disabled={!!busy||a.page!==1||(!previewing&&a.view!==2)} onClick={()=>action(13)} aria-label="下一张"><ChevronRight/></button>
         <button className="btn btn-neutral" disabled={!!busy} onClick={()=>action(1)}>打开相框<ArrowRight/></button>
       </div>
-      <div className="preinstalled"><span className="quiet">内置示例 · 只读</span><div>{['gallery_orbit','08album'].map((k,j)=><figure key={k}><img src={png(k)} alt=""/><figcaption>{j?'雪线中继':'月环远望'}</figcaption></figure>)}</div></div>
-      {!previewing&&<p>点照片旁的屏幕图标切换。看内置示例时，在卡片上按一次中键进入相册即可远程翻图。</p>}
+      <div className="preinstalled"><span className="quiet">内置示例 · 只读</span><div>{['gallery_orbit','08album'].map((k,j)=><figure key={k}><img className="h-auto object-contain" width="480" height="800" src={png(k)} alt=""/><figcaption>{j?'雪线中继':'月环远望'}</figcaption></figure>)}</div></div>
+          {!previewing&&<p>点照片旁的屏幕图标切换。看内置示例时，在卡片上按一次中键进入相册即可远程翻图。</p>}
+        </div>
+      </div>
     </Box>
   </>
 }
@@ -236,6 +342,7 @@ function Games({store:s}:{store:Storage}){
 export function Library({mode}:{mode:number}){
   const s=useStorage()
   const [legacy,select]=useState(false)
+  const {previewing}=useCard()
   const original=mode===2&&!!s.files?.originals
   const View=mode===1?Gallery:mode===2?(original&&!legacy?Books:Reader):Games
   return <><HomeCheck/>
@@ -243,5 +350,5 @@ export function Library({mode}:{mode:number}){
       <button aria-pressed={!legacy} className={'btn join-item'+(!legacy?' btn-neutral':'')} onClick={()=>select(false)}>原书与书架</button>
       <button aria-pressed={legacy} className={'btn join-item'+(legacy?' btn-neutral':'')} onClick={()=>select(true)}>TXT 自定义书封</button>
     </div>}
-    <div className="split"><View store={s}/></div></>
+    <div className="split"><View key={previewing?"demo":"device"} store={s}/></div></>
 }

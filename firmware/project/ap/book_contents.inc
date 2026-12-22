@@ -134,34 +134,36 @@ static void collapse_printed_contents(void)
         }
     }
 }
-static void chapter_check(unsigned at)
+/* One plus the UTF-8 offset lets the first line be a title. Layout
+ * lookahead requests the body offset and leaves the index alone. */
+static unsigned chapter_title(unsigned at,unsigned *after)
 {
     const uint8_t *p=reader.data;
     uint8_t c=p[at];
-    if(c<128 && c!='#' && c!='T' && c!='t' && c!='c' && c!='C' && c!=' ' && c!='\t')return;
+    if(c<128 && c!='#' && c!='T' && c!='t' && c!='c' && c!='C' && c!=' ' && c!='\t')return 0;
     bool begins=at==reader.first || p[at-1]=='\n' || p[at-1]=='\r' ||
         (at>=3 && p[at-3]==0xe2 && p[at-2]==0x80 && (p[at-1]==0xa8 || p[at-1]==0xa9));
-    if(!begins)return;
+    if(!begins)return 0;
     at=skip_blanks(at,12);
-    if(at>=reader.pos.size)return;
-    if((p[at]=='#' || p[at]=='T' || p[at]=='t' || p[at]=='C' || p[at]=='c' || p[at]==0xe7) &&
+    if(at>=reader.pos.size)return 0;
+    if(!after && (p[at]=='#' || p[at]=='T' || p[at]=='t' || p[at]=='C' || p[at]=='c' || p[at]==0xe7) &&
        printed_heading(at))reader.toc=at+1;
     bool candidate=chapter_prefix(at);
     /* Also allow common short, standalone titles. */
     unsigned lead=p[at];
-    if(!candidate && (lead<0xe4 || lead>0xe9))return;
+    if(!candidate && (lead<0xe4 || lead>0xe9))return 0;
     unsigned end=at,count=0,visible=0,body=0,last=at;
     while(end<reader.pos.size){
         unsigned cp=ink_scalar(p+end);
         if(cp=='\n' || cp=='\r' || ink_break(cp))break;
-        if(++count>(candidate?MAX_TITLE_CHARS:10u))return;
+        if(++count>(candidate?MAX_TITLE_CHARS:10u))return 0;
         end+=rune_bytes(p[end]);
         if(!book_space(cp) && !ink_ignorable(cp)){
             visible++;last=end;
             if(cp!='#')body++;
         }
     }
-    if(!visible || !body)return;
+    if(!visible || !body)return 0;
     if(!candidate){
         static const char *const named[]={"序","序言","自序","前言","楔子","引子","后记","後記","尾声","尾聲","番外",
                                           "山路","入林","湖畔"};
@@ -170,8 +172,24 @@ static void chapter_check(unsigned at)
         for(unsigned i=0;i<n;i++){
             if(last-at==strlen(named[i]) && !memcmp(p+at,named[i],last-at)){candidate=true;break;}
         }
-        if(!candidate)return;
+        if(!candidate)return 0;
     }
+    if(after){
+        if(end<reader.pos.size){
+            unsigned cp=ink_scalar(p+end);
+            end+=rune_bytes(p[end]);
+            if(cp=='\r' && end<reader.pos.size && p[end]=='\n')++end;
+        }
+        *after=end;
+    }
+    return at+1;
+}
+
+static void chapter_check(unsigned start)
+{
+    unsigned title=chapter_title(start,NULL);
+    if(!title)return;
+    unsigned at=title-1;
     if(!reader.headings)reader.headings=psram_malloc(BOOK_HEADINGS*sizeof(*reader.headings));
     if(!reader.headings || reader.sections>=BOOK_HEADINGS){
         reader.no_index=true;return;

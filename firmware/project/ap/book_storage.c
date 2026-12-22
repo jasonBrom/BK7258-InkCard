@@ -1,6 +1,7 @@
 /* Separate from the fixed-path management API. No directory name, archive
  * member or filename supplied by a remote peer is used as a path here. */
 #include "book_storage.h"
+#include "photo_files.h"
 #include "reader/internal.h"
 #include "storage.h"
 #include "ff.h"
@@ -126,7 +127,9 @@ static bool part(void *context,uint32_t offset,void *dst,unsigned length)
     }
     return true;
 }
-doc_result_t storage_document(const book_item_t *item,document_t *out)
+#include "originals.inc"
+
+static doc_result_t load_book(const book_item_t *item,document_t *out,bool preview)
 {
     if(item->size>DOC_MAX_SOURCE)return DOC_LIMIT;
     char path[24];
@@ -137,7 +140,7 @@ doc_result_t storage_document(const book_item_t *item,document_t *out)
     doc_result_t result=DOC_IO;
     if(f_open(fp,path,FA_READ)==FR_OK){
         doc_source_t src={fp,item->size,part};
-        if(f_size(fp)==item->size)result=doc_read(&src,item->kind,out);
+        if(f_size(fp)==item->size)result=preview?doc_preview(&src,item->kind,out):doc_read(&src,item->kind,out);
         if(f_close(fp)!=FR_OK || !storage_ready()){
             if(!result)doc_release(out);
             result=DOC_IO;
@@ -145,4 +148,12 @@ doc_result_t storage_document(const book_item_t *item,document_t *out)
     }
     doc_free(fp);
     return result;
+}
+doc_result_t storage_preview(const book_item_t *item,document_t *out)
+{
+    return load_book(item,out,true);
+}
+doc_result_t storage_document(const book_item_t *item,document_t *out)
+{
+    return load_book(item,out,false);
 }

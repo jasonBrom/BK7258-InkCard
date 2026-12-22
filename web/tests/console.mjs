@@ -1,6 +1,7 @@
 // Optional end-to-end test. Build the production console first. The server
 // only serves dist/, on loopback. This test never opens a hardware chooser.
 import {preview} from 'vite'
+import {shelfFixture} from './shelf-fixture.mjs'
 import {createRequire} from 'node:module'
 import {readFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
@@ -20,6 +21,7 @@ try{
   const shot=async name=>{
     if(!process.env.SCREEN_DIR)return
     await p.locator('.msg[role=status]').waitFor({state:'hidden',timeout:13000})
+    await p.evaluate(()=>scrollTo(0,0))
     await p.screenshot({path:process.env.SCREEN_DIR+'/'+name+'.png',animations:'disabled',fullPage:true})
   }
   const pick=(index,file)=>p.locator('input[type=file]').nth(index).setInputFiles(file)
@@ -39,6 +41,53 @@ try{
   await p.locator('dialog').getByText(/普通网页/).waitFor()
   await button('返回').click()
   await navigate('gallery')
+  await button('放大相片预览').click()
+  await p.getByRole('img',{name:'放大的黑白相片'}).waitFor()
+  await confirm('关闭')
+  await button('对比效果').click()
+  const proof=p.getByRole('dialog',{name:'四种黑白效果'})
+  await proof.waitFor()
+  assert.equal(await proof.locator('canvas').count(),4)
+  assert.equal(await proof.locator('button[aria-pressed=true]').count(),1)
+  for(const width of [320,390,740,1380]){
+    await p.setViewportSize({width,height:width<400?665:960})
+    assert(await proof.locator('.proofGrid').evaluate(e=>e.scrollWidth<=e.clientWidth+2))
+    await p.waitForFunction(()=>Array.from(document.querySelectorAll('.proofGrid canvas')).every(c=>{
+      const b=c.getBoundingClientRect()
+      return b.width>0&&Math.abs(c.width-Math.min(480,b.width*devicePixelRatio))<1.1&&
+        Math.abs(c.height-Math.min(800,b.height*devicePixelRatio))<1.1
+    }),null,{timeout:3000})
+  }
+  await shot('gallery-compare')
+  await button('选用柔和颗粒',proof).click()
+  assert.equal(await p.getByLabel('黑白转换').inputValue(),'atkinson')
+  await button('题签').click()
+  assert.equal(await button('题签').getAttribute('aria-pressed'),'true')
+  await button('满屏').click()
+  const files=new Set()
+  for(const [i,method] of ['bayer','atkinson','dither','solid'].entries()){
+    await p.getByLabel('黑白转换').selectOption(method)
+    const photo=p.waitForEvent('download')
+    await button('保存 BIN').click()
+    const bytes=readFileSync(await (await photo).path())
+    const expected=[2,3,1,4][i]
+    assert.equal(bytes.length,192016)
+    assert.equal(bytes.subarray(0,4).toString(),'BKG4')
+    assert.equal(bytes[12],expected)
+    files.add(bytes.subarray(16).toString('base64'))
+  }
+  // All four exports retain the same editable grayscale master.
+  assert.equal(files.size,1)
+  await p.getByLabel('存储方式').selectOption('1')
+  await button('对比效果').click()
+  await button('选用黑白线稿',proof).click()
+  assert.equal(await p.getByLabel('黑白转换').inputValue(),'solid')
+  const flat=p.waitForEvent('download')
+  await button('保存 BIN').click()
+  const fixed=readFileSync(await (await flat).path())
+  assert.equal(fixed.length,48012)
+  assert.equal(fixed.subarray(0,4).toString(),'BKG1')
+  await p.getByLabel('存储方式').selectOption('4')
   await pick(0,{buffer:readFileSync('../docs/assets/screens/08album.png'),mimeType:'image/png',name:'雪线.png'})
   await p.locator('canvas.art').waitFor()
   await p.getByLabel('适配方式').selectOption('fill')
@@ -50,12 +99,50 @@ try{
   await p.locator('.work').waitFor({state:'hidden'})
   await p.waitForTimeout(180)
   await shot('gallery')
+  // Selecting an effect after opening a TF file must change the downloaded
+  // header too. A local BIN round trip must not alter the master.
+  await button('IMG017.BIN').click()
+  await p.getByRole('button',{name:/IMG017\.BIN.*PNG/}).waitFor()
+  await button('对比效果').click()
+  await button('选用有序网点',proof).click()
+  const local=p.waitForEvent('download')
+  await button('保存 BIN').click()
+  const reprinted=readFileSync(await (await local).path())
+  assert.equal(reprinted[12],2)
+  assert.equal(reprinted.length,192016)
+  await pick(0,{buffer:reprinted,mimeType:'application/octet-stream',name:'LOCAL.BIN'})
+  await p.getByRole('button',{name:/LOCAL\.BIN/}).waitFor()
+  const roundTrip=p.waitForEvent('download')
+  await button('保存 BIN').click()
+  assert.deepEqual(readFileSync(await (await roundTrip).path()),reprinted)
+  await pick(0,{buffer:fixed,mimeType:'application/octet-stream',name:'FIXED.BIN'})
+  await p.getByRole('button',{name:/FIXED\.BIN/}).waitFor()
+  await p.locator('.previewWell[aria-busy=false]').waitFor()
+  assert(await button('对比效果').isDisabled())
+  assert(await p.getByLabel('黑白转换').isDisabled())
+  const fixedRoundTrip=p.waitForEvent('download')
+  await button('保存 BIN').click()
+  assert.deepEqual(readFileSync(await (await fixedRoundTrip).path()),fixed)
   await button('移除 IMG017.BIN').click();await confirm('取消')
   await button('导出 IMG017.BIN').waitFor()
   await button('移除 IMG017.BIN').click();await confirm('确认移除')
   await p.getByText('还没有写入相片。',{exact:false}).waitFor()
   await navigate('reader')
   await button('原书与书架').waitFor()
+  await shot('shelf-demo')
+  await button('看《雾线以北》封面').click()
+  for(const [n,name] of ['封面','书架','封面','正文 1 / 3','正文 2 / 3','正文 3 / 3'].entries()){
+    const proof=p.getByRole('img',{name:'卡片排版 · '+name})
+    await proof.evaluate(img=>img.decode())
+    assert.deepEqual(await proof.evaluate(img=>[img.naturalWidth,img.naturalHeight]),[480,800])
+    if(n<5)await confirm(n===0?'前一屏':'后一屏')
+  }
+  await confirm('关闭')
+  const story=p.waitForEvent('download')
+  await button('保存 EPUB').click()
+  const result=await story
+  assert.equal(result.suggestedFilename(),'雾线以北.epub')
+  assert.deepEqual(readFileSync(await result.path()),readFileSync('../examples/reader/lighthouse.epub'))
   for(const name of ['山海札记.md','雾中的灯塔.txt']){
     await pick(0,{name,mimeType:'text/plain',buffer:Buffer.from('# 第一章 山雾\n清晨的灯塔。')})
     await button('添加到预览').click()
@@ -135,7 +222,8 @@ try{
       if(name==='Bridge.Frame'){
         if(target!==lan&&target!==ap)throw Error('模拟握手中断')
         const frame=new Uint8Array(192)
-        frame.set([68,0,0,1,2,0,4,0])
+        frame.set([68,0,0,1,6,0,4,0])
+        frame[20]=1;new DataView(frame.buffer).setUint32(24,3940,true)
         new DataView(frame.buffer).setUint32(16,target===ap?8192:256,true)
         frame.set(new TextEncoder().encode(target),80)
         return Array.from(frame,x=>x.toString(16).padStart(2,'0')).join('')
@@ -168,6 +256,45 @@ try{
   await confirm('连接设备')
   await button('管理连接').waitFor()
   console.log('PASS desktop dialog / AP switch, failed handshake, saved LAN and original slot on reload')
+  await p.evaluate(shelfFixture,readFileSync(new URL('../src/folio.png',import.meta.url)).toString('base64'))
+  await p.setViewportSize({width:1320,height:864})
+  await navigate('reader')
+  const firstJacket=button('预览《雾线以北》封面')
+  const closeJacket=button('关闭封面')
+  await firstJacket.waitFor()
+  const reads=()=>p.evaluate(()=>window.jacketReads)
+  assert.equal(await reads(),0)
+  await firstJacket.click()
+  const jacketArt=p.locator('.jacketPanel canvas')
+  await jacketArt.waitFor()
+  await shot('shelf-preview')
+  assert.deepEqual(await jacketArt.evaluate(e=>[e.width,e.height]),[264,400])
+  await closeJacket.click()
+  await firstJacket.click()
+  await jacketArt.waitFor()
+  assert.equal(await reads(),1)
+  assert.equal(await p.evaluate(()=>window.coverSize),2138)
+  await closeJacket.click()
+  await button('预览《窗前的风》封面').click()
+  await p.getByText('无内嵌封面',{exact:true}).waitFor()
+  await closeJacket.click()
+  await p.locator('.jacketKey').nth(2).click()
+  await jacketArt.waitFor()
+  assert.deepEqual(await jacketArt.evaluate(e=>[e.width,e.height]),[344,110])
+  for(const width of [320,390,768,1050,1440]){
+    await p.setViewportSize({width,height:836})
+    const over=await p.evaluate(()=>[document.documentElement,...document.querySelectorAll('.shelfRow,.jacketPanel,.files')].filter(e=>e.scrollWidth>e.clientWidth+2).map(e=>e.className||'body'))
+    assert.deepEqual(over,[])
+    if(width===390)await shot('shelf-phone')
+  }
+  assert.equal(await reads(),3)
+  await closeJacket.click()
+  await button('刷新 TF 目录').first().click()
+  await p.locator('.jacketKey canvas').first().waitFor({state:'detached'})
+  await firstJacket.click()
+  await jacketArt.waitFor()
+  assert.equal(await reads(),4)
+  console.log('PASS on-demand covers / cached read, absence, landscape, 5 widths and refresh')
   assert.deepEqual(errors,[])
   console.log('PASS console / 64 layouts / demo actions, offline TF, book aspect, game, NFC, task and reset guards')
 } finally{

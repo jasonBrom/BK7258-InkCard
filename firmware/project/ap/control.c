@@ -18,8 +18,8 @@
 #include <string.h>
 
 enum { IDLE,QUEUED,HANDLING,COMPLETE,ABANDONED,STREAMING };
-enum { SNAPSHOT,ACT,OPTION,LIST,PUT,APPEND,COMMIT,GET,FETCH,REMOVE,CLOSE,RESET,CATALOG };
-enum { PHOTO=1,TXT,COVER,GAME,NFC_FILE,MODEL,AIR_LOG,CLIMATE_LOG,DISPLAY,ORIGINAL,ORIGINAL_END=ORIGINAL+10 };
+enum { SNAPSHOT,ACT,OPTION,LIST,PUT,APPEND,COMMIT,GET,FETCH,REMOVE,CLOSE,RESET,CATALOG,JACKET };
+enum { PHOTO=1,TXT,COVER,GAME,NFC_FILE,MODEL,AIR_LOG,CLIMATE_LOG,DISPLAY,ORIGINAL,ORIGINAL_END=ORIGINAL+10,JACKET_DATA=20 };
 enum { CHUNK=176,MAX_BOOK=2097152,MAX_LOG=4194304 };
 static struct {
     unsigned state,peer;
@@ -193,7 +193,8 @@ static void snapshot(model_t *m,uint8_t *a)
         ((unsigned)(r.recovering || m->sensor_owned || m->sulfur_auto)<<6) |
         ((unsigned)job_busy()<<7) | ((unsigned)net_online()<<8) |
         ((unsigned)h.expired<<9) | ((unsigned)m->height_write_failed<<10) |
-        ((unsigned)m->beacon_error<<11) | ((unsigned)voice_options_fault()<<12) | ((unsigned)(m->direct==DIRECT_ON)<<13);
+        ((unsigned)m->beacon_error<<11) | ((unsigned)voice_options_fault()<<12) | ((unsigned)(m->direct==DIRECT_ON)<<13) |
+        (1u<<14); /* offset 140 carries the unrounded signed decimetres. */
     set32(a+4,UP_VERSION);set32(a+8,r.serial);set32(a+12,age);
     set32(a+16,flags);set32(a+20,m->status);set32(a+24,m->mv);
     set32(a+28,r.env.temp_centi);set32(a+32,r.env.rh_centi);set32(a+36,r.env.pressure_pa);
@@ -211,7 +212,8 @@ static void snapshot(model_t *m,uint8_t *a)
     set32(a+184,book_sections());set32(a+188,book_text_crc());
     set32(a+120,inference_builtin_id());set32(a+124,card_change_count());
     set32(a+128,m->height.local_height10);a[132]=m->hp.state;
-    set32(a+136,m->hp.id);
+    a[133]=m->frame_style;a[134]=m->frame_tone;a[135]=1; /* BKG4 + D1/21 */
+    set32(a+136,m->hp.id);set32(a+140,h.decimetres);
     if(m->hp.state==AI_OK && m->hp.best<m->hp.count && m->hp.best<AI_NAMES){
         memcpy(a+144,m->hp.name[m->hp.best],AI_NAME);
     }

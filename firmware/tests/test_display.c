@@ -17,6 +17,8 @@ static spi_id_t pending_id;
 static bool power,stuck,missing_tx,skip_busy,active,dc,selected,driving,fail_area;
 static uint8_t cmd,mode,ram[2][480][100],glass[480][100];
 static unsigned x0,x1,y0,y1,cursor;
+static unsigned narrow_triggers,fail_after_activation;
+static bool allow_narrow;
 static void (*done)(spi_id_t,void*);
 unsigned rtos_get_time(void){return tick;}
 void rtos_delay_milliseconds(unsigned ms){tick+=ms;}
@@ -124,7 +126,15 @@ int bk_spi_write_bytes_async(spi_id_t id,const void *v,uint32_t n)
             else if(mode!=0xb9){
                 assert(mode==0xf7 || mode==0xff || mode==0xcf || mode==0xcc || mode==0x0c);
                 if(mode==0xcc || mode==0x0c){assert(armed && luts);}
-                assert(!x0 && x1==799 && !y0 && y1==479);
+                if(x0 || x1!=799 || y0 || y1!=479){
+                    assert(allow_narrow && mode==0xff);
+                    ++narrow_triggers;
+                    /* Even controllers ignoring a RAM rectangle must see
+                     * identical data outside every proposed window. */
+                    for(unsigned y=0;y<480;y++)for(unsigned x=0;x<100;x++)
+                        if(x<x0/8 || x>x1/8 || y<y0 || y>y1)
+                            assert(glass[y][x]==ram[0][y][x] && ram[0][y][x]==ram[1][y][x]);
+                }
 #ifdef ORIGINAL_POLICY
                 if(mode!=0xf7)assert(!memcmp(ram[1],glass,sizeof glass));
                 else assert(!memcmp(ram[1],ram[0],sizeof glass));
@@ -180,6 +190,7 @@ int bk_spi_write_bytes_async(spi_id_t id,const void *v,uint32_t n)
     else if(cmd==0x4f){assert(n==2 && u16(d)==y0);cursor=y0;}
     else if(cmd==0x22){assert(n==1);mode=d[0];}
     else if(cmd==0x24 || cmd==0x26){
+        if(fail_after_activation && activations==fail_after_activation)return -1;
         if(cmd==0x26)sent_before+=n;else sent_after+=n;
         unsigned pitch=(x1-x0+1)/8;payload+=n;assert(n && n<=1600 && !(n%pitch) && cursor+n/pitch<=y1+1);
         if(pitch!=100 || y0 || y1!=479){

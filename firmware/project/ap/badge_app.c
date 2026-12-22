@@ -312,7 +312,7 @@ static void task(void *arg)
     /* Silent boot. Status LEDs are driven only by explicit operations. */
     if (!controls_start()) {BK_LOGE("ink","GPIO/input failed\r\n"); return;}
     sensors_start();
-    BK_LOGI("ink","INKCARD-BK7258 4.0.4 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
+    BK_LOGI("ink","INKCARD-BK7258 4.0.6 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
     net_init();
     if(!monitor_start())BK_LOGW("ink","BSEC unavailable, raw mode only\r\n");
     air_trim_t settings={.air_only=1u};
@@ -787,6 +787,25 @@ static void task(void *arg)
                 BK_LOGI("ink","EPCARE=%u\r\n",(unsigned)app.now);
             }
         }
+        /* Leave normal paging responsive. Small front covers can share the
+         * first paint. Larger books and the list are filled while idle. */
+        bool jackets_more=pending && !defer && !waiting && powered &&
+            app.page==BOOK_PAGE && (app.view==ROOT || app.view==BOOK_LIST);
+        if(BADGE_EPD_ENABLE && powered && !pressed && !defer && !waiting &&
+           app.page==BOOK_PAGE && !app.music && (app.view==ROOT || app.view==BOOK_LIST) &&
+           !job_busy() && !scanning && !app.sensor_owned && !app.sulfur_auto &&
+           scan_power_ok(app.status&1u,app.mv) &&
+           (!pending || (app.view==ROOT && book_list_bytes(book_choice())<=96u*1024u))){
+            unsigned focus=app.view==ROOT?book_choice():app.focus;
+            unsigned rows=app.view==ROOT?1u:BOOK_TOC_ROWS;
+            uint32_t begin=rtos_get_time();
+            (void)begin;
+            unsigned ret=book_jacket_step(focus,rows);
+            if(ret&BOOK_PREVIEW_READ)BK_LOGI("ink","JACKET=%u,%u,%u,%u\r\n",
+                focus,rows,ret,(unsigned)(rtos_get_time()-begin));
+            jackets_more=(ret&BOOK_PREVIEW_MORE)!=0;
+            if(ret&BOOK_PREVIEW_DRAW)pending=true;
+        }
         if (pending && !defer && (!BADGE_EPD_ENABLE || (powered && !waiting))) {
             air_dirty=false;
             uint32_t started=rtos_get_time();
@@ -816,6 +835,8 @@ static void task(void *arg)
                 }
                 if(!cable && (mode&EPD_BURST))mode|=awake_mode(online);
                 mode|=photo_role();
+                if(app.page==ENV_PAGE && app.view==ROOT && !(mode&EPD_RAPID))
+                    mode|=EPD_SENSOR;
                 if(early)mode|=EPD_RETURN;
                 else if(base_ok && ((app.status&1u)!=0)==cable)mode|=EPD_BASE_PASS;
                 render_wait.tried=false;
@@ -987,6 +1008,7 @@ static void task(void *arg)
         if(app.view==TRIM_COMPARE || (app.view==TRIM_EDIT && app.compare_edit))
             timeout=soonest(timeout,remaining_ms(now,app.compare_due));
         if(app.view==TAG_WRITE)timeout=soonest(timeout,remaining_ms(now,app.tag.expires));
+        if(jackets_more)timeout=soonest(timeout,45u);
         if(book_pending())timeout=soonest(timeout,remaining_ms(now,app.book_save_at));
         if(pending && !defer && powered && !cooling && !merging)timeout=0;
 

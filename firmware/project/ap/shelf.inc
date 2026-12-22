@@ -15,22 +15,42 @@ static void shelf_cover(int x,int y,const book_card_t *b)
                 badge_pixel(fb,x+(int)i,y+(int)j,true);
         }
     }else{
-        tab(x,y,264,396,20);
+        /* Type jacket for files without artwork. Its rhythm derives from
+         * the title, so the same volume keeps its spine on every visit. */
+        unsigned seed=0;
+        for(const unsigned char *q=(const unsigned char *)b->title;*q;q++)seed=seed*33u+*q;
+        box(x+12,y,3,396);box(x+18,y,1,396);
         char format[28];
-        snprintf(format,sizeof format,"TF   /   %s",book_list_kind(book_choice()));
-        put(x+20,y+31,format,24,0,false);
-        for(int j=0;j<7;j++)white(x+205+6*j,y+20,2+j%3,20);
-        white(x+19,y+57,226,1);
-        text_box(x+19,y+109,b->title,40,0,false,226);
-        if(b->author[0])text_box(x+19,y+162,b->author,24,0,false,226);
-        for(int i=0;i<14;i++){
-            for(int j=0;j<216;j++){
-                int a=abs(j-55),c=abs(j-151),h=a/2+26;
-                if(h>c*3/4)h=c*3/4;
-                white(x+23+j,y+202+h+i*8,1,2);
+        snprintf(format,sizeof format,"%s   /   %02u",book_list_kind(book_choice()),book_choice()+1);
+        text_box(x+34,y+32,format,22,0,true,178);
+        for(int i=0;i<5;i++)box(x+212+7*i,y+23,2+(i%2),17);
+        box(x+34,y+58,210,2);
+        text_box(x+34,y+106,b->title,36,0,true,210);
+        if(*b->author)text_box(x+34,y+146,b->author,22,0,true,210);
+        int center_x=70+(int)(seed%132u);
+        for(int i=0;i<224;i++){
+            int r=i-center_x,sun=32*32-r*r;
+            int a=abs(i-47-(int)(seed%37)),c=abs(i-163+(int)(seed%29));
+            int high=224+(a*3)/4,near=246+c/2;
+            if(high>near)high=near;
+            int tx=x+28+i;
+            if(sun>0)for(int k=-31;k<=31;k++)
+                if(k*k<sun && 213+k<high-3)box(tx,y+213+k,1,1);
+            for(int j=high;j<335;j++){
+                int left=abs(i-28)*2/5+277;
+                int right=abs(i-187)*3/8+286;
+                int low=left<right?left:right;
+                if(j>=low || j<high+2 || ((i+j)%6<2 && j>=high+6 && j<low-4))
+                    box(tx,y+j,1,1);
             }
         }
-        white(x+20,y+371,214,2);
+        box(x+28,y+343,224,2);
+        int bar=x+32;
+        for(int i=0;i<29;i++){
+            box(bar,y+359,2+((seed>>(i%16))&3u),16);
+            bar+=6;
+        }
+        crosshair(x+236,y+367);
     }
 }
 static void shelf_caption(const char *t,int y)
@@ -54,7 +74,8 @@ static void shelf_caption(const char *t,int y)
 }
 static void shelf(void)
 {
-    const book_card_t *b=book_card();
+    const book_card_t *b=book_jacket(book_choice());
+    if(!b)b=book_card();
     char id[36];
     header(titles[3]);
     if(!b->bytes || (!book_external() && book_error())){
@@ -93,7 +114,12 @@ static void shelf(void)
     shelf_cover(x,y,b);
     box(24,587,432,1);
     shelf_caption(b->title,630);
-    const char *by=b->author[0]?b->author:b->pixels?"自选封面":"电子文本";
-    pair_text(28,452,691,by,24,book_list_kind(book_choice()),24,true);
+    const char *by=b->author[0]?b->author:b->pixels?"书籍封面":"电子文本";
+    unsigned total=0,page=book_recent_page(book_choice(),&total);
+    if(page){
+        snprintf(id,sizeof id,"上次 %u / %u 页",page,total);
+        box(28,714,(int)(424u*page/total),3);
+    }else snprintf(id,sizeof id,"%s",book_list_kind(book_choice()));
+    pair_text(28,452,691,by,24,id,24,true);
     footer(book_count()>1?"选择书籍":actions[3]);
 }
