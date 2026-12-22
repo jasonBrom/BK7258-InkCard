@@ -193,7 +193,7 @@ public final class CardTest {
     private static void shortFrameTest()throws Exception{
         for(int i=0;i<256;i++){
             byte[] q=packet(i,0,0);
-            require(canReplay(q)==(i==0||i==3||i==5||i==8),"D retry");
+            require(canReplay(q)==(i==0||i==3||i==5||i==8||i==12),"D retry");
             q[0]='J';require(canReplay(q)==(i==0||i==3),"J retry");
         }
         int[] calls={0};

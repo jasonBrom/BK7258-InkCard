@@ -127,7 +127,7 @@ final class Channel implements Link {
         stream=null;
         try{
             byte[] out=q.clone();if(bulk)out[0]='X';
-            byte[] a=s.frame(out,q[0]=='D'&&(q[1]==6||q[1]==7)?96000:16000);
+            byte[] a=s.frame(out,q[0]=='D'&&(q[1]==6||q[1]==7||q[1]==1&&(q[2]==15||q[2]==19||q[2]==20))?96000:16000);
             if(bulk&&get(q,4)+176<get(q,8)&&a[0]=='D'&&a[1]==0){
                 stream=s;previous=Arrays.copyOf(q,16);
             }

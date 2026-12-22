@@ -103,6 +103,39 @@ func (p *blePipe) packet(ctx context.Context, raw []byte, first bool, timeout ti
 	}
 	return base64.StdEncoding.DecodeString(s)
 }
+
+// The helper knows only framed ciphertext. It returns OK for an accepted
+// intermediate block and an encrypted 48-byte receipt at each boundary.
+func (p *blePipe) otaPacket(ctx context.Context, seq int, data []byte) ([]byte, error) {
+	if p.dead {
+		return nil, errors.New("蓝牙已断开")
+	}
+	prefix := "U:"
+	timeout := 25 * time.Second
+	if seq >= 0 {
+		prefix = "D:"
+		timeout = 50 * time.Second
+		data = append([]byte{byte(seq), byte(seq >> 8)}, data...)
+	} else if len(data) == 48 {
+		timeout = 245 * time.Second
+	}
+	if _, err := io.WriteString(p.in, prefix+base64.StdEncoding.EncodeToString(data)+"\n"); err != nil {
+		return nil, err
+	}
+	line, err := p.read(ctx, timeout)
+	if err != nil {
+		return nil, err
+	}
+	if line == "OK" && seq >= 0 {
+		return nil, nil
+	}
+	body, err := base64.StdEncoding.DecodeString(line)
+	if err != nil || len(body) != 48 {
+		return nil, errors.New("蓝牙升级应答不完整")
+	}
+	return body, nil
+}
+
 func (p *blePipe) close() {
 	if p.dead {
 		return

@@ -2,11 +2,21 @@ package device
 
 import "fmt"
 
+// SupportsConditioning is shared by the live and TF diagnostic readers.
+// Older layouts have different offsets. Reject untested versions here.
+func SupportsConditioning(version string) bool {
+	switch version {
+	case "3.0.13", "4.0.0", "4.0.1", "4.0.2", "4.0.3", "4.0.4":
+		return true
+	}
+	return false
+}
+
 // Op 8 reports the latest inference independently of the last TF transaction.
 // An interrupted transfer must never turn a RAM or ROM result into a TF receipt.
 func (z *Extension) readDiagnostics(f Frame) {
 	z.ScanState = int(f[60])
-	if z.Version == "3.0.13" || z.Version == "4.0.0" || z.Version == "4.0.1" || z.Version == "4.0.2" {
+	if SupportsConditioning(z.Version) {
 		z.Gate = int(f[136])
 		z.Attempts = int(f[137])
 		z.Conditioned = f[138] == 1

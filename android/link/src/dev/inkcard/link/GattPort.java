@@ -14,9 +14,11 @@ import java.util.concurrent.*;
 /** One foreground scan and at most one GATT connection. Only called after
  * the nearby device grant. No persistent identifiers or background service. */
 @SuppressLint("MissingPermission")
-final class GattPort implements Session.Port,AutoCloseable {
+final class GattPort implements Session.Port,BleWire.Port,AutoCloseable {
     private final Context context;
     private volatile boolean closed,connected;
+    private volatile int frameWidth=20;
+    private boolean negotiated;
     private volatile BluetoothGatt gatt;
     private volatile Operation current;
     private final CountDownLatch scanWait=new CountDownLatch(1);
@@ -113,6 +115,11 @@ final class GattPort implements Session.Port,AutoCloseable {
                 }
             }
         }
+        @Override public void onMtuChanged(BluetoothGatt g,int mtu,int status){
+            if(g!=gatt||closed)return;
+            if(status==BluetoothGatt.GATT_SUCCESS)frameWidth=Math.min(244,Math.max(20,mtu-3));
+            done(g,4,null,BluetoothGatt.GATT_SUCCESS,null);
+        }
         @Override public void onServicesDiscovered(BluetoothGatt g,int status){done(g,1,null,status,null);}
         @Override public void onCharacteristicRead(BluetoothGatt g,BluetoothGattCharacteristic c,int status){
             if(Build.VERSION.SDK_INT<33)done(g,2,c.getUuid(),status,c.getValue());
@@ -155,13 +162,32 @@ final class GattPort implements Session.Port,AutoCloseable {
     @Override public void write(byte[] data)throws Exception{
         writeField(2,data);
     }
-    void writeField(int index,byte[] data)throws Exception{
-        if((index!=2&&index!=8)||fields[index]==null||data.length<(index==8?3:4)||data.length>20)
+    @Override public int width()throws Exception{
+        if(!negotiated){
+            active();negotiated=true;
+            BluetoothGatt g=gatt;
+            Operation op=start(4,0);
+            // Some Android stacks accept the request but never call back.
+            // Losing the MTU hint must not prevent the 20-byte path.
+            try{
+                if(g.requestMtu(247))op.ready.await(5,TimeUnit.SECONDS);
+                active();
+                if(!connected)throw new IOException("协商传输长度时蓝牙已断开。");
+            }finally{if(current==op)current=null;}
+        }
+        return frameWidth;
+    }
+    @Override public byte[] next()throws Exception{return read(8);}
+    @Override public void send(byte[] data,boolean fast)throws Exception{writeField(8,data,fast);}
+    void writeField(int index,byte[] data)throws Exception{writeField(index,data,false);}
+    private void writeField(int index,byte[] data,boolean fast)throws Exception{
+        if((index!=2&&index!=8)||fields[index]==null||data.length<(index==8?3:4)||data.length>(index==8&&data.length>0&&data[0]==0?frameWidth:20))
             throw new IOException("未找到管理通道，请在卡片设置中打开设备管理。");
         BluetoothGatt g=gatt;
         BluetoothGattCharacteristic c=fields[index];
         Operation op=start(3,index);
-        int kind=BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;
+        int kind=fast&&(c.getProperties()&BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE)!=0?
+            BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE:BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;
         boolean ok;
         if(Build.VERSION.SDK_INT>=33)ok=g.writeCharacteristic(c,data,kind)==BluetoothStatusCodes.SUCCESS;
         else{c.setWriteType(kind);ok=c.setValue(data)&&g.writeCharacteristic(c);}

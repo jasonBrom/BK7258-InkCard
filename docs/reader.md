@@ -1,0 +1,91 @@
+# 把书放到山岚上
+
+用读卡器把一本无加密的 EPUB 原样复制到 FAT32 卡的 `BOOKS` 文件夹。装回卡片后从空气页向下拨三次，进入「电子书」，按中键。书架有多本书时，上下拨选书，再按中键打开。
+
+<p align="center">
+  <img src="assets/book-cover.png" width="35%" alt="固件渲染的电子书封面">
+  <img src="assets/bookshelf.png" width="35%" alt="固件渲染的多书列表">
+</p>
+
+这两张图是从固件的 480 × 800 黑白画面导出的。图中的书名用于演示。空卡不会出现示例书。
+
+## 用读卡器，保留原文件名
+
+先结束采集和文件传输，再让卡片彻底断电。装有电池时，仅拔掉 USB 线可能仍在运行。装好 TF 卡后再开机。根目录和 `BOOKS` 都能放书，无须解压。只扫这两层，不进入更深的子目录。
+
+```text
+TF 卡
+├── BOOKS/
+│   ├── 山间漫步.epub
+│   ├── 海边的春天.azw3
+│   └── 读书笔记.md
+└── 森林来信.mobi
+```
+
+书架最多列出 128 本，隐藏文件和系统文件会被跳过。第一次先看文件名，选中后才解析正文、封面和章节。有书名元数据时，打开后会优先显示书名。给自己的文件留些辨识度，尽量避开根目录的 `BOOK.TXT`、`NFC.TXT` 和 `ICB00` 至 `ICB07` 这几组保留名。
+
+| 文件 | 能读什么 | 需要留意 |
+| --- | --- | --- |
+| EPUB 2 / 3 | 按 OPF 的 spine 顺序重排 XHTML 正文，读取标题、作者和可用书封 | 支持普通 ZIP 存储和 Deflate。固定版式、漫画和脚本交互不适合 |
+| MOBI、PRC、AZW、AZW3 | MOBI 文字书、KF8、部分双格式书。支持无压缩、PalmDOC 和 HUFF/CDIC | 只处理可直接读取的正文。KFX、Topaz、加密书不支持，改后缀也无效 |
+| PDB | PalmDOC 文字数据库 | PDB 有多种用途，其他数据库不能直接读 |
+| TXT、MD、Markdown | 纯文字、段落和标题 | UTF-8 优先，也能读带 BOM 的 UTF-16 和常用 GBK。Markdown 的其他标记可能保留 |
+| HTML、HTM、XHTML、FB2 | 标题、段落、换行和实体 | 不执行脚本，不联网加载外部资源 |
+| DOCX | `word/document.xml` 里的文字段落 | 不保留页眉、批注、浮动版式，不支持旧版 `.doc` |
+
+**单本原文件最大 128 MiB，提取后的 UTF-8 正文最多 4 MiB。** 独立的文本、HTML 和 FB2 源文件也要在 4 MiB 以内。包含很多图片的书，文件大小不代表文字量。书封可用基线 JPEG 或非隔行 PNG，按比例缩到 384 × 400 的范围内。无法解码书封时仍会尝试显示正文。正文以黑白文字为主，不还原内页插图、原字体与复杂排版。
+
+处理特大文件时还有内存限制。EPUB 的 ZIP 目录最多 8,192 项、2 MiB，阅读顺序最多 4,096 项，所取条目累计解压预算为 24 MiB。单个 XHTML 或 DOCX 正文 XML 最多 4 MiB。MOBI 系列解压前记录和内部索引也有大小限制，解压后的原始文本流上限为 5 MiB。遇到「超过阅读上限」时，优先按章分卷或导出精简的文字版。
+
+## 用客户端，保留原文件内容
+
+[打开网页书架](https://jasonbrom.github.io/BK7258-InkCard/#reader) 或 Windows 管理台，选择「电子书 → 原书与书架」。安卓端是「文件 → 电子书」。把卡片放在空气页，选择文件，核对要写入的空位。每种目标格式有 8 个传输位置，每本最多 4 MiB。几百 KiB 以上推荐读卡器或 Wi-Fi。
+
+![网页的多书管理界面，使用模拟数据](assets/reader-console.png)
+
+客户端将原件写到 `ICB00.EPUB`、`ICB01.EPUB` 等固定位置，同一个编号可以分别放 EPUB 和 MOBI。写入前会核对位置，已有文件不会被这项导入操作覆盖。传完后点书名即可在卡片上阅读。读卡器手工拷入的文件可以在客户端看到并打开，移除和拷出请用读卡器。客户端只能下载、移除固定位置的文件。
+
+4.0.3 已能在卡上读取原书。要让客户端列出手工拷入的书、按书名选书，卡片和客户端都建议用 4.0.4 或更新的版本。老用户仍可用「TXT 自定义书封」，这一入口写的是根目录 `BOOK.TXT` 和 `BOOK.ICV`，正文限 UTF-8、2 MiB。替换前先导出需要保留的内容。
+
+## 三个键怎么用
+
+| 操作 | 在书架 | 在正文 |
+| --- | --- | --- |
+| 短拨上 / 下 | 上一本 / 下一本 | 上一页 / 下一页 |
+| 长拨上 / 下 | 跨六本移动 | 跳到上一处或下一处章节标题。没有可用标题时跨十页 |
+| 短按中键 | 打开选中的书 | 阅读工具，可切字号、存取书签、查目录、跳页 |
+| 长按中键 | 返回 | 返回。约两秒回空气页 |
+
+目录从正文标题建立，能识别常见中文章名、`Chapter 1` 和 `# 标题`。目录与原书导航可能不同。快速翻页后停两秒，让进度写完再断电。每本原书的进度按卡内路径和正文校验值分别保存，根目录的 `.IB0` 和 `.IB1` 是交替写入的进度记录。重命名、挪动或修改正文后可能从头开始。旧版文本书沿用 `BOOK0.BIN` 和 `BOOK1.BIN`。
+
+## 手头是 PDF 时
+
+卡片不直接绘制 PDF。电脑上有文字层的文档可先用 [pdf_text.py](../firmware/tools/pdf_text.py) 提取。它在本机运行，默认在原文件旁另存同名 `.md`，不覆盖旧文件。以下命令在仓库根目录执行。
+
+```sh
+python -m pip install pypdf
+python firmware/tools/pdf_text.py "手册.pdf"
+python firmware/tools/pdf_text.py "手册.pdf" --first 12 --last 46 --join-cjk -o "手册节选.md"
+```
+
+默认给每页加标题，方便从卡片目录跳回 PDF 页码。用 `--no-labels` 可以取消。`--join-cjk` 尝试拼接较长的中文折行，诗歌和源代码建议保持默认。只有图像的页面会列出页码并跳过。扫描件需先在电脑上 OCR，分栏、表格和缺失字形请对照原文。[pypdf 说明](https://pypdf.readthedocs.io/en/stable/user/extract-text.html)
+
+## 复现三章样书
+
+运行 [生成脚本](../examples/reader/sample.py) 只需 Python 标准库。它有意打乱清单顺序，保留正确的阅读顺序和中文文件名。没有自备书也能检查目录、翻页和进度。
+
+```sh
+python examples/reader/sample.py "walk.epub"
+```
+
+可选装 Calibre 后在电脑上生成相同内容的几种 Kindle 格式。
+
+```sh
+ebook-convert walk.epub walk.mobi --mobi-file-type old
+ebook-convert walk.epub dual.mobi --mobi-file-type both
+ebook-convert walk.epub walk.azw3
+```
+
+正文依次是「松风、水声、归途」，各 45 个编号段落，从 `INK1000` 开始，到 `INK3044` 结束。转换器可能另加封面和印刷目录，所以不同版本的总页数不必相等。实测数据见[验证记录](validation.md)。
+
+实现可从 [文档入口](../firmware/project/ap/reader/document.c)、[ZIP 与 EPUB](../firmware/project/ap/reader/package.c) 和 [Kindle 读取器](../firmware/project/ap/reader/kindle.c) 开始看。格式参考 [W3C EPUB 3.3](https://www.w3.org/TR/epub-33/)、[MOBI 格式资料](https://wiki.mobileread.com/wiki/MOBI)、[PalmDOC](https://wiki.mobileread.com/wiki/PalmDOC) 和 [PNG 规范](https://www.w3.org/TR/png-3/)。

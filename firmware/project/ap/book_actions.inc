@@ -21,6 +21,18 @@ static void reading_input(model_t *m,button_t key)
     int dir=key==KEY_PREV || key==KEY_SOUND?-1:key==KEY_NEXT || key==KEY_AUTO?1:0;
     if(key!=KEY_OK && !dir)return;
     bool held=key==KEY_SOUND || key==KEY_AUTO;
+    if(m->view==BOOK_LIST){
+        unsigned n=book_count();
+        if(!n){leave(m);return;}
+        if(m->focus>=n)m->focus=0;
+        if(!dir){
+            if(book_select(m->focus)){m->view=READING;m->focus=0;}
+            else m->note=book_error();
+        }else if(!held)m->focus=cycle(m->focus,dir,n);
+        else if(dir<0)m->focus=m->focus>BOOK_TOC_ROWS?m->focus-BOOK_TOC_ROWS:0;
+        else m->focus=m->focus+BOOK_TOC_ROWS>=n?n-1:m->focus+BOOK_TOC_ROWS;
+        return;
+    }
     if(m->view==READING){
         if(!dir){m->view=BOOK_MENU;m->focus=0;return;}
         if(held && book_sections() && !(book_partial_index() &&

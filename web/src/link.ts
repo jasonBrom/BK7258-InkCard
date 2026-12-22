@@ -1,3 +1,4 @@
+import {bleUpdate} from './ota'
 import {Link,check,concat,delay,encoder,hex,str,unhex,DeviceError,ShortUsbFrame} from './protocol'
 
 // One non-extractable controller key per browser profile. Only the public
@@ -58,9 +59,9 @@ export async function negotiate(keys:CryptoKeyPair,point:Uint8Array,show?:Progre
   const seal=await sub.sign('HMAC',h,encoder.encode('InkCard/Music/1'))
   const key=await sub.importKey('raw',seal,'AES-GCM',false,['encrypt','decrypt'])
   return {
-    async encrypt(raw:Uint8Array) {return new Uint8Array(await sub.encrypt({name:'AES-GCM',iv:nonce(67)},key,raw))},
-    async decrypt(raw:Uint8Array) {
-      try{return new Uint8Array(await sub.decrypt({name:'AES-GCM',iv:nonce(83)},key,raw))}
+    async encrypt(raw:Uint8Array,iv=nonce(67)) {return new Uint8Array(await sub.encrypt({name:'AES-GCM',iv},key,raw))},
+    async decrypt(raw:Uint8Array,iv=nonce(83)) {
+      try{return new Uint8Array(await sub.decrypt({name:'AES-GCM',iv},key,raw))}
       catch {throw new Error('无法验证设备应答，请核对授权槽位和卡片')}
     },
   }
@@ -131,8 +132,11 @@ class SerialWire implements Wire {
     await this.port.close().catch(()=>{})
   }
 }
-class BleWire implements Wire {
+export class BleWire implements Wire {
   private id=1
+  private pending?:Uint8Array
+  private width=244
+  private reliable=false
   constructor(private device:BluetoothDevice,private char:BluetoothRemoteGATTCharacteristic){}
   async write(buf:Uint8Array,welcome:boolean) {
     if(welcome)this.id=this.id%255+1
@@ -141,14 +145,51 @@ class BleWire implements Wire {
       await this.char.writeValueWithResponse(v)
     }
   }
+  private async part(){
+    if(this.pending){const p=this.pending;this.pending=undefined;return p}
+    const v=await this.char.readValue()
+    return new Uint8Array(v.buffer,v.byteOffset,v.byteLength)
+  }
+  async block(seq:number,data:Uint8Array){
+    let pos=0,loss=0
+    const end=performance.now()+42000
+    while(performance.now()<end){
+      while(pos<data.length){
+        const body=data.subarray(pos,pos+this.width-6)
+        const frame=concat(Uint8Array.of(0,this.id,seq,seq>>8,pos,pos>>8),body)
+        try{
+          if(this.reliable||!this.char.properties.writeWithoutResponse)await this.char.writeValueWithResponse(frame)
+          else await this.char.writeValueWithoutResponse(frame)
+        }catch(e){
+          // Browsers do not expose the negotiated MTU. A shorter retry at
+          // the same position is idempotent, including a lost write result.
+          if(this.width===20||!this.device.gatt?.connected)throw e
+          this.width=20;this.reliable=true;break
+        }
+        pos+=body.length
+      }
+      const a=await this.part()
+      if(!a.length||(a.length===2&&!a[0]&&!a[1])){await delay(12);continue}
+      if(a[0]===this.id){this.pending=a;return true}
+      check(a.length===8&&!a[0]&&a[1]===85&&a[2]===this.id&&a[3]===1,'蓝牙进度不匹配')
+      const next=a[4]+256*a[5],have=a[6]+256*a[7]
+      if(next===seq+1&&!have)return false
+      check(next===seq&&have<=data.length,'蓝牙升级序号不符')
+      if(have===data.length){pos=have;await delay(8);continue}
+      check(++loss<=12,'连续丢包，请靠近卡片重试')
+      pos=have
+      if(loss>=3){this.width=20;this.reliable=true}
+      await delay(20)
+    }
+    throw new Error('蓝牙传输超时，请保持网页在前台')
+  }
   async read(length:number,timeout:number) {
     const end=performance.now()+timeout
     const out=new Uint8Array(length)
     for(let i=0;i<length;){
       check(performance.now()<end,'蓝牙应答超时，请重新在卡片上开启设备管理')
-      const view=await this.char.readValue()
-      if(view.byteLength===0 || view.getUint8(0)===0){await delay(38);continue}
-      const part=new Uint8Array(view.buffer,view.byteOffset,view.byteLength)
+      const part=await this.part()
+      if(!part.length||part[0]===0){await delay(38);continue}
       check(part[0]===this.id&&part[1]*18===i&&part.length===2+Math.min(18,length-i),'蓝牙数据不连续，请重新连接')
       out.set(part.subarray(2),i);i+=part.length-2
     }
@@ -189,14 +230,17 @@ export async function connectWeb(config:Config,show:ProgressUpdate):Promise<Link
     }
     const keys=stored.keys
     let slot=config.slot
-    const session=async(q:Uint8Array,pair=false)=>{
+    const begin=async(pair:boolean)=>{
       const magic=encoder.encode(pair?'IC2P':'IC2'+slot)
       await wire.write(pair?concat(magic,new Uint8Array(await crypto.subtle.exportKey('raw',keys.publicKey))):magic,true)
       const welcome=await wire.read(69,7500)
       check(magic.every((v,i)=>welcome[i]===v),'授权通道不匹配')
-      const session=await negotiate(keys,welcome.subarray(4),pair?show:undefined)
+      return negotiate(keys,welcome.subarray(4),pair?show:undefined)
+    }
+    const session=async(q:Uint8Array,pair=false)=>{
+      const session=await begin(pair)
       await wire.write(await session.encrypt(q),false)
-      return session.decrypt(await wire.read(208,pair?72500:q[0]===68&&(q[1]===6||q[1]===7)?96000:15000))
+      return session.decrypt(await wire.read(208,pair?72500:q[0]===68&&(q[1]===6||q[1]===7||q[1]===1&&[15,19,20].includes(q[2]))?96000:15000))
     }
     if(config.pair){
       const request=new Uint8Array(192);request.set(encoder.encode('PAIR-LINK-2'))
@@ -205,6 +249,8 @@ export async function connectWeb(config:Config,show:ProgressUpdate):Promise<Link
       if(a[1])throw new DeviceError(a[1])
       slot=a[2];await localKeys({slot,keys});show('')
     }else check(slot>=0 && slot<=3,'请选择上次授权的槽位')
-    return {name:(config.method==='serial'?'USB':'蓝牙')+' · 槽位 '+(slot+1),exchange:q=>session(q),close:()=>wire.close()}
+    const update:Link['update']=wire instanceof BleWire?
+      (data,pack,install,progress)=>bleUpdate(wire,()=>begin(false),data,pack,install,progress):undefined
+    return {update,name:(config.method==='serial'?'USB':'蓝牙')+' · 槽位 '+(slot+1),exchange:q=>session(q),close:()=>wire.close()}
   }catch(e){await wire.close();throw e}
 }

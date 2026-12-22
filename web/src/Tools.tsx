@@ -186,13 +186,18 @@ export function Upgrade(){
   const {a,dev,busy,previewing,isNative,confirm,run,setConnection}=useCard()
   const [pkg,show]=useState<Package|null>(null),[checked,verify]=useState(''),[phase,set]=useState('')
   const input=useRef<HTMLInputElement>(null)
+  const image=useRef<Uint8Array|undefined>(undefined)
   const wlan=isNative&&!previewing&&dev.link.name.startsWith('Wi-Fi')
   const active=a.firmware.split('.').reduce((x,n)=>x*256+(+n),0)
-  const prepared=!!pkg&&!busy&&wlan&&!a.page&&!a.view&&!a.running&&a.usb
+  const bluetooth=!previewing&&dev.link.name.startsWith('蓝牙')&&(isNative||!!dev.link.update)
+  const available=wlan||bluetooth&&active>=0x40003
+  const prepared=!!pkg&&!busy&&available&&!a.page&&!a.view&&!a.running&&!a.paused&&a.usb
+  useEffect(()=>{verify('');set('')},[dev,a.firmware])
   async function pick(files?:File[]){
     await run('校验本地升级包',async()=>{
-      show(null);set('');verify('')
+      show(null);set('');verify('');image.current=undefined
       const pack=isNative?await appJSON<Package|null>('PickOTA'):await inspectOTA(files||[])
+      if(pack&&!isNative)image.current=new Uint8Array(await files!.find(f=>f.name===pack.File)!.arrayBuffer())
       show(pack);if(pack)return '本地格式与完整性校验通过'
     },{refresh:false})
   }
@@ -200,10 +205,14 @@ export function Upgrade(){
     if(!pkg||!prepared)return
     run(install?'安装并等待卡片重启':'发送测试包，卡片只做校验',async(_,p)=>{
       set('');verify('')
-      const timer=setInterval(()=>invoke('Progress').then(n=>p(n,pkg.Bytes)).catch(()=>{}),450)
+      const timer=isNative?setInterval(()=>invoke('Progress').then(n=>p(n,pkg.Bytes)).catch(()=>{}),450):undefined
       try {
-        const r=await appJSON<Receipt>('Update',pkg.SHA256,install)
+        const r=isNative?await appJSON<Receipt>('Update',pkg.SHA256,install):await dev.update(image.current!,pkg,install,p)
         if(install){
+          if(r.Rebooting && !r.Running && bluetooth){
+            const msg='卡片已回读升级包，蓝牙将在重启时断开。重启后重新进入设备管理，核对运行版本。'
+            set(msg);return msg
+          }
           if(r.Rebooting && !r.Running && a.direct){
             const msg='卡片已回读升级包，重启后直连会关闭。请用 USB 或重新连接后核对版本，勿重复安装。'
             set(msg);return msg
@@ -216,14 +225,16 @@ export function Upgrade(){
           set('设备已校验 '+humanSize(r.Bytes)+'，没有写入固件分区')
         }
       }finally{clearInterval(timer)}
-    },{refresh:!install||!a.direct})
+    },{refresh:!install||(!a.direct&&!bluetooth)})
   }
   return <>
     <HomeCheck/>
     <div className="split">
-      <Box heading={isNative?'无线升级':'升级包检查'} kicker="OTA / RBL">
+      <Box heading={bluetooth?'蓝牙升级':isNative?'无线升级':'升级包检查'} kicker="OTA / RBL">
         <div className="stack">
-          {!wlan&&<div className="soft">{isNative?'安装需要先通过 Wi-Fi 连接卡片，USB 线保持供电。':'浏览器可在本地检查升级包。要上传和重启，请使用 Windows 或安卓客户端的 Wi-Fi 连接。'}</div>}
+          {!available&&<div className="soft">{bluetooth?'当前固件只能用蓝牙管理。请先通过 USB 或 Wi-Fi 更新至 4.0.3 或更高版本。':
+            isNative?'通过 Wi-Fi 或蓝牙连接，再接好 USB 电源。':'浏览器支持本地检查。使用支持 Web Bluetooth 的浏览器与卡片建立蓝牙连接后可升级。'}</div>}
+          {available&&bluetooth&&<div className="soft">请保持设备靠近，传输期间保持窗口在前台。先试传到内存，再单独确认安装。</div>}
           <input type="file" hidden multiple accept=".json,.rbl" ref={input} onChange={e=>{
             const files=Array.from(e.target.files||[]);e.target.value=''
             if(files.length)pick(files)
@@ -238,9 +249,9 @@ export function Upgrade(){
             <p><FileCheck2/> 本地校验通过。请另行核对发布者与哈希值。</p>
           </div>}
           {phase&&<div className="soft"><CheckCircle/> {phase}</div>}
-          {isNative&&<div className="actions">
-            {!wlan&&<button className="btn" disabled={!!busy} onClick={()=>setConnection(true)}>管理连接</button>}
-            <button className="btn" disabled={!prepared} onClick={()=>update(false)}><Wifi/>仅在卡片校验</button>
+          {<div className="actions">
+            {!available&&<button className="btn" disabled={!!busy} onClick={()=>setConnection(true)}>管理连接</button>}
+            <button className="btn" disabled={!prepared} onClick={()=>update(false)}>{bluetooth?<Bluetooth/>:<Wifi/>}仅在卡片校验</button>
             <button className="btn btn-primary" disabled={!prepared||!pkg||pkg.Version<=active||pkg.SHA256!==checked} onClick={()=>confirm('安装固件 '+version(pkg!.Version),'即将写入更新并重启卡片。请保持 USB 供电，勿取出 TF 卡。更新期间会暂停空气采样。',()=>update(true),'核对并安装',true)}>安装并重启</button>
           </div>}
         </div>
@@ -249,8 +260,8 @@ export function Upgrade(){
         <Row name={previewing?'模拟固件':'当前固件'}>{a.firmware}</Row>
         <Row name="卡片电源">{previewing?'需实机':power(a)}</Row>
         <Row name="管理通道">{dev.link.name}</Row>
-        <Row name="设备状态">{previewing?'未连接':a.running?'采集中':a.page||a.view?'请回空气主页':'主页空闲'}</Row>
-        <p>先在设备上校验完整升级包，再安装更高版本。{a.direct?'重启会关闭临时热点。稍后用 USB 或重新连接，核对新版本。':'卡片会回读暂存分区，重启后客户端重新核对运行版本。'}</p>
+        <Row name="设备状态">{previewing?'未连接':a.running?'采集中':a.paused?'传感器恢复中':a.page||a.view?'请回空气主页':'主页空闲'}</Row>
+        <p>先在设备上校验完整升级包，再安装更高版本。{bluetooth?'设备会逐块回读，再重启。请重新连接核对版本。':a.direct?'重启会关闭临时热点。稍后用 USB 或重新连接，核对新版本。':'卡片会回读暂存分区，重启后客户端重新核对运行版本。'}</p>
         <p>首次刷写或 3.x 迁移请用有线工具。请勿把 all-app.bin 当作 RBL 使用。</p>
         <InfoLink path="/blob/main/docs/firmware.md">固件构建与升级说明</InfoLink>
       </Box>

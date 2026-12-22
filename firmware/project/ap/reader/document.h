@@ -1,0 +1,33 @@
+#pragma once
+
+#include <stdint.h>
+#include <stdbool.h>
+#include <stddef.h>
+
+/* Inputs stay read-only, even on malformed ZIPs or incomplete transfers.
+ * Addresses are offsets inside a single opened file, never paths from a book. */
+enum { DOC_MAX_SOURCE=128*1024*1024, DOC_MAX_TEXT=4*1024*1024 };
+typedef enum { DOC_NONE, DOC_TXT, DOC_MD, DOC_HTML, DOC_FB2, DOC_DOCX,
+               DOC_EPUB, DOC_MOBI, DOC_AZW, DOC_AZW3, DOC_PDB } doc_kind_t;
+typedef struct {
+    void *file;
+    uint32_t size;
+    bool (*read)(void *file,uint32_t at,void *dst,unsigned bytes);
+} doc_source_t;
+typedef struct {
+    uint8_t *text;                 /* Owned, UTF-8, no embedded NUL. */
+    unsigned length;
+    char title[121],author[73];
+    uint8_t *cover;                /* Optional one-bit bitmap, MSB left, 0 black. */
+    unsigned width,height;
+} document_t;
+typedef enum {
+    DOC_OK, DOC_IO, DOC_NOMEM, DOC_LIMIT, DOC_DAMAGED, DOC_LOCKED,
+    DOC_CODEC, DOC_ENCODING, DOC_EMPTY, DOC_UNSUPPORTED
+} doc_result_t;
+
+doc_kind_t doc_format(const char *name);
+const char *doc_label(doc_kind_t format);
+const char *doc_message(doc_result_t result);
+doc_result_t doc_read(const doc_source_t *src,doc_kind_t format,document_t *out);
+void doc_release(document_t *doc);

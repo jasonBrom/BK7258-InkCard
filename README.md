@@ -6,7 +6,7 @@
 
 **BK7258、BME690 和一块 4.26 英寸墨水屏**
 
-[在线管理台](https://jasonbrom.github.io/BK7258-InkCard/)　·　[编译和烧录](docs/firmware.md)　·　[连接卡片](docs/clients.md)　·　[气体实验室](docs/lab.md)　·　[实测记录](docs/validation.md)
+[在线管理台](https://jasonbrom.github.io/BK7258-InkCard/)　·　[编译和烧录](docs/firmware.md)　·　[连接卡片](docs/clients.md)　·　[放书和阅读](docs/reader.md)　·　[气体实验室](docs/lab.md)　·　[实测记录](docs/validation.md)
 
 </div>
 
@@ -16,7 +16,7 @@
 
 ## 先玩一下
 
-打开[网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)，试试拖动卡片、切换相框、[处理书封](https://jasonbrom.github.io/BK7258-InkCard/#reader)或[玩一局熄灯时刻](https://jasonbrom.github.io/BK7258-InkCard/#games)。模拟预览使用示例读数。不登录账号、不接硬件也能用这些功能。
+打开[网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)，试试拖动卡片、切换相框、[打开书架](https://jasonbrom.github.io/BK7258-InkCard/#reader)或[玩一局熄灯时刻](https://jasonbrom.github.io/BK7258-InkCard/#games)。模拟预览使用示例读数。不登录账号、不接硬件也能用这些功能。
 
 ![山岚管理台模拟预览，左侧是环境数据，右侧是与页面联动的模型](docs/assets/console.png)
 
@@ -24,9 +24,9 @@
 | --- | --- | --- |
 | [Windows x64](desktop) | USB、蓝牙、Wi-Fi | 管理设备和 TF 卡、OTA、按实物整理样本、训练和独立验证 |
 | [原生 Android](android) | USB Host、蓝牙、Wi-Fi、NFC 入口 | 一碰连接、读写标签、传相片和书、采集、导入模型、OTA |
-| [Web](web) | Web Serial、Web Bluetooth | 看实时数据、控制页面、转换和传输文件、管理采集任务、核对升级包 |
+| [Web](web) | Web Serial、Web Bluetooth | 看实时数据、控制页面、转换和传输文件、管理采集任务、蓝牙 OTA |
 
-Windows 和网页共用一套 React、daisyUI 和 Three.js 界面。桌面外壳用 MyGo。Android 用原生 Java 和 Canvas。浏览器支持的接口因平台而异，安装固件请用原生客户端。各端的权限、编译命令和功能差异见[客户端说明](docs/clients.md)。
+Windows 和网页共用一套 React、daisyUI 和 Three.js 界面。桌面外壳用 MyGo。Android 用原生 Java 和 Canvas。网页端传书和蓝牙升级需要浏览器支持相应的设备接口。各端的权限、编译命令和功能差异见[客户端说明](docs/clients.md)。
 
 ## 卡片怎么用
 
@@ -36,13 +36,23 @@ Windows 和网页共用一套 React、daisyUI 和 Three.js 界面。桌面外壳
 - 短按中键进入或确认。在首页长按约 1 秒打开控制中心，子页长按返回，按住约 2 秒回首页。
 - 「功能」里有气体识别、海拔计、NFC 标签和游戏。海拔计可以输入已知海拔或海平面气压，重启后保留参考值。
 - 「设置」里能配网、授权设备、开启临时直连、修改刷屏和语音选项。家庭助理使用 BTHome v2，默认关闭。
-- 相框内置两张图。正文从 TF 读取，没有书会提示缺少文件。游戏库初始为空。
+- 相框内置两张图。电子书和游戏库初始为空。把书放到 TF 卡的 `BOOKS` 文件夹即可。
 
 ![海拔计、相框、安装后的游戏、家庭助理](docs/assets/features.png)
 
 第一次配对，在卡片打开「设置 → 设备管理」，在客户端选连接方式，核对两端六位数字后按中键。找不到同一路由器下的卡片，可以使用 4.0.2 的[临时直连](docs/clients.md#不经过路由器临时直连)。直连期间小智等联网服务会暂停。
 
 ## 几个值得单独说的地方
+
+### 原书直接放到 TF 卡
+
+把 `.epub`、`.mobi` 或 `.azw3` 拷到 FAT32 卡的根目录或 `BOOKS`。打开电子书，按中键选书，向下拨翻页。每本记自己的进度。也可以在管理台和安卓端上传原件、浏览书架、遥控翻页。适合无加密文字书。[格式限制、样书和 PDF 文字提取](docs/reader.md)
+
+<p align="center"><img src="docs/assets/book-cover.png" width="31%" alt="电子书封面">　<img src="docs/assets/bookshelf.png" width="31%" alt="我的书架"></p>
+
+### 不换网络也能升级
+
+4.0.3 起，已配对的客户端可以用蓝牙传固件。卡片接好 USB 供电，先把整包传到内存做校验，确认后再单独安装。4.0.2 及更早的兼容显示版首次升级要走 Wi-Fi 或有线。[升级步骤](docs/firmware.md) · [实板时间和回读结果](docs/validation.md)
 
 ### 气体识别
 

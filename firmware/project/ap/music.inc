@@ -321,10 +321,10 @@ static void music_peer_session(int fd)
             if(!linked)goto done;
         }
         if(fd==-2 && (!net_lab_authenticated() ||
-            (!joining && plain[0]!='L' && plain[0]!='J' && plain[0]!='D')))goto done;
+            (!joining && plain[0]!='L' && plain[0]!='J' && plain[0]!='D' && plain[0]!='U')))goto done;
         if(joining)control_register(plain,peer,session.code);
         else if(stream || plain[0]=='D')control_request(plain,index);
-        else if(fd>=0 && plain[0]=='U'){
+        else if((fd>=0 || fd==-2) && plain[0]=='U'){
             ink_update_session(fd,&gcm,plain,sha);goto done;
         }else music_dispatch(plain,fd==-1?key:NULL);
         nonce[0]='S';

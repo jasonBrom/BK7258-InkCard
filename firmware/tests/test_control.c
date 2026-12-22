@@ -159,6 +159,26 @@ int main(void){
     ms+=45000;pump();assert(last_setting==3 && !rebooted);
     ask(0,0);m.view=ROOT;pump();assert(!rebooted && last_setting==3);
     file_test();assert(!allocations && !control_pending());
+    extern unsigned fixture_books;
+    fixture_books=8;book_scan();
+    start(LIST,0,0);ask(0,0);
+    assert(a[68]==1 && a[79]>=8 && a[81]==1 && le(a+84)==book_revision());
+    unsigned gen=book_revision();
+    start(CATALOG,0,0);set32(q+4,card_change_count());set32(q+8,gen);
+    ask(0,0);assert(a[4]==book_count() && a[6]==3 && le(a+8)==gen);
+    for(unsigned i=0;i<3;i++){
+        const uint8_t *row=a+12+i*60;
+        assert(row[2]<=52 && !memcmp(row+8,book_list_title(i),row[2]));
+    }
+    q[2]=book_count()-1;ask(0,0);assert(a[6]==1);
+    q[2]=250;ask(0,C_RANGE);q[2]=1;
+    fixture_epoch++;ask(0,C_CHANGED);
+    set32(q+4,card_change_count());book_scan();ask(0,C_CHANGED);
+    start(ACT,20,book_count()-1);set32(q+4,card_change_count());set32(q+8,gen);
+    ask(0,C_CHANGED);set32(q+8,book_revision());ask(0,0);
+    assert(m.page==BOOK_PAGE && m.view==READING && book_total()>0);
+    start(ACT,ENV_PAGE,0);ask(0,0);
+    puts("PASS book catalog pages, stale media and scan, guarded open by index");
     puts("PASS Link: enrollment, denial, expiry, stale telemetry, auth scopes, cancellation, byte counters, CRC, card swap, duplicate blocks and retention");
     puts("PASS BTHome V2 exact advertisement, climate age, battery omission, QNH restore, torn write and changed sensor");
 }

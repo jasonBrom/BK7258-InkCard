@@ -85,8 +85,8 @@ def seal(key,ack,raw):
     aes=AESGCM(hmac.digest(k,b"InkCard/Music/1","sha256"))
     return aes,aes.encrypt(b"C"+bytes(11),bytes(raw),None)
 
-def usb_read(p,kind,size):
-    end=time.monotonic()+4
+def usb_read(p,kind,size,timeout=4):
+    end=time.monotonic()+timeout
     chunks={}
     pat=re.compile(rb'IK'+kind+rb'([0-6])=([0-9a-f]+)')
     while time.monotonic()<end:
@@ -102,16 +102,27 @@ def usb_read(p,kind,size):
 def usb_exchange(p,key,raw):
     """Use an already-open exclusive stream. The owner can retain numeric
     telemetry observed during reply reads. Never reset the caller's port."""
-    p.write(b"\r\n")
-    time.sleep(.045)
-    p.write(b"ap_cmd inkmu.h\r\n")
-    aes,enc=seal(key,usb_read(p,b'H',69),raw)
+    # A missing CLI line during the hello leaves the AP waiting up to
+    # 4.8 s. No payload has been sent yet. Allow that session to expire
+    # before requesting a fresh one. Never retry a command here.
+    for attempt in range(2):
+        p.write(b"\r\n")
+        time.sleep(.045)
+        p.write(b"ap_cmd inkmu.h\r\n")
+        p.flush()
+        try:
+            hello=usb_read(p,b'H',69,6)
+            break
+        except Failure:
+            if attempt:raise
+    aes,enc=seal(key,hello,raw)
     for i in range(0,len(enc),32):
         line="ap_cmd inkmu.%d%s\r\n"%(i//32,enc[i:i+32].hex())
         p.write(line.encode('ascii'))
         p.flush()
         time.sleep(.046)
-    return aes.decrypt(b"S"+bytes(11),usb_read(p,b'R',208),None)
+    slow=raw[:1]==b'D' and (raw[1] in (6,7) or raw[1]==1 and raw[2] in (15,19,20))
+    return aes.decrypt(b"S"+bytes(11),usb_read(p,b'R',208,96 if slow else 6),None)
 
 def usb_command(port,key,raw):
     p=serial.Serial(port=None,baudrate=115200,timeout=.15,write_timeout=1)

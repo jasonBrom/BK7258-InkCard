@@ -5,7 +5,7 @@ import java.util.Arrays;
 import static dev.inkcard.link.Card.*;
 import static dev.inkcard.link.Channel.*;
 
-/** Wi-Fi update. Inspect and rehearse are read-only on the firmware partition.
+/** Wi-Fi and BLE update. Inspect and rehearse are read-only on the firmware partition.
  * Installation is deliberately never retried after sending the commit frame. */
 final class Upgrade {
     static final String TARGET="INK-BK7258-462000-RBL1";
@@ -49,9 +49,16 @@ final class Upgrade {
         return run(link,image,install,progress,false);
     }
     static Result run(Channel link,Image image,boolean install,Progress progress,boolean direct)throws Exception{
-        require(link.dial!=null,"请用 Wi-Fi 连接设备");
+        boolean ble=link.radio instanceof BleWire;
+        require(link.dial!=null||ble,"请通过蓝牙或 Wi-Fi 连接设备");
         require(!install||image!=null,"请先选择升级包");
         link.endStream();
+        if(ble){
+            Air state=new Card(link).air();
+            require(state.firmware>=0x40003,"蓝牙升级需要 4.0.3 或更新固件");
+            if(image!=null)require(state.page==0&&state.view==0&&state.power&&(state.flags&192)==0,
+                "请接入 USB 电源，回到空气主页，等采集结束");
+        }
         byte[] data=image==null?new byte[0]:image.data,sha=hash(data);
         require(image==null||Arrays.equals(image.sha,sha),"文件内容发生变化");
         try(Channel.Session s=link.new Session(null)){
@@ -64,7 +71,15 @@ final class Upgrade {
             require(!install||start.external&&start.version<image.version,"请接入 USB，只能安装更高版本");
             for(int i=0;i<data.length;i+=4096){
                 int end=Math.min(data.length,i+4096);
-                s.wire.write(crypt(s.aes,true,'D',0,i,Arrays.copyOfRange(data,i,end)),false);
+                byte[] block=crypt(s.aes,true,'D',0,i,Arrays.copyOfRange(data,i,end));
+                if(ble){
+                    if(((BleWire)s.wire).block(i/4096,block)){
+                        if(end!=data.length){
+                            new Result(s,1,data.length);
+                            throw new IOException("设备提前结束传输");
+                        }
+                    }
+                }else s.wire.write(block,false);
                 progress.tick(end,data.length);
             }
             Result ready=new Result(s,1,data.length);
@@ -75,7 +90,7 @@ final class Upgrade {
                 Result received=new Result(s,2,data.length);
                 // The AP terminates on reboot. Only a new connection can
                 // confirm the running version. Never retry a submitted image.
-                if(direct)return received;
+                if(direct||ble)return received;
             }catch(Exception e){throw new IOException("未收到安装回执。请保持供电并查询版本，勿重复提交",e);}
         }
         // Never repeat the update during reboot. Only the signed-in status

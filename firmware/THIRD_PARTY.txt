@@ -14,6 +14,16 @@ hash list is needed for builds and feature tests. The applicable Bosch terms
 govern use and onward distribution of the linked binaries.
 https://www.bosch-sensortec.com/en/software-tools/software/bme688-and-bme690-software/
 
+Reader dependencies from the pinned SDK
+The build uses FatFs with a local directory adapter, the inflate subset of
+zlib 1.3.1 and the TJpgDec sources shipped with LVGL. The SDK files are not
+vendored here. The temporary TJpgDec header enables the decoder and prefixes
+the local symbol names. Keep the components' licenses and copyright notices
+with any distribution, as required by the upstream terms.
+https://elm-chan.org/fsw/ff/
+https://www.zlib.net/zlib_license.html
+https://elm-chan.org/fsw/tjpgd/
+
 Waveshare SSD1677 register sequence reference:
 https://github.com/waveshareteam/e-Paper/blob/master/RaspberryPi_JetsonNano/c/lib/e-Paper/EPD_4in26.c
 Permission notice is retained in licenses/Waveshare_MIT.txt.

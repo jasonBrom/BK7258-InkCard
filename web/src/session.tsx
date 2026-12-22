@@ -119,7 +119,7 @@ function useCardState(){
   function download(t:Type,i=0){
     return run('正在读取 '+fileName(t,i),async(s,p)=>{
       const bytes=await dev.transfer(t,i,null,p,s)
-      await save(fileName(t,i),bytes,t>=7?'text/csv':'application/octet-stream')
+      await save(fileName(t,i),bytes,t===7||t===8?'text/csv':'application/octet-stream')
       return '校验通过，已提交保存'
     },{cancel:true,refresh:false})
   }

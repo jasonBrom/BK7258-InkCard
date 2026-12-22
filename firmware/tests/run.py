@@ -18,6 +18,7 @@ if args.sanitize:
 os.chdir(tests.parent)
 cases = {"phase":["display.c"],"phone":[],"preferences":[],"ahead":["controller.c","book.c","elevation.c","tag.c"],"cache":["controller.c","book.c","elevation.c","tag.c"],"stable":[],"reference":[],"climate":[],"elevation":["elevation.c"], "tag":["tag.c"],"odor": [], "speech": [], "meter": [], "air": ["ui.c","controller.c","book.c","elevation.c","tag.c"], "media": ["media.c"], "ui": ["ui.c","controller.c","book.c","elevation.c","tag.c"], "core": [], "storage": ["storage.c"], "ink":["ui.c","controller.c","book.c","elevation.c","tag.c","display.c"],"display": ["display.c"], "sleep": ["input_power.c"]}
 cases["direct"]=[]
+cases["lab_ble"]=[]
 cases["scan_heat"]=[]
 cases["control"]=["controller.c","book.c","elevation.c","tag.c"]
 cases["air_readout"]=["elevation.c"]
@@ -35,6 +36,7 @@ with tempfile.TemporaryDirectory() as temp:
     subprocess.run(common+[tests/"test_spectrum.c","-lm","-o",spec],check=True)
     subprocess.run([spec],check=True)
     for name, files in cases.items():
+        if "book.c" in files:files=files+["../../tests/mock/books.c"]
         exe = Path(temp)/(name + (".exe" if os.name == "nt" else ""))
         flags = ["-DBOOK_HOST_TEST"]
         if name=="ui":flags.append("-DINK_LAYOUT_TEST")
@@ -65,7 +67,7 @@ with tempfile.TemporaryDirectory() as temp:
 
     for name in ("book","nose"):
         exe=Path(temp)/name
-        subprocess.run(common+["-DBOOK_HOST_TEST",tests/(name+"_test.c"),ap/(name+".c"),ap/"badge_core.c","-o",exe],check=True)
+        subprocess.run(common+["-DBOOK_HOST_TEST",tests/(name+"_test.c"),ap/(name+".c"),ap/"badge_core.c",*([tests/"mock/books.c"] if name=="book" else []),"-o",exe],check=True)
         subprocess.run([exe],check=True)
 
     # Optional private trace for board regression. No field data in Git.

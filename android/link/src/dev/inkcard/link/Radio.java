@@ -9,32 +9,6 @@ import static dev.inkcard.link.Card.*;
 
 /** GATT and CDC-ACM share the session framing used by the LAN service. */
 final class Radio {
-    static final class Bluetooth implements Channel.Wire {
-        final GattPort port;
-        int tx;
-        Bluetooth(GattPort port){this.port=port;}
-        public void write(byte[] b,boolean hello)throws Exception {
-            if(hello)tx=tx%255+1;
-            for(int p=0;p<b.length;p+=18){
-                int n=Math.min(18,b.length-p);
-                byte[] part=new byte[n+2];part[0]=(byte)tx;part[1]=(byte)(p/18);
-                System.arraycopy(b,p,part,2,n);port.writeField(8,part);
-            }
-        }
-        public byte[] read(int count,int timeout)throws Exception{
-            long due=port.now()+timeout;byte[] a=new byte[count];
-            for(int p=0;p<count;){
-                require(port.now()<due,"等待蓝牙应答超时，请重新打开设备管理");
-                byte[] fragment=port.read(8);
-                if(fragment.length==0||fragment[0]==0){port.pause(38);continue;}
-                int n=Math.min(18,count-p);
-                require(fragment.length==n+2&&u(fragment,0)==tx&&u(fragment,1)*18==p,"蓝牙分片顺序不连续");
-                System.arraycopy(fragment,2,a,p,n);p+=n;
-            }
-            return a;
-        }
-        public void close(){port.close();}
-    }
     static boolean matches(UsbDevice d){return d!=null&&d.getVendorId()==0x1a86&&d.getProductId()==0x55d3;}
     static final class Cable implements Channel.Wire {
         private final UsbDeviceConnection connection;

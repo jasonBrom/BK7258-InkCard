@@ -27,6 +27,7 @@ type Bridge struct {
 	hub          *device.Hub
 	code         atomic.Value
 	bundle       *device.Bundle
+	rehearsed    bool
 	progress     atomic.Int64
 	transferring atomic.Bool
 }
@@ -37,6 +38,8 @@ func (b *Bridge) close() {
 	if b.hub != nil {
 		b.hub.Close()
 		b.hub = nil
+		b.bundle = nil
+		b.rehearsed = false
 	}
 	b.code.Store("")
 }
@@ -129,7 +132,7 @@ func (b *Bridge) Frame(ctx context.Context, raw string) (string, error) {
 		return "", errors.New("无效管理帧长度")
 	}
 	if _, e := hex.Decode(q[:], []byte(raw)); e != nil || (q[0] != 'D' && q[0] != 'J') ||
-		(q[0] == 'D' && q[1] > 11) || (q[0] == 'J' && (q[1] > 3 || string(q[176:184]) != "INKJOB01")) {
+		(q[0] == 'D' && q[1] > 12) || (q[0] == 'J' && (q[1] > 3 || string(q[176:184]) != "INKJOB01")) {
 		return "", errors.New("仅支持管理与采集请求")
 	}
 	t, stop := context.WithTimeout(ctx, 106*time.Second)
@@ -157,20 +160,24 @@ func (b *Bridge) PickOTA(ctx context.Context) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.bundle = &pack
+	b.rehearsed = false
 	return encode(pack)
 }
 func (b *Bridge) Update(ctx context.Context, hash string, install bool) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.hub == nil || b.hub.Method != "wifi" {
-		return "", errors.New("请先用 Wi-Fi 连接卡片")
+	if b.hub == nil || (b.hub.Method != "wifi" && b.hub.Method != "bluetooth") {
+		return "", errors.New("请先用 Wi-Fi 或蓝牙连接卡片")
 	}
 	if b.bundle == nil || hash != b.bundle.SHA256 {
 		return "", errors.New("固件已更换，请重新选择")
 	}
 	if install {
+		if !b.rehearsed {
+			return "", errors.New("请先在这次连接中完成所选固件的传输验证")
+		}
 		state, e := b.hub.Exchange(ctx, device.Frame{'D'})
-		if e != nil || state[0] != 'D' || state[1] != 0 || state[64] != 0 || state[65] != 0 || state[16]&128 != 0 || state[20]&1 == 0 {
+		if e != nil || state[0] != 'D' || state[1] != 0 || state[64] != 0 || state[65] != 0 || state[16]&192 != 0 || state[20]&1 == 0 {
 			return "", errors.New("请接上 USB 并让设备停在空闲的空气主页")
 		}
 		v := b.bundle.Version
@@ -183,6 +190,7 @@ func (b *Bridge) Update(ctx context.Context, hash string, install bool) (string,
 			return "", errors.New("未开始安装")
 		}
 	}
+	b.rehearsed = false
 	b.progress.Store(0)
 	b.transferring.Store(true)
 	defer b.transferring.Store(false)
@@ -190,6 +198,7 @@ func (b *Bridge) Update(ctx context.Context, hash string, install bool) (string,
 	if e != nil {
 		return "", e
 	}
+	b.rehearsed = !install
 	return encode(r)
 }
 
@@ -199,7 +208,7 @@ func (b *Bridge) Save(ctx context.Context, name, encoded string) (bool, error) {
 	}
 	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(name), "."))
 	switch ext {
-	case "png", "bin", "igp", "csv", "txt", "icv", "json", "zip", "bmerawdata":
+	case "png", "bin", "igp", "csv", "txt", "icv", "json", "zip", "bmerawdata", "epub", "mobi", "azw3", "azw", "html", "fb2", "docx", "md", "pdb":
 	default:
 		return false, errors.New("不支持的文件类型")
 	}

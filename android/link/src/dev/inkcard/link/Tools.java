@@ -28,7 +28,7 @@ final class Tools {
         a.row(device,"连接与授权",a.simulated?"未连接":a.channel,()->a.select(CONNECT));
         a.row(device,"为卡片配置 Wi-Fi","蓝牙配网",a::provision);
         a.row(device,"NFC 标签","碰一碰 / 读写",a::openTag);
-        a.row(device,"固件升级","局域网 OTA",()->a.select(UPDATE));
+        a.row(device,"固件升级","蓝牙 / Wi-Fi OTA",()->a.select(UPDATE));
         LinearLayout voice=a.panel(12);a.title(voice,"小智助手","VOICE");
         a.label(voice,"语音唤醒只在助手页工作。需远程打开助手时，请使用按键提问。",9);
         options=a.state.voice;
@@ -74,7 +74,7 @@ final class Tools {
         });
         a.row(reset,"恢复默认设置","保留 TF",()->a.setting(6,"恢复设备默认设置"));
         a.row(reset,"撤销全部管理授权","所有客户端",()->a.setting(7,"撤销全部客户端授权并断开"));
-        a.put("山岚随行   /   4.0.2    ·    BK7258 InkCard\n本软件使用 MiSans 字体。",12,DIM,18);
+        a.put("山岚随行   /   4.0.4    ·    BK7258 InkCard\n本软件使用 MiSans 字体。",12,DIM,18);
         a.refresh(()->{
             Air s=a.state;byte[] b=s.raw;
             info.setText(a.simulated?"当前为模拟预览。所有设备写入操作均需连接。":
@@ -96,20 +96,20 @@ final class Tools {
         field.setError("请输入 "+min/100+" 至 "+max/100+"，最多两位小数");
         field.requestFocus();return null;
     }
-    boolean lan(){
+    boolean wireless(){
         if(!a.needDevice())return false;
-        if(a.connection==null||a.connection.dial==null){
-            a.alert("需要 Wi-Fi","请断开当前通道，使用同一授权槽位和卡片局域网地址重连。");return false;
+        if(a.connection==null||a.connection.dial==null&&!(a.connection.radio instanceof BleWire)){
+            a.alert("需要无线连接","请通过蓝牙或 Wi-Fi 连接，USB 可继续供电。");return false;
         }
         return true;
     }
     void updater(){
-        a.headingPage("固件升级","OTA  /  LAN");
+        a.headingPage("固件升级","OTA  /  BLE + LAN");
         LinearLayout state=a.panel(14);a.title(state,"检查卡片","01");
         TextView status=a.label(state,"",12);
         a.refresh(()->status.setText(a.simulated?"可先离线校验文件。":
             (a.stale?"上次版本 ":"卡片版本 ")+ver(a.state.firmware)+"   /   "+a.state.supply()));
-        a.btn(state,"读取设备版本与供电",false,()->{if(lan())update(null,false);});
+        a.btn(state,"读取设备版本与供电",false,()->{if(wireless())update(null,false);});
         LinearLayout p=a.panel(12);a.title(p,"匹配固件","02");
         a.label(p,"使用同一次构建生成的 ota.json 和 app_pack.rbl。仅选择可信来源，校验和只能检查文件是否匹配。",11);
         a.btn(p,manifest==null?"选择 ota.json":"重新选择 ota.json",false,()->a.open("*/*",8192,(b,n)->{
@@ -128,11 +128,12 @@ final class Tools {
         }
         LinearLayout send=a.panel(12);a.title(send,"预演与安装","03");
         a.label(send,"预演会发送全部固件并在卡片内存中校验，保留现有固件。安装时请接入 USB，停在空气主页，保持手机前台运行。",11);
-        if((a.state.flags&8192)!=0)a.label(send,"升级重启后热点会关闭。稍后通过 USB 或重新连接，核对运行版本。",10);
+        if(a.connection!=null&&a.connection.radio instanceof BleWire)a.label(send,"已选蓝牙。请保持应用在前台、手机靠近卡片。重启后重新连接确认版本。",10);
+        else if((a.state.flags&8192)!=0)a.label(send,"升级重启后热点会关闭。稍后通过 USB 或重新连接，核对运行版本。",10);
         if(!message.isEmpty())a.label(send,message,10).setTextColor(OLIVE);
-        TextView demo=a.btn(send,"只预演传输",false,()->{if(lan()&&image!=null)update(image,false);});
+        TextView demo=a.btn(send,"只预演传输",false,()->{if(wireless()&&image!=null)update(image,false);});
         TextView install=a.btn(send,"确认安装新版本",true,()->{
-            if(lan()&&a.requireHome()&&image!=null&&passed==image)
+            if(wireless()&&a.requireHome()&&image!=null&&passed==image)
                 a.confirm("安装 "+ver(image.version),"卡片会重启，采集短暂停顿。请保持手机前台并确保 USB 供电，期间不要断电。","安装",()->update(image,true));
         });
         a.enable(demo,image!=null);
@@ -140,7 +141,7 @@ final class Tools {
     }
     void update(Upgrade.Image payload,boolean install){
         Channel c=a.connection;
-        final boolean direct=(a.state.flags&8192)!=0;
+        final boolean direct=(a.state.flags&8192)!=0||c.radio instanceof BleWire;
         if(install)passed=null;
         a.execute(install?"正在安装，保持供电":payload==null?"核对版本":"正在预演传输",true,payload!=null&&!install,()->{
             Upgrade.Result r=Upgrade.run(c,payload,install,(done,total)->{

@@ -4,6 +4,7 @@
  * inside a group. The outermost end always drops both mount and power. */
 void storage_read_begin(void);
 void storage_read_end(void);
+bool storage_ready(void);
 int storage_size(const char *file);
 /* Read at most cap bytes. Return the whole file size, or <0 on failure. */
 int storage_head(const char *file,void *dst,unsigned cap);

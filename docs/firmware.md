@@ -36,6 +36,8 @@ test -f "$BSEC_DIR/release_bin/Sel_IAQ/bin/gcc/Cortex_M33F/libalgobsec.a"
 bash firmware/build.sh both
 ```
 
+[阅读器构建脚本](../firmware/tools/prepare_reader.py)在临时目录准备 SDK 中的 zlib 解压代码、TJpgDec 和 GBK 映射表。文件系统适配使用同一版 FatFs 的目录信息，不修改外部 SDK。
+
 只编译一版可把 `both` 换成 `display` 或 `diagnostic`。工程已带显示用字形数据，不必安装桌面字体。再生成字库时请查阅 [MiSans 授权](../firmware/licenses/MiSans-Agreement.pdf)。
 
 ## 2　先看构建结果，再接板
@@ -62,12 +64,24 @@ bash firmware/build.sh both
 
 有线写入后用下载工具回读已写范围，与刚才的镜像比对。若比较到整个 `0x462000` 区域，需先按本次的实际填充策略处理镜像末尾。复位后以 115200 8N1 观察启动日志，确认 `INKCARD-BK7258`、版本、`DISPLAY` 或 `DIAGNOSTIC`。显示版还要确认 `EPD=OK`、TF 状态和连续传感器序号。读回一致只能说明写入内容匹配，光学残影仍需看实物。
 
-## 3　以后通过局域网更新
+## 3　以后通过蓝牙或局域网更新
 
 1. OTA 适用于已经具备山岚兼容升级器、目标主版本相同且分区匹配的设备。第一次换分区、从其他系统迁入时使用有线流程。卡片停在空气首页，接好 USB 供电，关闭采集、播放、对话和文件传输。
-2. 打开 Windows 或 Android 客户端，用已授权槽位通过 Wi-Fi 连卡。进入「固件升级」，选择 `ota.json`。电脑会查找同目录的 `app_pack.rbl`，手机按提示选中两者。
+2. 打开 Windows 或 Android 客户端，使用已授权槽位通过 **蓝牙或 Wi-Fi** 连接。网页管理台可在支持 Web Bluetooth 的浏览器中使用蓝牙。进入「固件升级」，选择 `ota.json`。Windows 客户端会查找同目录的 `app_pack.rbl`，手机和网页按提示选中这两个文件。
 3. 先执行演练。客户端核对目标、长度、SHA-256 和 RBL，设备将完整包收进 PSRAM 并复核。**演练不写 Flash**，同版本可以演练，安装只接受更高版本。
 4. 核对包来源后确认安装。设备按 4 KiB 写入 OTA 分区并回读，最后才写 96 字节包头。保持供电，等重启并重新连接，检查版本号和采样序号。若通过[临时直连](clients.md)安装，重启后热点会关闭，需要重新连接或用 USB 核对版本。收到确认前断连，先读版本，避免重复操作。
+
+**蓝牙需要当前固件已经支持接收升级包。** 4.0.2 能通过蓝牙管理设备，第一次更新要走有线或可用的 Wi-Fi。4.0.3 开始支持蓝牙 OTA。在「设置 → 设备管理」打开蓝牙窗口，配对后回到空气页，确认客户端的连接方式显示为蓝牙。USB 线只负责供电即可。传输全程保持两台设备靠近，电脑不要休眠，手机和网页保持前台。蓝牙和直连热点都可能在重启时断开。重启后重新打开设备管理，读取运行版本。
+
+一次实测，2,488,848 字节的包先用约 167 秒试传，确认安装后再用约 168 秒传一遍，随后才是写入和重启。实际时间随适配器和信号变化。不同设备协商的分片长度不一样，最小路径可用 20 字节。单次连接中的丢包能从已接收的块内偏移补发，跨连接需要重新试传。详情见[实测](validation.md)和[传输协议](../protocol/README.md)。
+
+开发时优先使用管理台。已有本地 `ICM1` 开发配对的旧设备还可以使用 [Python 蓝牙工具](../firmware/tools/ink_ble_ota.py)。它复用本机开发身份，不会自动替新设备配对，也不会从客户端读取私钥。公开版没有预置该身份。支持 `--status` 查询、`--bundle` 试传和显式指定目标版本的 `--install`。有多个设备时用 `--device` 指定，适配器异常可加 `--reliable`。无安装参数只做内存校验。
+
+```sh
+python -m pip install bleak cryptography pyserial
+python firmware/tools/ink_ble_ota.py --status
+python firmware/tools/ink_ble_ota.py --bundle firmware/bin/display/ota.json
+```
 
 这个分区布局没有 A/B 两套完整系统。分区写入前的校验和末尾提交能降低半包被启动器使用的风险，不能代替电源保障和有线恢复。校验和用于核对文件一致性，不能证明固件作者身份。只安装来源可信的自编译包。
 
@@ -80,8 +94,12 @@ bash firmware/build.sh both
 ```bash
 python3 tools/test_igp.py
 python3 firmware/tests/run.py --sanitize
+# 原书读取和虚拟 FAT32 卡需要已设置的 SDK_DIR
+python3 firmware/tests/check_books.py --sanitize
 # 先生成显示包
 python3 firmware/tests/check_ota.py
+# 本机虚拟升级通道另需 cryptography 和 pyserial
+python3 firmware/tests/check_ota_link.py
 # 可选，另需授权的 BSEC 和 ARM 工具
 bash firmware/tests/test_trial.sh
 ```

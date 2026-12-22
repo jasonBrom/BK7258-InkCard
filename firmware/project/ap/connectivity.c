@@ -12,7 +12,7 @@
 #include "phone_air.h"
 #include "bthome.h"
 
-/* All GATT values fit the mandatory 23-byte ATT MTU. A single physically
+/* Control frames work with the mandatory 23-byte ATT MTU. A single physically
  * approved connection may submit one authenticated Wi-Fi configuration.
  * Neither SSIDs nor passphrases ever appear in the readable attributes. */
 enum { PROFILE = 10, NONE = 255, STATUS = 2, CCCD = 3, COMMAND = 5, KEY_FIRST = 7, AIR_DETAIL = 15, LAB_VALUE = 17, NET_LAB = 7 };
@@ -34,7 +34,7 @@ static ble_attm_desc_t attributes[] = {
     CHAR_DECL, {UUID(5), READABLE, BY_APP, 17},
     CHAR_DECL, {UUID(6), READABLE, BY_APP, 17},
     CHAR_DECL, {UUID(7), READABLE, BY_APP, 20},
-    CHAR_DECL, {UUID(8), READABLE | WRITABLE, BY_APP, 20}
+    CHAR_DECL, {UUID(8), READABLE | WRITABLE | BK_BLE_PERM_SET(WRITE_COMMAND, ENABLE), BY_APP, 244}
 };
 _Static_assert(LAB_VALUE+1 == sizeof(attributes)/sizeof(attributes[0]),"BLE value index");
 static struct bk_ble_db_cfg database = {
@@ -214,7 +214,7 @@ static void ble_event(ble_notice_t evt, void *arg)
     case BLE_5_ATT_INFO_REQ: {
         ble_att_info_req_t *req = arg;
         if (req->prf_id == PROFILE) {
-            req->length = req->att_idx == CCCD ? 2 : 20;
+            req->length = req->att_idx == CCCD ? 2 : req->att_idx==LAB_VALUE ? 244 : 20;
             req->status = req->att_idx == COMMAND || req->att_idx == LAB_VALUE || req->att_idx == CCCD ? 0 : 3;
         }
         break;

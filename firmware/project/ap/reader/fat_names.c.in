@@ -1,0 +1,36 @@
+/* Built in place of the SDK's ff.c for the AP only. The SDK checkout and
+ * every existing FatFs entry point remain unchanged. R0.13 uses CP437 for
+ * paths, so retain the Unicode display name before the LFN scratch buffer
+ * goes away. Open the corresponding file using its real FAT32 8.3 alias. */
+#include "ff.c"
+
+#if FF_DEFINED != 87030 || FF_USE_LFN != 3 || FF_LFN_UNICODE != 0
+#error Check the FatFs directory interface before updating the SDK
+#endif
+FRESULT ink_readdir(DIR *dir,FILINFO *info,WCHAR *name)
+{
+    FATFS *fs;
+    DEF_NAMBUF
+    name[0]=0;
+    info->fname[0]=info->altname[0]=0;
+    FRESULT status=validate(&dir->obj,&fs);
+    if(status==FR_OK){
+        INIT_NAMBUF(fs);
+        status=dir_read(dir,0);
+        if(status==FR_OK){
+            get_fileinfo(dir,info);
+            if(fs->fs_type!=FS_EXFAT && dir->blk_ofs!=0xffffffffu){
+                unsigned pos=0;
+                while(pos<FF_MAX_LFN && fs->lfnbuf[pos]){
+                    name[pos]=fs->lfnbuf[pos];
+                    pos++;
+                }
+                name[pos]=0;
+            }
+            status=dir_next(dir,0);
+        }
+        if(status==FR_NO_FILE)status=FR_OK;
+        FREE_NAMBUF();
+    }
+    LEAVE_FF(fs,status);
+}

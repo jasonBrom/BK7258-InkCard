@@ -57,7 +57,7 @@ export async function project(a:Air,src?:string){
     paint(20,30,440,85,'电子书',34)
     c.strokeRect(70,150,340,430)
     paint(70,296,340,74,'BOOK.TXT',40,false,true)
-    paint(23,645,434,60,'当前页  '+(a.bookPage+1)+' / '+a.bookPages,28,false,true)
+    paint(23,645,434,60,'当前页  '+(a.bookPage)+' / '+a.bookPages,28,false,true)
   }
   return frame
 }

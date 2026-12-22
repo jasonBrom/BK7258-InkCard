@@ -267,7 +267,7 @@ func acquireObserved(ctx context.Context, l Link, req Request, save Sink, delay 
 		}
 		timeout = 55000 + int(limit)
 		copy(start[8:], "T01")
-		if req.Version == "3.0.13" || req.Version == "4.0.0" || req.Version == "4.0.1" || req.Version == "4.0.2" {
+		if SupportsConditioning(req.Version) {
 			start[168] = 13
 		}
 		start[11] = req.Role

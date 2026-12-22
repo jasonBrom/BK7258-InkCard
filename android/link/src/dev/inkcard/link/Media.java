@@ -8,8 +8,15 @@ import static dev.inkcard.link.Card.*;
 final class Media {
     static String validate(int t,byte[] b)throws IOException{
         int n=b.length;
-        require(t>=1&&t<=MODEL&&n>0&&n<=LIMIT[t],"文件为空或超过设备限制");
+        require((t>=1&&t<=MODEL||original(t))&&n>0&&n<=LIMIT[t],"文件为空或超过设备限制");
         String tag=n>=4?string(b,0,4):"";
+        if(original(t)){
+            if(t==10||t==16)require(n>=22&&"PK\003\004".equals(tag),"书籍压缩包无效");
+            else if(t==11||t==12||t==13||t==19)
+                require(n>=94&&("BOOKMOBI".equals(string(b,60,8))||"TEXtREAd".equals(string(b,60,8))),"请选择 MOBI、KF8 或 PalmDOC 书籍");
+            else require(n>=2&&!tag.startsWith("PK"),"请选择文本格式的书籍");
+            return EXT[t-10]+"  /  "+n+" B";
+        }
         switch(t){
             case PHOTO:
                 require(n==48012&&tag.equals("BKG1")&&word(b,4)==480&&word(b,6)==800&&

@@ -1,11 +1,11 @@
 import {useEffect,useState} from 'react'
 import {ArrowDownToLine,RefreshCw,Trash2} from 'lucide-react'
 import {useCard,errorText} from './session'
-import {Contents,fileName,Type,check} from './protocol'
+import {Contents,fileName,Type,check,isOriginal} from './protocol'
 import {validate} from './media'
 
 export type Item={t:Type,bytes:Uint8Array,i?:number}
-export const occupied=(list:Contents|undefined,t:Type,i=0)=>!!list&&(t===1?list.photos.includes(i):t===4?list.games.includes(i):!!list.sizes[t])
+export const occupied=(list:Contents|undefined,t:Type,i=0)=>!!list&&(t===1?list.photos.includes(i):t===4?list.games.includes(i):isOriginal(t)?list.slots[t-10].includes(i):!!list.sizes[t])
 export const firstFree=(ids:number[],count:number)=>Array.from({length:count},(_,k)=>k).find(i=>!ids.includes(i))??0
 export function useStorage(){
   const {a,dev,previewing,run,confirm,download,busy}=useCard()
@@ -72,7 +72,7 @@ export function useStorage(){
   const state=loading?<p>正在读取目录…</p>:error?<div className="warn">{error}</div>:null
   const tools=(t:Type,i=0)=><div className="inlineSet">
     <button className="btn btn-square btn-sm" aria-label={'导出 '+fileName(t,i)} disabled={blocked} onClick={()=>download(t,i)}><ArrowDownToLine/></button>
-    {t<6&&<button className="btn btn-square btn-sm" aria-label={'移除 '+fileName(t,i)} disabled={blocked||!home} onClick={()=>remove(t,i)}><Trash2/></button>}
+    {(t<6||isOriginal(t))&&<button className="btn btn-square btn-sm" aria-label={'移除 '+fileName(t,i)} disabled={blocked||!home} onClick={()=>remove(t,i)}><Trash2/></button>}
   </div>
   return {files,state,loading,reload,home,blocked,refetch,tools,putFiles}
 }

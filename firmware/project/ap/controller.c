@@ -29,9 +29,7 @@ static bool configure_bridge(void)
 void app_media(model_t *m)
 {
     storage_read_begin();
-    uint8_t first[BOOK_FRONT];
-    int size=storage_head("BOOK.TXT",first,sizeof first);
-    book_catalog(first,size);
+    book_scan();
     m->photo_count=2+photo_index(m->ids,sizeof m->ids);
     m->photo=0;
     m->auto_photo=false;
@@ -124,6 +122,12 @@ static void back(model_t *m)
     case ASSIST_PREFS:m->view=DIRECTORY;m->focus=DIR_ASSISTANT;break;
     case DISPLAY_OPTIONS:m->view=DIRECTORY;m->focus=DIR_DISPLAY;break;
     case KEY_GUIDE:m->view=DISPLAY_OPTIONS;m->focus=3;break;
+    case READING:
+        if(book_count()>1){
+            book_close();m->focus=book_choice();m->view=BOOK_LIST;
+        }else leave(m);
+        break;
+    case BOOK_LIST:leave(m);break;
     case BOOK_MENU: m->view=READING; break;
     case BOOK_SEEK:
         if(book_sections() && m->focus==0){m->view=BOOK_CONTENTS;break;}
@@ -185,11 +189,8 @@ static void open_root(model_t *m)
         else {m->reply_page=0;m->reply_pinned=false;voice_toggle();}
         break;
     case BOOK_PAGE: {
-        uint8_t first[BOOK_FRONT];
-        storage_read_begin();
-        int n=storage_head("BOOK.TXT",first,sizeof first);
-        book_catalog(first,n);
-        storage_read_end();
+        book_scan();
+        if(book_count()>1){m->focus=book_choice();m->view=BOOK_LIST;break;}
         book_open();
         if(book_external() && book_total())m->view=READING;
         break;
@@ -357,7 +358,7 @@ void app_input(model_t *m,button_t key,bool can_confirm)
         return;
     }
     if(key==KEY_HOP)return;
-    if(m->view==READING || m->view==BOOK_MENU || m->view==BOOK_CONTENTS || m->view==BOOK_SEEK){
+    if(m->view==BOOK_LIST || m->view==READING || m->view==BOOK_MENU || m->view==BOOK_CONTENTS || m->view==BOOK_SEEK){
         reading_input(m,key);return;
     }
     if(m->view==TAG || m->view==TAG_DETAIL || m->view==TAG_WRITE || m->view==TAG_RESULT){
@@ -488,7 +489,7 @@ void app_input(model_t *m,button_t key,bool can_confirm)
         if (dir) m->photo=cycle(m->photo,dir,m->photo_count);
         else m->view=ROOT;
         break;
-    case READING:case BOOK_MENU:case BOOK_CONTENTS:case BOOK_SEEK:break;
+    case BOOK_LIST:case READING:case BOOK_MENU:case BOOK_CONTENTS:case BOOK_SEEK:break;
     case SMELL_MENU:
         if (dir) m->focus=cycle(m->focus,dir,6);
         else if(m->focus==4 || m->focus==5){

@@ -2,12 +2,24 @@
 // authenticated 192-byte record. Telemetry has validity bits, never fill
 // unavailable sensor outputs with zero.
 export const ID = {photo:1, book:2, cover:3, game:4, nfc:5, model:6, air:7, climate:8} as const
-export type Type = typeof ID[keyof typeof ID]
+export const originals={EPUB:10,MOBI:11,AZW3:12,AZW:13,HTML:14,FB2:15,DOCX:16,MD:17,TXT:18,PDB:19} as const
+export type Original=typeof originals[keyof typeof originals]
+export type Type = typeof ID[keyof typeof ID] | Original
+export const suffixes=Object.keys(originals)
+export function originalType(name:string):Original|undefined{
+  const ext=name.slice(name.lastIndexOf('.')+1).toUpperCase()
+  if(!name.includes('.'))return
+  if(ext==='PRC')return originals.MOBI
+  if(ext==='HTM'||ext==='XHTML')return originals.HTML
+  if(ext==='MARKDOWN')return originals.MD
+  return Object.hasOwn(originals,ext)?originals[ext as keyof typeof originals]:undefined
+}
+export const isOriginal=(t:number):t is Original=>Number.isInteger(t)&&t>=10&&t<10+suffixes.length
 export const CHUNK = 176
-export const LIMIT = [0,48012,2*1024*1024,19420,256,48,2141,4*1024*1024,4*1024*1024]
+export const LIMIT = [0,48012,2*1024*1024,19420,256,48,2141,4*1024*1024,4*1024*1024,0,...suffixes.map(()=>4*1024*1024)]
 export const labels = ['空气质量','我的相框','小智助手','电子书','气体识别','连接状态','游戏','功能与设置']
 export const pageFor = (page:number,view:number) =>
-  view===25?'海拔计':view===1?'空气趋势':view===36?'Home Assistant':view===37?'设备管理':view===38?'等待确认':view===7?'设置':labels[page]||'未知页面'
+  view===40?'书架':view===25?'海拔计':view===1?'空气趋势':view===36?'Home Assistant':view===37?'设备管理':view===38?'等待确认':view===7?'设置':labels[page]||'未知页面'
 export const errors = [
   '', '设备正忙，请退出当前操作并回到空气主页', '参数与固件不匹配', '没有检测到 TF 卡',
   '指定文件不存在', '内容、长度或 CRC 校验未通过', 'TF 卡读写失败，检查空间与文件系统',
@@ -18,7 +30,7 @@ export const errors = [
 ]
 export class ShortUsbFrame extends Error {}
 export function canReplay(q:Uint8Array){
-  return q[0]===68&&[0,3,5,8].includes(q[1])||q[0]===74&&(q[1]===0||q[1]===3)
+  return q[0]===68&&[0,3,5,8,12].includes(q[1])||q[0]===74&&(q[1]===0||q[1]===3)
 }
 export class DeviceError extends Error {
   constructor(public code:number, text?:string) { super(text??errors[code]??'卡片拒绝操作（'+code+'）') }
@@ -67,6 +79,7 @@ export function parseSnapshot(a:Uint8Array) {
     uptime:n(60),page:a[64],view:a[65],focus:a[66],accuracy:a[67],beacon:!!a[68],voice:a[69],
     reference:a[70],owners:a[71],qnh:n(72),photo:a[76],photos:a[77],airOnly:!!a[78],
     confirm:a[79],ownerScreen:a[181],ip:str(a.subarray(80,96)),trim:[96,100,104,108].map(s),
+    bookCount:a[182],bookChoice:a[183],chapters:n(184),bookCRC:n(188),
     bookPage:n(112),bookPages:n(116),builtin:n(120),epoch:n(124),localHeight:s(128)/10,
     model:{state:a[132],id:n(136),label:str(a.subarray(144,176)),complete:a[176],votes:a[177],best:a[178],classes:a[179],error:a[180]},
     paused:!!(flags&64),running:!!(flags&128),online:!!(flags&256),direct:!!(flags&8192),checkHeight:!!(flags&512),
@@ -98,16 +111,35 @@ export function parseJob(p:Uint8Array) {
 export type Job=ReturnType<typeof parseJob>
 export function parseIndex(a:Uint8Array) {
   const ids=(n:number,offset:number)=>Array.from({length:n},(_,i)=>i).filter(i=>a[offset+(i>>3)]&1<<(i&7))
-  return {photos:ids(100,16),games:ids(16,30),epoch:u32(a,8),sizes:LIMIT.map((_,i)=>u32(a,32+i*4))}
+  return {photos:ids(100,16),games:ids(16,30),epoch:u32(a,8),sizes:LIMIT.slice(0,9).map((_,i)=>u32(a,32+i*4)),
+    originals:a[68]===1,slots:suffixes.map((_,i)=>ids(8,69+i)),books:a[79],cut:!!a[80],
+    catalog:a[81]===1,revision:u32(a,84)}
 }
 export type Contents=ReturnType<typeof parseIndex>
+export type BookEntry={index:number,type:Original|2,slot:number,title:string,clipped:boolean,size:number}
+function withCatalog(q:Uint8Array,list:Contents){
+  check(list.catalog&&list.books<=128,'此固件暂不支持书架列表')
+  return put(put(q,4,list.epoch),8,list.revision)
+}
+export function parseBooks(a:Uint8Array,list:Contents,start:number):BookEntry[]{
+  check(a.length===192&&u32(a,8)===list.revision&&a[4]===list.books&&a[5]===start&&
+        a[6]===Math.min(3,list.books-start),'书架内容已变化，请刷新')
+  return Array.from({length:a[6]},(_,i)=>{
+    const p=12+i*60,type=a[p],slot=a[p+1],len=a[p+2]
+    check((type===2&&slot===0||isOriginal(type)&&(slot<8||slot===255))&&len<=52,'书籍目录校验失败')
+    const title=new TextDecoder('utf-8',{fatal:true}).decode(a.slice(p+8,p+8+len))
+    return {index:start+i,type:type as Original|2,slot,title,clipped:!!a[p+3],size:u32(a,p+4)}
+  })
+}
 export function fileName(t:Type,i=0){
+  if(isOriginal(t))return 'ICB'+String(i).padStart(2,'0')+'.'+suffixes[t-10]
   return ['',
     i?'IMG'+String(i).padStart(3,'0')+'.BIN':'BADGE.BIN','BOOK.TXT','BOOK.ICV',
     'G'+String(i).padStart(2,'0')+'.IGP','NFC.TXT','GASMODEL.BIN','AIR2.CSV','BADGE.CSV'][t]
 }
 export interface Link {
   name:string
+  update?(image:Uint8Array,pkg:import('./desktop').Package,install:boolean,progress:Progress):Promise<import('./ota').Receipt>
   onReady?(air:Air):void
   exchange(q:Uint8Array):Promise<Uint8Array>
   close():Promise<void>
@@ -128,7 +160,7 @@ export class Controller {
       try {a=await this.link.exchange(q);break}
       catch(e){
         if(attempt>=2||!(e instanceof ShortUsbFrame)||!canReplay(q))throw e
-        await delay(180)
+        await delay(attempt?1800:350)
       }
     }
     check(a.length===192 && a[0]===q[0] && a[2]===q[1],'设备应答与请求不符')
@@ -138,8 +170,26 @@ export class Controller {
     return a
   }
   send(q:Uint8Array){return this.ordered(()=>this.checkFrame(q))}
+  update(image:Uint8Array,pkg:import('./desktop').Package,install:boolean,progress:Progress){
+    return this.ordered(async()=>{
+      const update=this.link.update
+      check(update,'需要蓝牙管理连接')
+      const a=await this.checkFrame(packet(0))
+      check(u32(a,4)>=0x40003 && (u32(a,4)>>>16)===4,'需要 4.0.3 或更高版本的显示固件')
+      check(!a[64]&&!a[65]&&!(a[16]&192)&&!!(a[20]&1),'请接好 USB 电源，回到空气主页，等采集结束')
+      return update(image,pkg,install,progress)
+    })
+  }
   async air(){return parseSnapshot(await this.send(packet(0)))}
   async list(){return parseIndex(await this.send(packet(3)))}
+  async shelf(list:Contents,start:number){
+    check(Number.isInteger(start)&&start>=0&&start<=list.books,'书架页码超出范围')
+    return parseBooks(await this.send(withCatalog(packet(12,start),list)),list,start)
+  }
+  async openBook(list:Contents,index:number){
+    check(Number.isInteger(index)&&index>=0&&index<list.books,'所选书籍已变化')
+    await this.send(withCatalog(packet(1,20,index),list))
+  }
   async action(n:number,i=0){await this.send(packet(1,n,i))}
   async consent(kind:number,values:number[]=[]){
     const q=kind<=4?packet(2,kind,kind<=2?values[0]:0):packet(11,kind-4)
@@ -155,8 +205,9 @@ export class Controller {
   transfer(t:Type,i:number,src:Uint8Array|'remove'|null,progress:Progress,signal?:AbortSignal,overwrite=false){
     return this.ordered(async()=>{
       const upload=src instanceof Uint8Array
-      check(Number.isInteger(i) && i>=0 && i<(t===1?100:t===4?16:1),'文件槽位无效')
-      check(!src||t<7 && (src!=='remove'||t!==6),'不能删除模型或修改气体记录')
+      check(Number.isInteger(i) && i>=0 && i<(t===1?100:t===4?16:isOriginal(t)?8:1),'文件槽位无效')
+      check(!(isOriginal(t)&&overwrite),'原版书只可写入空位')
+      check(!src||(t<7||isOriginal(t)) && (src!=='remove'||t!==6),'不能删除模型或修改气体记录')
       const q=packet(upload?4:7,t,i)
       if(upload){
         check(src.length>0 && src.length<=LIMIT[t],'文件大小超出限制')

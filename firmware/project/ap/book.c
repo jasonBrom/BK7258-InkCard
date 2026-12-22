@@ -1,4 +1,6 @@
 #include "book.h"
+#include "book_storage.h"
+#include <stdio.h>
 #include "ink_wrap.h"
 #include "badge_core.h"
 #include "storage.h"
@@ -29,12 +31,15 @@ static struct {
     bool has_rare,has_marks;
     const uint8_t *data;
     uint32_t *pages,*headings;
-    unsigned capacity,sections;
+    unsigned capacity,sections,toc;
     bool no_index,indexed;
     unsigned first, page, total;
     uint32_t media_epoch;
     int source_size, slot;
-    bool dirty, detached, backward;
+    bool dirty, detached, backward, original;
+    char paths[2][13],name[COVER_TITLE+1];
+    book_item_t item;
+    unsigned owned;
     record_t pos, saved;
     const char *error;
 } reader;
@@ -93,6 +98,7 @@ bool book_valid_file(const uint8_t *data,unsigned n)
 static bool valid_text(const uint8_t *data,unsigned length,unsigned *breaks)
 {return check_text(data,length,breaks,true);}
 #include "book_card.inc"
+#include "book_library.inc"
 
 /* Use the same wrapping code for measurement and emission. A newline exactly
  * after a full row belongs to that row; a second newline creates a blank row. */
@@ -100,6 +106,8 @@ static unsigned line_end(unsigned at, char *line)
 {
     const uint8_t *text = reader.data;
     unsigned limit = reader.pos.large ? 26 : 34;
+    if(reader.original && (at==reader.first || text[at-1]=='\n') &&
+       at+2<reader.pos.size && text[at]=='#' && text[at+1]==' ')at+=2;
     unsigned used = 0, bytes = 0, begin = at;
     while (at < reader.pos.size) {
         uint8_t c = text[at];
@@ -185,6 +193,7 @@ static void paginate(void)
             at = line_end(at, NULL);
         }
     }
+    if(!reader.indexed)collapse_printed_contents();
     reader.indexed=true;
     locate(reader.pos.position);
 }
@@ -204,14 +213,16 @@ static void restore(void)
 {
     record_t record;
     for (int slot = 0; slot < 2; slot++) {
-        int size = storage_size(slots[slot]);
+        int size = storage_size(bookmark_path(slot));
         if (size == -1) continue;
         if (size < 0) {
             reader.error = "进度读取失败";
             continue;
         }
-        if (size != (int)sizeof(record) || !storage_read(slots[slot], &record, sizeof(record)) ||
+        if (size != (int)sizeof(record) || !storage_read(bookmark_path(slot), &record, sizeof(record)) ||
             record.magic != BOOK_MAGIC || record.crc != checksum(&record)) continue;
+        if(reader.original && (record.size!=reader.pos.size || record.fingerprint!=reader.pos.fingerprint))continue;
+        reader.owned|=1u<<slot;
         if (reader.slot < 0 || (int32_t)(record.generation - reader.saved.generation) > 0) {
             reader.slot = slot;
             reader.saved = record;
@@ -238,26 +249,31 @@ static bool save(void)
     record.generation++;
     record.crc = checksum(&record);
     storage_read_begin();
-    bool match=storage_size("BOOK.TXT")==reader.source_size &&
-        (reader.slot<0 || (storage_read(slots[reader.slot],&check,sizeof(check)) &&
+    int target=reader.original?storage_size(bookmark_path(next)):-1;
+    bool writable=!reader.original || target==-1 ||
+        (target==(int)sizeof(record) && (reader.owned&(1u<<next)));
+    bool match=writable && same_volume() &&
+        (reader.slot<0 || (storage_read(bookmark_path(reader.slot),&check,sizeof(check)) &&
             !memcmp(&check,&reader.saved,sizeof(check))));
     storage_read_end();
     /* Keep write and verification on fresh mounts. Never let a cached
      * filesystem sector stand in for the independent verification read. */
     if (!match || reader.media_epoch!=card_change_count() ||
-        !storage_write(slots[next], &record, sizeof(record)) ||
+        !storage_write(bookmark_path(next), &record, sizeof(record)) ||
         reader.media_epoch!=card_change_count() ||
-        !storage_read(slots[next], &check, sizeof(check)) ||
+        !storage_read(bookmark_path(next), &check, sizeof(check)) ||
         memcmp(&record, &check, sizeof(check)) != 0) {
         reader.error = "进度未写入";
         return false;
     }
     reader.saved = reader.pos = record;
+    reader.owned|=1u<<next;
     reader.slot = next;
     reader.error = NULL;
     return true;
 }
 
+static const char text_encoding_error[]="请使用 UTF-8 文本";
 static const char *load_text(int length)
 {
     if (length == -1) return "未找到 BOOK.TXT";
@@ -272,11 +288,17 @@ static const char *load_text(int length)
         psram_free(allocation);
         return "书籍读取失败";
     }
+    return prepare_text(allocation,bytes);
+}
+
+static const char *prepare_text(char *allocation,unsigned bytes)
+{
+    uint8_t *text=(uint8_t *)allocation;
     unsigned first = bytes >= 3 && memcmp(text, "\xef\xbb\xbf", 3) == 0 ? 3 : 0;
     unsigned breaks=0;
     if (!valid_text(text + first, bytes - first,&breaks)) {
         psram_free(allocation);
-        return "请使用 UTF-8 文本";
+        return text_encoding_error;
     }
     /* A wrapped row consumed >=25 cells before carrying <=8 to the
      * next line. Each source byte accounts for at most two cells (tab).
@@ -300,8 +322,23 @@ void book_open(void)
     reader.slot = -1;
     reader.media_epoch=card_change_count();
     storage_read_begin();
-    reader.source_size = storage_size("BOOK.TXT");
-    reader.error = load_text(reader.source_size);
+    reader.original=!legacy_item(choice);
+    if(reader.original){
+        reader.item=library[choice];
+        reader.source_size=(int)reader.item.size;
+        reader.error=load_document();
+    }else{
+        reader.source_size=storage_size("BOOK.TXT");
+        reader.error=load_text(reader.source_size);
+        if(listed && reader.error && reader.source_size>0 &&
+           (reader.source_size>MAX_FILE || reader.error==text_encoding_error) &&
+           (unsigned)reader.source_size==library[choice].size){
+            reader.original=true;
+            reader.item=library[choice];
+            reader.has_marks=reader.has_rare=false;
+            reader.error=load_document();
+        }
+    }
     if (!reader.allocation) {
         /* No fallback text or stale bookmarks without a valid volume. */
         storage_read_end();
@@ -309,10 +346,12 @@ void book_open(void)
     }
     reader.pos.magic = BOOK_MAGIC;
     reader.pos.fingerprint = badge_crc32(reader.data, reader.pos.size);
-    if(reader.allocation)card_verify_open(reader.pos.fingerprint);
+    if(!reader.original)card_verify_open(reader.pos.fingerprint);
+    if(*front.title && (reader.original || reader.pos.size==front.bytes))strcpy(reader.name,front.title);
+    bookmark_paths();
     reader.pos.position = reader.first;
     reader.pos.bookmark = UINT32_MAX;
-    if(reader.has_rare && reader.allocation)load_extra();
+    if(!reader.original && reader.has_rare)load_extra();
     if (!reader.error) restore();
     storage_read_end();
     paginate();
@@ -402,6 +441,7 @@ bool book_jump(void)
     return true;
 }
 
+uint32_t book_text_crc(void){return reader.total?reader.pos.fingerprint:0;}
 unsigned book_page(void) { return reader.total ? reader.page + 1 : 0; }
 unsigned book_total(void) { return reader.total; }
 bool book_large(void) { return reader.pos.large != 0; }

@@ -1,5 +1,33 @@
 /* Reader subviews. Selection on a long table of contents only changes the
  * leading marker, keeping the user's title and page number stationary. */
+static void library_view(void)
+{
+    unsigned n=book_count(),selected=s->focus<n?s->focus:0;
+    unsigned first=selected/BOOK_TOC_ROWS*BOOK_TOC_ROWS;
+    char text[48],label[48];
+    header("我的书架");
+    snprintf(text,sizeof text,"%u / %u",n?selected+1:0,n);
+    eyebrow(112,book_list_cut()?"仅显示部分书籍":"TF 卡  /  书籍",text);
+    for(unsigned row=0;row<BOOK_TOC_ROWS && first+row<n;row++){
+        unsigned i=first+row,bytes=book_list_bytes(i);
+        bool hi=i==selected;
+        int y=175+(int)row*84;
+        if(hi)tab(24,y-23,68,48,10);
+        snprintf(text,sizeof text,"%02u",i+1);
+        put(57,y,text,24,1,!hi);
+        text_box(108,y-6,book_list_title(i),28,0,true,344);
+        if(bytes>=1048576){
+            unsigned mb10=bytes/104858u;
+            snprintf(text,sizeof text,"%u.%u MiB",mb10/10,mb10%10);
+        }else snprintf(text,sizeof text,"%u KiB",(bytes+1023u)/1024u);
+        snprintf(label,sizeof label,"%s  /  %s",!strncmp(book_list_path(i),"BOOKS/",6)?"BOOKS":"TF",book_list_kind(i));
+        pair_text(108,452,y+24,label,22,text,22,true);
+        box(24,y+45,432,1);
+    }
+    if(n)text_box(28,682,book_list_title(selected),24,0,true,424);
+    else center(342,"请重新读取书籍",28);
+    hints("长拨跨六本  按下阅读","长按返回");
+}
 static void book_contents_view(void)
 {
     char caption[48],page[32],id[16],line[BOOK_LINE_CAP];

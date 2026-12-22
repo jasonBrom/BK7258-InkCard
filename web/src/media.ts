@@ -1,11 +1,17 @@
 import {readGame} from "./game"
-import {check,crc32,encoder,put,str,u16,u32,Type,LIMIT} from './protocol'
+import {check,crc32,encoder,put,str,u16,u32,Type,LIMIT,isOriginal} from './protocol'
 
 // Files accepted by control_file.inc. The name on the PC is never used
 // as a TF path. Preserve the original UTF-8 bytes for book and cover CRCs.
 export function validate(t:Type,b:Uint8Array){
   check(b.length>0&&b.length<=LIMIT[t],'文件为空或超过上限')
   const tag=str(b.subarray(0,4))
+  if(isOriginal(t)){
+    if(t===10||t===16)check(b.length>=22&&tag==='PK\x03\x04','不是有效的 EPUB / DOCX 容器')
+    if([11,12,13,19].includes(t))check(b.length>=94&&['BOOKMOBI','TEXtREAd'].includes(str(b.subarray(60,68))),'需要 MOBI、KF8 或 PalmDOC 格式的原书')
+    if([14,15,17,18].includes(t))check(b.length>=2&&tag.slice(0,2)!=='PK','请选取文本原件')
+    return b
+  }
   switch(t){
     case 1:
       check(b.length===48012&&tag==='BKG1'&&u16(b,4)===480&&u16(b,6)===800&&crc32(b.subarray(12))===u32(b,8),'需要 480 × 800 的 BKG1 图像')

@@ -16,7 +16,7 @@ final class Overview {
     int metric;
     Overview(ManagerActivity a){app=a;}
     static Air demo(int i){
-        byte[] b=packet(0,0,1);put(b,4,0x40002);put(b,8,i+1);put(b,12,650);put(b,16,63);put(b,20,1);
+        byte[] b=packet(0,0,1);put(b,4,0x40004);put(b,8,i+1);put(b,12,650);put(b,16,63);put(b,20,1);
         put(b,24,3910);put(b,28,2440+(int)(Math.sin(i/9.0)*14));put(b,32,5035+(int)(Math.sin(i/22.0)*140));
         put(b,36,101256+(int)(Math.cos(i/20.0)*13));put(b,40,147800+(int)(Math.cos(i/9.0)*4700));
         put(b,44,580+(int)(105*Math.sin(i/16.7+.58)+24*Math.sin(i/7.0)+11*Math.sin(i/2.9)));

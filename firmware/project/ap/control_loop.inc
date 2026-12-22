@@ -70,8 +70,9 @@ static bool finish_consent(model_t *m)
     if(m->view==REMOTE_CONFIRM){m->view=ROOT;m->focus=0;}
     return true;
 }
-static unsigned action(model_t *m,unsigned cmd,unsigned value,bool *redraw)
+static unsigned action(model_t *m,const uint8_t *q,bool *redraw)
 {
+    unsigned cmd=q[2],value=q[3];
     switch(cmd){
     case ENV_PAGE:case BOOK_PAGE:case CARD_PAGE:case NOSE_PAGE:
     case STATUS_PAGE:case GAME_PAGE:case HUB_PAGE:
@@ -100,6 +101,18 @@ static unsigned action(model_t *m,unsigned cmd,unsigned value,bool *redraw)
     case 17:
         if(m->page!=ENV_PAGE || m->view!=ROOT || !scan_power_ok(m->status&1u,m->mv))return C_BUSY;
         app_open_page(m,NOSE_PAGE);m->view=SMELL_MENU;m->focus=5;app_input(m,KEY_OK,false);break;
+    case 19:case 20:{
+        if(transfer.p)return C_BUSY;
+        if(cmd==19 && value>=8*(ORIGINAL_END-ORIGINAL))return C_RANGE;
+        if(cmd==20 && !catalog_current(q))return C_CHANGED;
+        unsigned i=cmd==20?value:managed_book(ORIGINAL+value/8,value%8);
+        if(i>=book_count())return C_MISSING;
+        app_open_page(m,BOOK_PAGE);
+        *redraw=true;
+        if(!book_select(i)){m->note=book_error();return C_FORMAT;}
+        m->view=READING;m->focus=0;
+        break;
+    }
     case 18:if(m->page!=CARD_PAGE)app_open_page(m,CARD_PAGE);app_input(m,KEY_AUTO,false);break;
     default:return C_UNSUPPORTED;
     }
@@ -128,7 +141,8 @@ static unsigned perform(model_t *m,bool idle,bool *redraw)
         if(occupied)return C_BUSY;
     }
     switch(q[1]){
-    case ACT:return action(m,q[2],q[3],redraw);
+    case ACT:return action(m,q,redraw);
+    case CATALOG:return catalog(q,a);
     case RESET:case OPTION:return confirm_request(m,q,redraw);
     case LIST:case PUT:case GET:case COMMIT:case REMOVE:
         if((q[1]==COMMIT || q[1]==REMOVE) && (m->page!=ENV_PAGE || m->view!=ROOT))return C_BUSY;
@@ -191,7 +205,7 @@ void control_request(uint8_t d[192],unsigned peer)
             memcpy(d,mailbox.answer,192);
             __atomic_store_n(&mailbox.state,IDLE,__ATOMIC_RELEASE);return;
         }
-        if((uint32_t)(rtos_get_time()-start)>((op==COMMIT || op==GET)?90000u:9000u)){
+        if((uint32_t)(rtos_get_time()-start)>((op==COMMIT || op==GET || (op==ACT && (d[2]==19 || d[2]==20 || d[2]==15)))?90000u:9000u)){
             if(state!=QUEUED && state!=HANDLING)continue;
             if(!__atomic_compare_exchange_n(&mailbox.state,&state,state==QUEUED?IDLE:ABANDONED,
                 false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))continue;

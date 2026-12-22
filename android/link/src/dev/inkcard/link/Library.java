@@ -19,13 +19,32 @@ final class Library {
     byte[] book;
     String title="",author="";
     Art cover;
+    private int first;
+    private Index displayed;
+    private List<Entry> rows=Collections.emptyList();
     Library(ManagerActivity app){a=app;}
-    void clear(){book=null;cover=null;title=author="";page=0;}
+    void clear(){book=null;cover=null;title=author="";page=0;displayed=null;rows=Collections.emptyList();first=0;}
     static String size(int n){return n<1024?n+" B":n<1048576?fmt("%.1f KiB",n/1024.0):fmt("%.2f MiB",n/1048576.0);}
     void list(){
         if(!a.needDevice())return;
         Card c=a.device;
-        a.run("正在读取 TF 目录",c::list,index->{a.catalog=index;a.select(a.tab);});
+        final int offset=first;
+        final boolean books=page==1;
+        final List<Entry> items=new ArrayList<>();
+        a.run("正在读取 TF 目录",()->{
+            Index index=c.list();
+            if(books&&index.catalog()){
+                int at=offset<index.books()?offset:0;
+                for(int i=at;i<Math.min(index.books(),at+6);i+=3)
+                    Collections.addAll(items,c.shelf(index,i));
+            }
+            return index;
+        },index->{
+            if(c!=a.device)return;
+            a.catalog=index;displayed=books?index:null;
+            if(offset>=index.books())first=0;
+            rows=items;a.select(a.tab);
+        });
     }
     void show(){
         a.headingPage("TF 文件","STORAGE  /  03");
@@ -33,7 +52,7 @@ final class Library {
         String[] pages={"相册","电子书","游戏","其他"};
         for(int i=0;i<4;i++){
             final int k=i;
-            TextView t=a.action(pages[i],page==i?FG:WHITE,page==i?LIME:FG,()->{if(!a.busy){page=k;a.select(FILES);}});
+            TextView t=a.action(pages[i],page==i?FG:WHITE,page==i?LIME:FG,()->{if(!a.busy){page=k;a.select(FILES);if(k==1&&!a.simulated&&!a.stale)list();}});
             t.setTextSize(14);t.setPadding(a.dp(3),a.dp(10),a.dp(3),a.dp(10));t.setMinHeight(a.dp(44));
             t.setSelected(page==i);choose.addView(t,a.weighted());
         }
@@ -61,24 +80,66 @@ final class Library {
         }
         a.btn(files,"刷新目录",false,this::list);
         int count=0;
+        if(page==1&&a.catalog.originals()){
+            Index source=a.catalog;
+            if(source.cut())a.label(files,"只列出部分书籍。书架最多显示 128 本。",10);
+            if(source.catalog()){
+                if(source!=displayed){a.label(files,"刷新目录以读取书架。",12);return;}
+                for(Entry item:rows){
+                    String kind=item.type==BOOK?"TXT":EXT[item.type-10];
+                    a.row(files,item.title,kind+" · "+size(item.size),()->bookActions(source,item));
+                    count++;
+                }
+                if(source.books()>6){
+                    a.label(files,(first+1)+" – "+Math.min(first+6,source.books())+"  /  "+source.books(),10);
+                    a.both(files,"上一组",()->{if(first>=6&&!a.busy){first-=6;list();}},
+                        "下一组",()->{if(first+6<source.books()&&!a.busy){first+=6;list();}});
+                }
+            }else{
+                for(int code=10;code<10+EXT.length;code++)for(int i=0;i<8;i++){
+                    if(!source.has(code,i))continue;
+                    final int t=code,id=i;
+                    a.row(files,file(t,id),EXT[t-10],()->actions(t,id));count++;
+                }
+            }
+        }
         for(int t:new int[][]{{PHOTO},{BOOK,COVER},{GAME},{NFC,MODEL,AIR,CLIMATE}}[page]){
             for(int slot=0;slot<slots(t);slot++){
-                if(!a.catalog.has(t,slot))continue;
+                if(!a.catalog.has(t,slot)||(t==BOOK&&a.catalog.catalog()))continue;
                 final int id=slot;int n=t==PHOTO?LIMIT[PHOTO]:t==GAME?LIMIT[GAME]:a.catalog.size(t);
                 a.row(files,file(t,slot),size(n),()->actions(t,id));count++;
             }
         }
-        if(count==0)a.label(files,new String[]{"TF 中没有照片。相框内置两张示例。","未找到 BOOK.TXT，请先导入 UTF-8 文本。","没有安装游戏模块。","暂时没有可管理的文件。"}[page],12);
+        if(count==0)a.label(files,new String[]{"TF 中没有照片。相框内置两张示例。","书架为空。请在上方导入书籍。","没有安装游戏模块。","暂时没有可管理的文件。"}[page],12);
+    }
+    private void bookActions(Index index,Entry item){
+        boolean managed=item.slot!=255;
+        a.choices(item.title,managed?new String[]{"在卡片上阅读","下载到手机","移除文件"}:new String[]{"在卡片上阅读"},option->{
+            if(option==1&&managed)download(item.type,item.slot,false);
+            else if(option==2&&managed)remove(item.type,item.slot);
+            else if(option==0&&a.needDevice()){
+                Card c=a.device;
+                a.run("卡片正在解析和分页",()->{
+                    c.openBook(index,item.index);return c.air();
+                },s->{
+                    if(c!=a.device)return;
+                    a.sample(s,System.currentTimeMillis());a.refreshView.run();
+                    a.tell("已打开 "+item.title+"  ·  "+get(s.raw,116)+" 页");
+                    if(a.tab==FILES&&page==1)list();
+                });
+            }
+        });
     }
     void actions(int type,int id){
         List<String> names=new ArrayList<>();List<Runnable> jobs=new ArrayList<>();
         if(type==PHOTO){names.add("在卡片上显示");jobs.add(()->a.command(11,id));}
+        if(original(type)){names.add("在卡片上阅读");jobs.add(()->a.command(19,(type-10)*8+id));}
         if(type==BOOK){names.add("在卡片上阅读");jobs.add(()->a.command(15,0));}
         names.add("下载到手机");jobs.add(()->download(type,id,false));
         if(type<=MODEL){names.add("读回并预览");jobs.add(()->download(type,id,true));}
         if(type==PHOTO){names.add("用图片替换");jobs.add(()->image(false,id));}
         if(type<=MODEL){names.add("从文件替换");jobs.add(()->chooseRaw(type,id));}
-        if(type<MODEL){names.add("移除文件");jobs.add(()->remove(type,id));}
+        if(type<MODEL||original(type)){names.add("移除文件");jobs.add(()->remove(type,id));}
         a.choices(file(type,id),names.toArray(new String[0]),i->jobs.get(i).run());
     }
     void remove(int t,int i){
@@ -91,7 +152,7 @@ final class Library {
         if(!a.needDevice())return;
         Card c=a.device;
         a.transfer("读取 "+file(t,i),()->c.transfer(t,i,null,false,false,a::progress),data->{
-            if(!preview){a.save(file(t,i),t==BOOK||t==NFC?"text/plain":t>=AIR?"text/csv":"application/octet-stream",data);return;}
+            if(!preview){a.save(file(t,i),t==BOOK||t==NFC?"text/plain":t==AIR||t==CLIMATE?"text/csv":"application/octet-stream",data);return;}
             try{
                 String summary=Media.validate(t,data);
                 if(t==PHOTO)artDialog(new Art(480,800,Arrays.copyOfRange(data,12,data.length)),file(t,i));
@@ -113,6 +174,12 @@ final class Library {
         Card c=a.device;
         a.run("核对卡片目录",c::list,index->{
             a.catalog=index;int id=slot<0?index.free(t):slot;
+            if(original(t)){
+                if(!index.originals()){a.alert("请先升级","原书直读需要 4.0.3 或更高版本。");return;}
+                if(id<0||index.cut()||index.books()>=128||index.has(t,id)){
+                    a.alert("书架没有空位","每种格式最多 8 个传输位置。可用读卡器拷入 BOOKS 文件夹，卡片最多列出 128 本。");return;
+                }
+            }
             if(id<0){a.alert("没有空位","请先从目录中选择要替换的文件。");return;}
             boolean overwrite=index.has(t,id),replaceArt=jacket!=null&&index.has(COVER,0);
             int bytes=data.length+(jacket==null?0:jacket.length);
@@ -150,8 +217,36 @@ final class Library {
 
 
     void bookPage(){
-        LinearLayout p=a.panel(12);a.title(p,"电子书与封面","UTF-8");
-        a.label(p,"支持 2 MiB 以内的纯文本，每次在卡片上保留一本。封面按原比例缩放。",10);
+        LinearLayout docs=a.panel(12);a.title(docs,"导入原书","EPUB / MOBI / AZW3");
+        a.label(docs,"支持无加密的文字书，也可导入 AZW、PRC、PDB、HTML、FB2、DOCX、MD 和 TXT。",10);
+        a.btn(docs,"选择原书  ·  4 MiB 以内",true,()->a.open("*/*",LIMIT[10],(data,name)->{
+            int type=format(name);Media.validate(type,data);
+            if(a.simulated)a.alert(name,"文件头符合 "+EXT[type-10]+" 格式。连接设备后可将原件放入空位。");
+            else upload(type,-1,data,null);
+        }));
+        a.label(docs,"较大的书请用读卡器拷到 TF 卡根目录或 BOOKS 文件夹。单本最大 128 MiB，解析后正文不超过 4 MiB。",10);
+        if(!a.simulated){
+            TextView info=a.label(docs,"",10);
+            LinearLayout flip=a.stack(false);
+            TextView prev=a.action("上一页",WHITE,FG,()->a.command(12,0));
+            TextView next=a.action("下一页",WHITE,FG,()->a.command(13,0));
+            flip.addView(prev,a.weighted());flip.addView(next,a.weighted());
+            docs.addView(flip,a.fill(9));
+            a.refresh(()->{
+                Air s=a.state;
+                boolean reading=s!=null&&!a.stale&&s.page==3&&s.view==3&&get(s.raw,116)>0;
+                flip.setVisibility(reading?View.VISIBLE:View.GONE);
+                if(s==null||a.stale){info.setText("等待读取设备状态");return;}
+                int n=get(s.raw,112),total=get(s.raw,116),sections=get(s.raw,184);
+                prev.setEnabled(n>1);next.setEnabled(n<total);
+                prev.setAlpha(n>1?1f:0.4f);next.setAlpha(n<total?1f:0.4f);
+                info.setText(reading?"第 "+n+" / "+total+" 页"+(sections>0?"   ·   "+sections+" 章":""):
+                    s.firmware>=0x40003?"已发现 "+u(s.raw,182)+" 本书":"更新固件后可浏览多本原书");
+            });
+            a.both(docs,"卡片书架",()->a.command(15,0),"返回主页",()->a.command(0,0));
+        }
+        LinearLayout p=a.panel(12);a.title(p,"TXT 自定义书封","UTF-8");
+        a.label(p,"可选一个 2 MiB 以内的文本作为 BOOK.TXT，封面按原比例缩放。",10);
         a.both(p,"选择 TXT",()->a.open("*/*",LIMIT[BOOK],(data,name)->{
             Media.validate(BOOK,data);book=data;title=name.replaceFirst("(?i)\\.txt$","");author="";cover=null;
             a.select(FILES);

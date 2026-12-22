@@ -16,7 +16,7 @@ type timedBoard struct {
 }
 
 func (x *timedBoard) Exchange(ctx context.Context, q Frame) (Frame, error) {
-	v13 := x.req.Version == "3.0.13" || x.req.Version == "4.0.0" || x.req.Version == "4.0.1" || x.req.Version == "4.0.2"
+	v13 := SupportsConditioning(x.req.Version)
 	if q[1] == 2 && ((v13 && q[168] != 13) || (!v13 && q[168] != 0)) {
 		return Frame{}, errors.New("wrong T01 negotiation")
 	}
@@ -68,9 +68,9 @@ func TestTimedWire(t *testing.T) {
 		c.CRC = crc32.ChecksumIEEE(w[:])
 		cs[i] = c
 	}
-	for k := 0; k < 7; k++ {
+	for k := 0; k < 9; k++ {
 		if k >= 3 {
-			req.Version = []string{"3.0.13", "4.0.0", "4.0.1", "4.0.2"}[k-3]
+			req.Version = []string{"3.0.13", "4.0.0", "4.0.1", "4.0.2", "4.0.3", "4.0.4"}[k-3]
 		}
 		x := timedBoard{mock: mock{cs: cs, req: req}, older: k == 1, early: k == 2}
 		var saved int

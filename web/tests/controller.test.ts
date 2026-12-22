@@ -148,7 +148,7 @@ test('local OTA check requires matching RBL length and both CRCs',async()=>{
 
 test('Replay is restricted to incomplete USB reads and offset-checked chunks',async()=>{
   for(let op=0;op<=12;op++){
-    assert.equal(canReplay(packet(op)),[0,3,5,8].includes(op))
+    assert.equal(canReplay(packet(op)),[0,3,5,8,12].includes(op))
     assert.equal(canReplay(Uint8Array.of(74,op)),op===0||op===3)
   }
   let calls=0

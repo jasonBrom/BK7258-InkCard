@@ -312,7 +312,7 @@ static void task(void *arg)
     /* Silent boot. Status LEDs are driven only by explicit operations. */
     if (!controls_start()) {BK_LOGE("ink","GPIO/input failed\r\n"); return;}
     sensors_start();
-    BK_LOGI("ink","INKCARD-BK7258 4.0.2 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
+    BK_LOGI("ink","INKCARD-BK7258 4.0.4 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
     net_init();
     if(!monitor_start())BK_LOGW("ink","BSEC unavailable, raw mode only\r\n");
     air_trim_t settings={.air_only=1u};
@@ -941,7 +941,7 @@ static void task(void *arg)
         }
         uint32_t now=rtos_get_time();
         bool radio=direct_running(app.direct) || app.view==DIRECT_OPTIONS || app.view==REMOTE_CONFIRM || app.view==OWNER_REQUEST || app.beacon || net_lab_window() || job_busy() || net_pair_active() || b==NET_JOINING || online || app.page==STATUS_PAGE || app.page==VOICE_PAGE;
-        ink_update_poll((online || app.direct==DIRECT_ON) && idle_home && !pressed && !pending && !transition && !settling &&
+        ink_update_poll((online || app.direct==DIRECT_ON || net_lab_window()) && idle_home && !pressed && !pending && !transition && !settling &&
             !hp && !scanning && !metering && !talking && !app.hp_pending && !app.sensor_owned &&
             !usb_scan && !app.quick_pages && !aux.running && !job_busy() &&
             app.page==ENV_PAGE && app.view==ROOT && !app.music);

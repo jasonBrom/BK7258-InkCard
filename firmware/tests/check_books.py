@@ -1,0 +1,231 @@
+"""Build the board reader with the matching SDK codecs and run generated books.
+
+Run from anywhere with SDK_DIR pointing to the BK7258 SDK. Only temporary
+files are used. No card, external downloads or publisher content required.
+"""
+from pathlib import Path
+import argparse, io, os, re, struct, subprocess, sys, tempfile, zipfile, zlib
+
+here=Path(__file__).resolve().parent
+ap=here.parent/'project/ap'
+sys.path.insert(0,str(here.parent/'tools'))
+from prepare_reader import stage
+
+def png_chunk(kind,body):
+    return struct.pack('>I',len(body))+kind+body+struct.pack('>I',zlib.crc32(kind+body))
+
+def jacket(filter_id=0,indexed=False):
+    """Left half black, right half white or transparent. Split IDAT stream."""
+    chunk=png_chunk
+    data=b'\x89PNG\r\n\x1a\n'
+    data+=chunk(b'IHDR',struct.pack('>IIBBBBB',16,12,1 if indexed else 8,3 if indexed else 6,0,0,0))
+    if indexed:
+        data+=chunk(b'PLTE',bytes(6))+chunk(b'tRNS',bytes([255,0]))
+        pixels=b'\0\0\xff'*12
+    else:
+        row=bytes([0,0,0,255])*8+bytes([255,255,255,255])*8
+        pixels=bytearray()
+        prev=bytes(len(row))
+        for _ in range(12):
+            pixels.append(filter_id)
+            for i,x in enumerate(row):
+                a,b,c=row[i-4] if i>=4 else 0,prev[i],prev[i-4] if i>=4 else 0
+                paeth=min([a,b,c],key=lambda n:abs(n-(a+b-c)))
+                pixels.append((x-[0,a,b,(a+b)//2,paeth][filter_id])&255)
+            prev=row
+    d=zlib.compress(pixels)
+    return data+chunk(b'IDAT',d[:7])+chunk(b'IDAT',d[7:])+chunk(b'IEND',b'')
+
+def archive(members,*,stored=False):
+    f=io.BytesIO()
+    with zipfile.ZipFile(f,'w',zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED) as z:
+        for name,item in members.items():
+            if name=='mimetype':z.writestr(name,item,zipfile.ZIP_STORED)
+            else:z.writestr(name,item)
+        z.comment=b'InkCard'
+    return f.getvalue()
+
+def epub(cover=None,lock=False,stored=False):
+    parts={
+        'mimetype':'application/epub+zip',
+        'META-INF/container.xml':'<container><rootfiles><rootfile full-path="OEBPS/pkg/file.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+        'OEBPS/pkg/file.opf':'''<package xmlns:dc="http://purl.org/dc/elements/1.1/" version="3.0">
+        <metadata><dc:title>雪线 &amp; 风</dc:title><dc:creator>山岚</dc:creator></metadata>
+        <manifest><item id="b" href="../book/B.xhtml" media-type="application/xhtml+xml"/>
+        <item id="a" href="../book/A%201.xhtml" media-type="application/xhtml+xml"/>
+        <item id="c" href="cover.png" media-type="image/png" properties="cover-image"/></manifest>
+        <spine><itemref idref="a"/><itemref idref="b"/></spine></package>''',
+        'OEBPS/book/B.xhtml':'<html><body><h2>尾声</h2><p>路标&#x3002;</p></body></html>',
+        'OEBPS/book/A 1.xhtml':'<html><head><title>invisible</title></head><body><h1>开始</h1><script>ignored</script><p>云 &amp; 海</p></body></html>'
+    }
+    if cover:parts['OEBPS/pkg/cover.png']=cover
+    if lock:parts['META-INF/encryption.xml']='<encryption><CipherReference URI="OEBPS/book/B.xhtml"/></encryption>'
+    return archive(parts,stored=stored)
+
+def palm(plain,*,version=6,compression=1,locked=False,body=None):
+    """Minimal big-endian PDB, one unencrypted text record."""
+    h=bytearray(256 if version else 16)
+    struct.pack_into('>HHIHHHH',h,0,compression,0,len(plain),1,4096,int(locked),0)
+    if version:
+        h[16:20]=b'MOBI'
+        for pos,value in [(20,240),(24,2),(28,65001),(36,version),(108,0xffffffff),(248,0xffffffff),(252,0xffffffff)]:
+            struct.pack_into('>I',h,pos,value)
+    pdb=bytearray(96)
+    pdb[60:68]=b'BOOKMOBI' if version else b'TEXtREAd'
+    struct.pack_into('>HIIII',pdb,76,2,96,0,96+len(h),1)
+    return pdb+h+(body if body is not None else plain)
+
+def compile_reader(folder,sdk,san):
+    codec=folder/'codec'
+    stage(codec,sdk)
+    cc=[os.environ.get('CC','gcc'),'-std=c11','-O1','-g','-DZ_SOLO','-DBOOK_HOST_TEST','-I'+str(codec),'-I'+str(ap)]
+    if san:cc+=['-no-pie','-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-sanitize-recover=all']
+    subprocess.run([*cc,'-c',*sorted(codec.glob('*.c'))],cwd=folder,check=True)
+    subprocess.run([*cc,'-Wall','-Wextra','-Werror','-c',*sorted((ap/'reader').glob('*.c'))],cwd=folder,check=True)
+    objs=sorted(folder.glob('*.o'))
+    subprocess.run([*cc,here/'test_documents.c',*objs,'-o',folder/'reader'],cwd=folder,check=True)
+    return cc,objs
+
+def run(folder):
+    count=0
+    def read(suffix,data,*,error=0,interrupt=False,layout=(0,0)):
+        nonlocal count
+        count+=1
+        path=folder/('书.'+suffix)
+        path.write_bytes(data)
+        p=subprocess.run([folder/'reader',path,'interrupt' if interrupt else 'normal'],cwd=folder,
+                         stdout=subprocess.PIPE,check=True,timeout=30)
+        status,n,w,h=map(int,p.stdout.split())
+        assert status==error,(count,suffix,status,error)
+        if error:return
+        assert layout==(w,h),(count,suffix,w,h,layout)
+        text=(folder/'text').read_bytes()
+        assert len(text)==n and text
+        return text.decode('utf8')
+
+    for kind,encoding in [('txt','gbk'),('TXT','utf-16'),('md','utf-8'),('markdown','utf-8-sig')]:
+        assert '第一章 归来' in read(kind,'第一章 归来\n山路。'.encode(encoding),interrupt=True)
+    assert 'Café' in read('html',b'<p>Caf&#233;</p>')
+    assert '星空' in read('htm','<body><p>星空</p></body>'.encode('gbk'))
+    fb=read('fb2','<FictionBook><description><book-title>行记</book-title></description><body><section><title><p>山雨</p></title><p>返程</p></section></body><binary>ZHVtbXk=</binary></FictionBook>'.encode())
+    assert '返程' in fb and 'ZHVtbXk=' not in fb
+    word=archive({'word/document.xml':'''<w:document xmlns:w="test"><w:body><w:p>
+        <w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>雪线</w:t></w:r></w:p>
+        <w:p><w:del><w:t>old text</w:t></w:del><w:r><w:t>山脚</w:t></w:r><w:r><w:t>有雨</w:t></w:r></w:p>
+        </w:body></w:document>'''})
+    s=read('docx',word,interrupt=True)
+    assert '雪线' in s and '山脚有雨' in s and 'old text' not in s
+    for i in range(6):
+        s=read('EPUB',epub(jacket(i%5,i==5),stored=i==2),interrupt=i==1,layout=(384,288))
+        assert '云 & 海' in s and 'invisible' not in s and 'ignored' not in s
+        assert s.index('开始')<s.index('尾声')<s.index('路标。')
+        assert (folder/'cover').read_bytes()==(bytes(24)+b'\xff'*24)*288
+        assert (folder/'title').read_text('utf8')=='雪线 & 风'
+        assert (folder/'author').read_text('utf8')=='山岚'
+    assert '路标' in read('epub',epub(jacket()[:-3]+b'xxx'))
+    read('epub',epub(lock=True),error=5)
+    read('epub',epub(stored=True).replace(b'ignored',b'altered'),error=4)
+    read('epub',epub()[:-35],error=4)
+    read('epub',archive({'mimetype':'application/epub+zip'}),error=4)
+    body='<html><body><h1>书页</h1><p>山间清风</p></body></html>'.encode()
+    for kind,v in [('mobi',6),('azw',6),('azw3',8),('prc',6)]:
+        assert '山间清风' in read(kind,palm(body,version=v),interrupt=True)
+    assert '山间清风' in read('pdb',palm('山间清风'.encode(),version=0))
+    assert 'abcabc X' in read('pdb',palm(b'abcabc X',version=0,compression=2,body=b'abc\x80\x18\xd8'))
+    read('azw3',palm(body,version=8,locked=True),error=5)
+    read('mobi',palm(body)[:-7],error=4)
+    read('txt',b'A'*(4*1024*1024+1),error=3)
+    read('txt',b'',error=8)
+    print(f'PASS {count} book cases, spine & entities, 5 PNG filters, indexed alpha, UTF-16, GBK, Word, FB2, PalmDOC, MOBI, KF8, truncation, encrypted books rejected, I/O interruption',flush=True)
+
+def disk(folder):
+    # Superfloppy FAT32. Cluster 2 is root, 3 is BOOKS, files from 4.
+    data=bytearray(664*512)
+    data[:11]=b'\xeb\x58\x90MSWIN4.1'
+    def pack(pos,fmt,*args):struct.pack_into('<'+fmt,data,pos,*args)
+    pack(11,'HBHBHHBHHHIIIHHIHH',512,1,32,1,0,0,248,0,63,255,0,68632,600,0,0,2,1,6)
+    data[66]=41
+    data[82:90]=b'FAT32   '
+    data[510:512]=b'\x55\xaa'
+    pack(32*512,'IIII',0xffffff8,0xfffffff,0xfffffff,0xfffffff)
+    offsets=[632*512,633*512]
+    next_cluster=4
+    def add(which,sfn,content,name='',attr=32):
+        nonlocal next_cluster
+        assert len(sfn)==11
+        off=offsets[which]
+        if name:
+            checksum=0
+            for c in sfn:
+                checksum=(((checksum>>1)|((checksum&1)<<7))+c)&255
+            wide=name.encode('utf-16-le')+bytes(2)
+            parts=[wide[i:i+26].ljust(26,b'\xff') for i in range(0,len(wide),26)]
+            for i in reversed(range(len(parts))):
+                rec=parts[i]
+                data[off]=i+1+(64 if i==len(parts)-1 else 0)
+                data[off+1:off+11]=rec[:10];data[off+11]=15;data[off+13]=checksum
+                data[off+14:off+26]=rec[10:22];data[off+28:off+32]=rec[22:]
+                off+=32
+        first=next_cluster if attr!=16 else 3
+        if content:
+            n=(len(content)+511)//512
+            for cluster in range(first,first+n):
+                pack(32*512+4*cluster,'I',cluster+1 if cluster+1<first+n else 0xfffffff)
+            start=(632+first-2)*512
+            data[start:start+len(content)]=content
+            next_cluster+=n
+        data[off:off+11]=sfn;data[off+11]=attr
+        pack(off+26,'HI',first,len(content))
+        offsets[which]=off+32
+    add(0,b'BOOKS      ',b'',attr=16)
+    add(0,b'ICB00   MD ',b'# hill')
+    add(0,b'RIDGE~1 TXT','山风'.encode('gbk'),'山脊上的风.txt')
+    add(0,b'NFC     TXT',b'tag')
+    add(0,b'HIDDEN  TXT',b'ignored',attr=2)
+    add(1,b'WALK~1  EPU',epub(jacket()),'山间漫步·读卡器版本 01.epub')
+    add(1,b'WALK~2  AZW',palm('<p>山间清风</p>'.encode(),version=8),'山间漫步·读卡器版本 02.azw3')
+    assert next_cluster<34 and offsets[0]<(633*512) and offsets[1]<(634*512)
+    with (folder/'books.img').open('wb') as f:
+        f.write(data);f.truncate(68632*512)
+
+def storage_test(folder,sdk,cc,objs):
+    # Compile a private copy. Match the 32-bit target's LONG and DWORD
+    # definitions even when the native toolchain uses 64-bit long.
+    fat=folder/'fs'
+    fat.mkdir()
+    src=sdk/'ap/components/fatfs'
+    for file in ['ff.c','ff.h','diskio.h','ffconf.h','ffunicode.c']:
+        (fat/file).write_bytes((src/file).read_bytes())
+    header=(src/'integer.h').read_bytes()
+    header=re.sub(rb'typedef (unsigned )?long\s+((?:DWORD|LONG);)',rb'typedef \1int \2',header)
+    (fat/'integer.h').write_bytes(header)
+    for name in ['common/bk_include.h','bk_arm_arch.h','os/os.h','time/time.h','bk_uart.h',
+                 'FreeRTOS.h','FreeRTOSConfig.h','queue.h','semphr.h']:
+        path=fat/name;path.parent.mkdir(exist_ok=True);path.touch()
+    (fat/'shim.h').write_text("""#include <stdint.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+typedef void *SemaphoreHandle_t,*HANDLE;
+typedef unsigned char uint8;
+typedef unsigned short uint16;
+typedef unsigned int uint32;
+#define BK_LOGD(...)
+""",encoding='ascii')
+    (fat/'names.c').write_bytes((ap/'reader/fat_names.c.in').read_bytes())
+    disk(folder)
+    subprocess.run([*cc,'-I'+str(fat),'-include',fat/'shim.h',fat/'names.c',fat/'ffunicode.c',
+                    ap/'book_storage.c',here/'test_book_fat.c',*objs,'-o',folder/'fat'],cwd=folder,check=True)
+    subprocess.run([folder/'fat'],cwd=folder,check=True,timeout=20)
+
+if __name__=='__main__':
+    cli=argparse.ArgumentParser()
+    cli.add_argument('--sdk',type=Path,default=os.getenv('SDK_DIR'))
+    cli.add_argument('--sanitize',action='store_true')
+    args=cli.parse_args()
+    if not args.sdk:cli.error('Specify --sdk or set SDK_DIR to the BK7258 SDK root')
+    with tempfile.TemporaryDirectory() as tmp:
+        folder=Path(tmp)
+        cc,objs=compile_reader(folder,args.sdk.resolve(),args.sanitize)
+        run(folder)
+        storage_test(folder,args.sdk.resolve(),cc,objs)

@@ -67,16 +67,85 @@ static bool chapter_prefix(unsigned at)
     }
     return *s==0xe7 && ink_scalar(s)==0x7b2cu && chinese_heading(at+3);
 }
+/* The Kindle converter may append a printed contents page containing the
+ * same heading text as the body. Keep every byte (including bookmarks).
+ * Only suppress navigation duplicates after an explicit TOC heading and
+ * an exact run of at least two titles. Never deduplicate ordinary chapters. */
+typedef struct { unsigned at,end; } line_span_t;
+static line_span_t title_span(unsigned at)
+{
+    const uint8_t *p=reader.data;
+    unsigned n=reader.pos.size;
+    while(at<n && (p[at]=='#' || p[at]==' ' || p[at]=='\t'))at++;
+    unsigned end=at;
+    while(end<n && p[end]!='\n' && p[end]!='\r' && end-at<=4u*MAX_TITLE_CHARS)end++;
+    return (line_span_t){at,end};
+}
+static bool printed_heading(unsigned at)
+{
+    static const char *const tags[]={"table of contents","contents","目录","目 录","目錄","目 錄"};
+    line_span_t l=title_span(at);
+    for(unsigned i=0;i<sizeof tags/sizeof *tags;i++){
+        unsigned len=(unsigned)strlen(tags[i]);
+        if(l.end-l.at!=len)continue;
+        unsigned j=0;
+        for(;j<len;j++){
+            uint8_t c=reader.data[l.at+j];
+            if(c>='A' && c<='Z')c+=32;
+            if(c!=(uint8_t)tags[i][j])break;
+        }
+        if(j==len)return true;
+    }
+    return false;
+}
+static unsigned after_line(unsigned at)
+{
+    const uint8_t *p=reader.data;
+    unsigned i=title_span(at).end;
+    while(i<reader.pos.size && (p[i]=='\r' || p[i]=='\n' || p[i]==' ' || p[i]=='\t'))i++;
+    return i;
+}
+static bool equal_title(unsigned i,unsigned j)
+{
+    line_span_t a=title_span(reader.headings[i]),b=title_span(reader.headings[j]);
+    return a.end-a.at==b.end-b.at && !memcmp(reader.data+a.at,reader.data+b.at,a.end-a.at);
+}
+static void collapse_printed_contents(void)
+{
+    if(!reader.toc || reader.sections<4 || reader.no_index)return;
+    unsigned at=reader.toc-1,before=0,total=reader.sections;
+    while(before<total && reader.headings[before]<at)before++;
+    unsigned start=before+(before<total && reader.headings[before]==at);
+    unsigned n=0,pos=after_line(at);
+    while(start+n<total && reader.headings[start+n]==pos){
+        pos=after_line(pos);n++;
+    }
+    if(n>=2 && pos==reader.pos.size && n<=before && start+n==total){
+        for(unsigned i=0;i<n;i++)if(!equal_title(before-n+i,start+i))return;
+        reader.sections=before;
+    }else if(!before && n>=3){
+        /* A front table ends when its first title occurs again. */
+        for(unsigned k=2;k<n && start+2*k<=total;k++){
+            if(!equal_title(start,start+k))continue;
+            for(unsigned i=1;i<k;i++)if(!equal_title(start+i,start+k+i))return;
+            reader.sections=total-start-k;
+            memmove(reader.headings,reader.headings+start+k,reader.sections*sizeof *reader.headings);
+            return;
+        }
+    }
+}
 static void chapter_check(unsigned at)
 {
     const uint8_t *p=reader.data;
     uint8_t c=p[at];
-    if(c<128 && c!='#' && c!='c' && c!='C' && c!=' ' && c!='\t')return;
+    if(c<128 && c!='#' && c!='T' && c!='t' && c!='c' && c!='C' && c!=' ' && c!='\t')return;
     bool begins=at==reader.first || p[at-1]=='\n' || p[at-1]=='\r' ||
         (at>=3 && p[at-3]==0xe2 && p[at-2]==0x80 && (p[at-1]==0xa8 || p[at-1]==0xa9));
     if(!begins)return;
     at=skip_blanks(at,12);
     if(at>=reader.pos.size)return;
+    if((p[at]=='#' || p[at]=='T' || p[at]=='t' || p[at]=='C' || p[at]=='c' || p[at]==0xe7) &&
+       printed_heading(at))reader.toc=at+1;
     bool candidate=chapter_prefix(at);
     /* Also allow common short, standalone titles. */
     unsigned lead=p[at];

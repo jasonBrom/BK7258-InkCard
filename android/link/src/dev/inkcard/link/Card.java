@@ -11,7 +11,19 @@ import java.util.zip.CRC32;
  * serialized by the caller, including the complete lifetime of a TF transfer. */
 final class Card {
     static final int PHOTO=1, BOOK=2, COVER=3, GAME=4, NFC=5, MODEL=6, AIR=7, CLIMATE=8;
-    static final int[] LIMIT={0,48012,2*1024*1024,19420,256,48,2141,4*1024*1024,4*1024*1024};
+    static final int[] LIMIT={0,48012,2*1024*1024,19420,256,48,2141,4*1024*1024,4*1024*1024,0,
+        4194304,4194304,4194304,4194304,4194304,4194304,4194304,4194304,4194304,4194304};
+    static final String[] EXT={"EPUB","MOBI","AZW3","AZW","HTML","FB2","DOCX","MD","TXT","PDB"};
+    static boolean original(int type){return type>=10&&type<10+EXT.length;}
+    static int format(String name)throws IOException{
+        int dot=name.lastIndexOf('.');
+        String ext=dot>=0?name.substring(dot+1).toUpperCase(Locale.ROOT):"";
+        if("PRC".equals(ext))return 11;
+        if("HTM".equals(ext)||"XHTML".equals(ext))return 14;
+        if("MARKDOWN".equals(ext))return 17;
+        for(int i=0;i<EXT.length;i++)if(EXT[i].equals(ext))return 10+i;
+        throw new IOException("请选择 EPUB、MOBI、AZW3 等支持的原书文件");
+    }
     static final String[] PAGES={"空气质量","我的相框","小智助手","电子书","气体识别","连接状态","游戏","功能与设置"};
     static final String[] ERR={"","卡片正忙，请先回到空气主页","参数与固件不匹配","未检测到 TF 卡","未找到文件",
         "内容、长度或 CRC 未通过校验","TF 卡读写失败，请检查空间","文件或会话已改变，请重新读取","请接入 USB 供电",
@@ -55,7 +67,7 @@ final class Card {
         ShortUsbFrame(){super("USB 未完整应答，请核对配对槽位或打开设备管理");}
     }
     static boolean canReplay(byte[] q){
-        return (q[0]=='D'&&(q[1]==0||q[1]==3||q[1]==5||q[1]==8))||
+        return (q[0]=='D'&&(q[1]==0||q[1]==3||q[1]==5||q[1]==8||q[1]==12))||
                (q[0]=='J'&&(q[1]==0||q[1]==3));
     }
     byte[] send(byte[] q)throws Exception {
@@ -64,7 +76,7 @@ final class Card {
             try{a=link.exchange(q);break;}
             catch(ShortUsbFrame e){
                 if(attempt>=2||!canReplay(q))throw e;
-                Thread.sleep(180);
+                Thread.sleep(attempt==0?350:1800);
             }
         }
         require(a.length==192&&a[0]==q[0]&&a[2]==q[1],"设备应答与请求不符");
@@ -100,7 +112,7 @@ final class Card {
         String screen(){
             switch(view){
                 case 1:return "空气趋势";case 7:return "设置";case 25:return "海拔计";
-                case 36:return "Home Assistant";case 37:return "设备管理";case 38:return "等待确认";
+                case 40:return "书架";case 36:return "Home Assistant";case 37:return "设备管理";case 38:return "等待确认";
                 default:return PAGES[page];
             }
         }
@@ -125,24 +137,57 @@ final class Card {
     static final class Index {
         final byte[] raw;
         Index(byte[] d){raw=d;}
-        int size(int type){return get(raw,32+type*4);}
+        int size(int type){return original(type)?0:get(raw,32+type*4);}
+        boolean originals(){return raw[68]==1;}
+        boolean catalog(){return raw[81]==1;}
+        int books(){return u(raw,79);}
+        boolean cut(){return raw[80]!=0;}
+        byte[] bind(byte[] q)throws IOException{
+            require(catalog()&&books()<=128,"此固件暂不支持书架列表");
+            put(q,4,get(raw,8));put(q,8,get(raw,84));return q;
+        }
         boolean has(int type,int slot){
+            if(original(type))return (u(raw,69+type-10)&(1<<slot))!=0;
             if(type!=PHOTO&&type!=GAME)return size(type)>0;
             return (raw[(type==PHOTO?16:30)+(slot>>3)]&(1<<(slot&7)))!=0;
         }
         int free(int type){for(int i=0;i<slots(type);i++)if(!has(type,i))return i;return -1;}
     }
     Index list()throws Exception{return new Index(send(packet(3,0,0)));}
-    static int slots(int t){return t==PHOTO?100:t==GAME?16:1;}
+    static final class Entry{
+        final int index,type,slot,size;
+        final String title;
+        Entry(byte[] a,int i)throws Exception{
+            int p=12+60*i,len=u(a,p+2);
+            index=u(a,5)+i;type=u(a,p);slot=u(a,p+1);size=get(a,p+4);
+            require(len<=52&&(type==BOOK&&slot==0||original(type)&&(slot<8||slot==255)),"书架条目无效");
+            title=strict(a,p+8,len)+(a[p+3]==0?"":"…");
+        }
+    }
+    Entry[] shelf(Index source,int start)throws Exception{
+        require(start>=0&&start<=source.books(),"无效的书架位置");
+        byte[] a=send(source.bind(packet(12,start,0)));
+        require(get(a,8)==get(source.raw,84)&&u(a,4)==source.books()&&u(a,5)==start&&
+            u(a,6)==Math.min(3,source.books()-start),"书架已变化，请刷新");
+        Entry[] entries=new Entry[u(a,6)];
+        for(int i=0;i<entries.length;i++)entries[i]=new Entry(a,i);
+        return entries;
+    }
+    void openBook(Index source,int index)throws Exception{
+        require(index>=0&&index<source.books(),"请选择书架内的书");
+        send(source.bind(packet(1,20,index)));
+    }
+    static int slots(int t){return t==PHOTO?100:t==GAME?16:original(t)?8:1;}
     static String file(int type,int slot){
+        if(original(type))return fmt("ICB%02d.%s",slot,EXT[type-10]);
         String[] names={"",slot==0?"BADGE.BIN":fmt("IMG%03d.BIN",slot),"BOOK.TXT","BOOK.ICV",
             fmt("G%02d.IGP",slot),"NFC.TXT","GASMODEL.BIN","AIR2.CSV","BADGE.CSV"};
         return names[type];
     }
     byte[] transfer(int type,int slot,byte[] src,boolean remove,boolean replace,Progress bar)throws Exception{
         boolean upload=src!=null;
-        require(type>=1&&type<=8&&slot>=0&&slot<slots(type),"无效的文件或槽位");
-        require(!(remove&&upload)&&(!remove||type<MODEL)&&(!upload||type<=MODEL),"不允许修改日志或移除模型");
+        require((type>=1&&type<=8||original(type))&&slot>=0&&slot<slots(type),"无效的文件或槽位");
+        require(!(remove&&upload)&&(!remove||type<MODEL||original(type))&&(!upload||type<=MODEL||original(type))&&(!original(type)||!replace),"不允许修改日志或移除模型");
         byte[] q=packet(upload?4:7,type,slot);
         if(upload){
             Media.validate(type,src);

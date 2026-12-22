@@ -74,5 +74,5 @@ func (z *Extension) MatchAmbient(r Reading) {
 
 // HasAmbient recognizes versions whose extension layout has been exercised.
 func (z Extension) HasAmbient() bool {
-	return z.Version == "3.0.9" || z.Version == "3.0.10" || z.Version == "3.0.11" || z.Version == "3.0.12" || z.Version == "3.0.13" || z.Version == "4.0.0" || z.Version == "4.0.1" || z.Version == "4.0.2"
+	return z.Version == "3.0.9" || z.Version == "3.0.10" || z.Version == "3.0.11" || z.Version == "3.0.12" || SupportsConditioning(z.Version)
 }

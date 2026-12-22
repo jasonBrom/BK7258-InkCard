@@ -38,6 +38,13 @@ int storage_size(const char *name)
     return sizes[index_of(name)];
 }
 
+int storage_head(const char *name,void *dst,unsigned cap)
+{
+    int n=storage_size(name);
+    if(n>0 && !strcmp(name,"BOOK.TXT"))memcpy(dst,source,(unsigned)n<cap?(unsigned)n:cap);
+    return n;
+}
+
 bool storage_read(const char *name, void *out, unsigned bytes)
 {
     if (!card || storage_size(name) != (int)bytes) return false;
@@ -166,6 +173,17 @@ static void contents(void)
     /* A wrapped fragment that happens to start with 第…章 is not a heading. */
     open_text("0123456789012345678901234567890123第八章\n普通句子。");
     assert(!book_sections());book_close();
+    open_text("第一章 松风\n正文一\n第二章 水声\n正文二\nTable of Contents\n第一章 松风\n第二章 水声\n");
+    assert(book_sections()==2);book_close();
+    open_text("# 第一章 松风\n正文一\n# 第二章 水声\n正文二\n# Table of Contents\n第一章 松风\n第二章 水声");
+    assert(book_sections()==2);book_close();
+    open_text("目录\n第一章 松风\n第二章 水声\n第一章 松风\n正文一\n第二章 水声\n正文二");
+    assert(book_sections()==2);book_close();
+    open_text("第一章 松风\n正文一\n第二章 水声\n正文二\n第一章 松风\n第二章 水声");
+    assert(book_sections()==4);book_close();
+    open_text("第一章 松风\n正文一\n第二章 水声\n正文二\n目录\n第一章 松风\n第二章 新章");
+    assert(book_sections()==4);book_close();
+    puts("PASS Kindle printed TOC at either end, exact matches, repeated titles retained");
     puts("PASS Chinese and Markdown chapters, Roman numbers, bounded 4096-item index and reflow");
 }
 

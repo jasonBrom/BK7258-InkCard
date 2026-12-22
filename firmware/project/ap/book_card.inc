@@ -1,7 +1,7 @@
 /* The shelf reads one sector at insertion. Even a 2 MiB TXT is not
  * paginated or reopened while the user is just moving past the cover.
  * Optional ICV1 supplies a title, author, and a packed, aspect-fitted
- * bitmap. No executable content, paths, or image libraries on the MCU. */
+ * bitmap. Metadata never controls a filesystem path. */
 static book_card_t front;
 static uint8_t *card_alloc;
 static uint32_t card_crc;
@@ -9,7 +9,7 @@ static char card_fallback[COVER_TITLE+1];
 const book_card_t *book_card(void){return &front;}
 const char *book_name(void)
 {
-    return front.bytes && front.title[0] && reader.pos.size==front.bytes?front.title:"BOOK.TXT";
+    return *reader.name?reader.name:"BOOK.TXT";
 }
 static unsigned card_u16(const uint8_t *p){return p[0]|((unsigned)p[1]<<8);}
 static uint32_t card_u32(const uint8_t *p){return card_u16(p)|((uint32_t)card_u16(p+2)<<16);}
@@ -57,7 +57,11 @@ void book_catalog(const uint8_t *head,int length)
     card_clear_art();
     memset(&front,0,sizeof front);
     if(length==-1 || length==-2)return;
-    if(!head || length<=0 || length>MAX_FILE){front.invalid=true;return;}
+    if(!head || length<=0 || length>DOC_MAX_TEXT){front.invalid=true;return;}
+    if(length>MAX_FILE){
+        front.bytes=(unsigned)length;
+        strcpy(card_fallback,"BOOK.TXT");strcpy(front.title,card_fallback);return;
+    }
     unsigned n=length>BOOK_FRONT?BOOK_FRONT:(unsigned)length;
     front.bytes=(unsigned)length;
     strcpy(card_fallback,"BOOK.TXT");

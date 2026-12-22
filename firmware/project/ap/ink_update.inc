@@ -1,5 +1,5 @@
-/* The paired TCP session has authenticated the request before entry.
- * USB, BLE, raw HTTP and unauthenticated clients have no update path. */
+/* Only authenticated TCP or Bluetooth sessions can enter. Both use the
+ * same manifest, AEAD records, digest checks and header-last RBL writer. */
 #include "ink_update.h"
 #include <driver/flash_partition.h>
 #include <driver/flash.h>
@@ -86,6 +86,7 @@ static void ink_update_session(int fd,mbedtls_gcm_context *gcm,const uint8_t *ms
     uint8_t *image=psram_malloc(len),*tmp=os_malloc(UP_STEP*2u);
     unsigned error=4;
     if(!image || !tmp){up_reply(fd,gcm,0,error,0);goto done;}
+    if(fd==-2 && !net_lab_image_begin(tmp,len)){up_reply(fd,gcm,0,3,0);goto done;}
     if(!up_reply(fd,gcm,0,0,len))goto done;
     uint32_t start=rtos_get_time();
     error=5;
@@ -93,8 +94,12 @@ static void ink_update_session(int fd,mbedtls_gcm_context *gcm,const uint8_t *ms
         uint8_t iv[12]={'D'};
         put32(iv+8,at);
         unsigned size=len-at<UP_STEP?len-at:UP_STEP;
-        if(rtos_get_time()-start>120000u || !music_io(fd,tmp,size+16u,false) ||
-           mbedtls_gcm_auth_decrypt(gcm,size,iv,12,NULL,0,tmp+size,16,tmp,image+at))goto done;
+        if(rtos_get_time()-start>(fd==-2?3600000u:120000u))goto done;
+        if(fd==-2?!net_lab_image_wait(at):!music_io(fd,tmp,size+16u,false))goto done;
+        if(mbedtls_gcm_auth_decrypt(gcm,size,iv,12,NULL,0,tmp+size,16,tmp,image+at)){
+            up_reply(fd,gcm,1,6,0);goto done;
+        }
+        if(fd==-2 && !net_lab_image_accept(at))goto done;
     }
     uint8_t digest[32];
     if(mbedtls_md(sha,image,len,digest) || memcmp(digest,msg+40,32) || !up_rbl(image,len)){
@@ -110,14 +115,18 @@ static void ink_update_session(int fd,mbedtls_gcm_context *gcm,const uint8_t *ms
         if(!music_io(fd,tmp,48,false) || mbedtls_gcm_auth_decrypt(gcm,32,iv,12,NULL,0,
             tmp+32,16,tmp,ack) || memcmp(ack,digest,32))goto done;
         __atomic_store_n(&up_state,UP_REQUEST,__ATOMIC_RELEASE);
-        for(unsigned i=0;i<120 && __atomic_load_n(&up_state,__ATOMIC_ACQUIRE)==UP_REQUEST;i++)
+        for(unsigned i=0;i<255 && __atomic_load_n(&up_state,__ATOMIC_ACQUIRE)==UP_REQUEST;i++)
             rtos_delay_milliseconds(20);
         if(__atomic_load_n(&up_state,__ATOMIC_ACQUIRE)!=UP_LOCK || job_busy())error=3;
         else error=up_commit(image,len,tmp)?0:8;
         up_reply(fd,gcm,2,error,error?0:len);
-        if(!error){rtos_delay_milliseconds(650);bk_reboot();}
+        if(!error){
+            if(fd==-2)net_lab_drain();
+            rtos_delay_milliseconds(650);bk_reboot();
+        }
     }
 done:
+    if(fd==-2)net_lab_image_end();
     __atomic_store_n(&up_state,UP_FREE,__ATOMIC_RELEASE);
     if(tmp)os_free(tmp);
     if(image)psram_free(image);

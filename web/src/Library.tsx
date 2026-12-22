@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {ArrowDownToLine,ArrowRight,BookOpen,ChevronLeft,ChevronRight,Eye,Gamepad2,Images,Monitor,RotateCcw,Upload} from 'lucide-react'
+import {Books} from './Books'
 import {Box,Choose,HomeCheck,InfoLink,Row} from './ui'
 import {fileName,u16,check,Type,decoder,LIMIT} from './protocol'
 import {useCard,errorText} from './session'
@@ -127,6 +128,20 @@ function Reader({store:s}:{store:Storage}){
     const raw=validate(2,new Uint8Array(await f.arrayBuffer()))
     open(raw);fileNameOf(f.name);name(f.name.replace(/\.txt$/i,''));write('');draw(undefined)
   },{refresh:false})
+  const list=s.files
+  const reading=a.view===3&&a.page===3&&a.bookPages>0&&(!list?.catalog||a.bookChoice===1)
+  function readText(){
+    if(previewing){notice('正文可在左侧「检查正文开头」预览');return}
+    if(!list?.catalog){action(15);return}
+    run('正在打开 BOOK.TXT',async()=>{
+      // The legacy text, when present, is always the first entry. Check
+      // the revision and type before opening it, even if another book is active.
+      const [first]=await dev.shelf(list,0)
+      check(first?.type===2&&first.slot===0,'书架已变化，请刷新后重试')
+      await dev.openBook(list,first.index)
+      s.reload()
+    })
+  }
   const jacket=()=>makeJacket(book!,title,author,art)
   const replace=([2,3] as Type[]).filter(t=>occupied(s.files,t)).map(t=>fileName(t))
   function readCover(){
@@ -159,20 +174,20 @@ function Reader({store:s}:{store:Storage}){
         <button className="btn btn-primary" disabled={!book||!title.trim()||s.blocked||!s.home} onClick={()=>s.putFiles(async()=>[{t:2,bytes:book!},{t:3,bytes:jacket()}],replace)}><Upload/>{previewing?'预览写入':'写入书籍与封面'}</button>
       </div>
     </Box>
-    <Box heading="当前书籍" action={s.refetch}>
+    <Box heading="自定义书封与正文" action={s.refetch}>
       {s.state||<>
-        {!occupied(s.files,2)&&<div className="empty"><BookOpen/>未找到 BOOK.TXT<small>固件不预装电子书。</small></div>}
+        {!occupied(s.files,2)&&<div className="empty"><BookOpen/>尚未添加 BOOK.TXT{list?.originals&&<small>其他格式请在「原书与书架」中查看。</small>}</div>}
         {([2,3] as Type[]).map(t=>occupied(s.files,t)&&<div className="stored" key={t}>
           <div className="entry"><div>{fileName(t)}<small>{humanSize(s.files!.sizes[t])}</small></div></div>
           {t===3&&<button className="btn btn-square btn-sm" aria-label="预览书封" disabled={s.blocked||!!book} onClick={readCover}><Eye/></button>}
           {s.tools(t)}
         </div>)}
-        <p>卡片同时保留一本书。封面与正文校验值绑定，换书后旧封面会自动失效。</p>
-        {a.bookPages>0&&<Row name="阅读进度">{a.bookPage+1} / {a.bookPages}</Row>}
+        <p>自定义书封模式使用固定的 BOOK.TXT。封面与正文校验值绑定，换书后旧封面会自动失效。</p>
+        {reading&&<Row name="阅读进度">{a.bookPage} / {a.bookPages}</Row>}
         <div className="actions">
-          <button className="btn" disabled={!!busy||a.view!==3} onClick={()=>action(12)}>上一页</button>
-          <button className="btn" disabled={!!busy||a.view!==3} onClick={()=>action(13)}>下一页</button>
-          <button className="btn btn-neutral" disabled={!!busy||!occupied(s.files,2)} onClick={()=>previewing?notice('正文可在左侧「检查正文开头」预览'):action(15)}>阅读</button>
+          {reading&&<><button className="btn" disabled={!!busy||a.bookPage<=1} onClick={()=>action(12)}>上一页</button>
+          <button className="btn" disabled={!!busy||a.bookPage>=a.bookPages} onClick={()=>action(13)}>下一页</button></>}
+          <button className="btn btn-neutral" disabled={s.blocked||!occupied(list,2)} onClick={readText}>阅读</button>
         </div>
       </>}
     </Box>
@@ -220,6 +235,13 @@ function Games({store:s}:{store:Storage}){
 }
 export function Library({mode}:{mode:number}){
   const s=useStorage()
-  const View=mode===1?Gallery:mode===2?Reader:Games
-  return <><HomeCheck/><div className="split"><View store={s}/></div></>
+  const [legacy,select]=useState(false)
+  const original=mode===2&&!!s.files?.originals
+  const View=mode===1?Gallery:mode===2?(original&&!legacy?Books:Reader):Games
+  return <><HomeCheck/>
+    {original&&<div className="join mb-4" role="group" aria-label="书籍导入模式">
+      <button aria-pressed={!legacy} className={'btn join-item'+(!legacy?' btn-neutral':'')} onClick={()=>select(false)}>原书与书架</button>
+      <button aria-pressed={legacy} className={'btn join-item'+(legacy?' btn-neutral':'')} onClick={()=>select(true)}>TXT 自定义书封</button>
+    </div>}
+    <div className="split"><View store={s}/></div></>
 }

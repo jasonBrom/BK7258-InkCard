@@ -55,7 +55,7 @@ function Shell(){
       <footer>
         <div className="localStatus"><ShieldCheck/> 本机处理</div>
         {isNative?<InfoLink path="">项目仓库</InfoLink>:<a href={source} target="_blank" rel="noreferrer"><Github/>项目仓库<ArrowUpRight/></a>}
-        <div className="micro">INKCARD&nbsp; / &nbsp;4.0.2</div>
+        <div className="micro">INKCARD&nbsp; / &nbsp;4.0.4</div>
       </footer>
     </aside>
     <div className="canvas">

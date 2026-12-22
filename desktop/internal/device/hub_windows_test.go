@@ -313,7 +313,7 @@ func TestReplayPolicy(t *testing.T) {
 	for i := 0; i < 256; i++ {
 		op := byte(i)
 		pure := op == 0 || op == 3
-		if retryableRead(Frame{'D', op}) != (pure || op == 5 || op == 8) || retryableRead(Frame{'J', op}) != pure ||
+		if retryableRead(Frame{'D', op}) != (pure || op == 5 || op == 8 || op == 12) || retryableRead(Frame{'J', op}) != pure ||
 			retryableRead(Frame{'A', op}) || retryableRead(Frame{'U', op}) {
 			t.Fatalf("unexpected replay policy at %d", op)
 		}

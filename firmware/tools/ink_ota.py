@@ -24,12 +24,27 @@ def load_bundle(p):
     v=meta['version']
     need(type(v)==int and v>>16==4,'版本格式错误')
     return v,image
-def request(host,op=0,v=0,image=b''):
+def manifest(op,v,image):
+    need(op in (0,1,2) and bool(op)==bool(image),'检查升级操作和包长度')
+    if op:
+        check_rbl(image)
+        need(v>>16==4,'版本格式错误')
     raw=bytearray(192)
     struct.pack_into('!BBxxII',raw,0,ord('U'),op,len(image),v)
     raw[12:34]=TARGET.encode('ascii')
     digest=hashlib.sha256(image).digest()
     raw[40:72]=digest
+    return raw,digest
+def result(reply,stage,size):
+    need(len(reply)==32,'应答长度不匹配')
+    need(reply[:5]==b'IKU1'+bytes([stage]),'响应不匹配')
+    err=reply[5]
+    if err:raise Problem({1:'目标不符或不是更高版本',2:'请接外部供电并检查分区',3:'请停在空气主页，等设备空闲',4:'内存不足',5:'传输中断',6:'板端校验未通过',7:'确认失败',8:'OTA 暂存写入或回读失败'}.get(err,'固件拒绝请求'))
+    ver,amount,cap,up=struct.unpack_from('!IIII',reply,8)
+    need(cap==CAP and reply[7] and amount==size,'分区或包长度不匹配')
+    return dict(version=ver,external=bool(reply[6]),uptime=up,bytes=amount)
+def request(host,op=0,v=0,image=b''):
+    raw,digest=manifest(op,v,image)
     key=load_identity()
     try:
         connection=socket.create_connection((private_ip(host),7259),timeout=6)
@@ -41,12 +56,7 @@ def request(host,op=0,v=0,image=b''):
         aes,packet=seal(key,read_exact(sock,69),raw)
         def receive(stage):
             reply=aes.decrypt(bytes((82,stage))+bytes(10),read_exact(sock,48),None)
-            need(reply[:5]==b'IKU1'+bytes([stage]),'响应不匹配')
-            err=reply[5]
-            if err:raise Problem({1:'目标不符或不是更高版本',2:'请接外部供电并检查分区',3:'请停在空气主页，等设备空闲',4:'内存不足',5:'传输中断',6:'板端校验未通过',7:'确认失败',8:'OTA 暂存写入或回读失败'}.get(err,'固件拒绝请求'))
-            ver,amount,cap,up=struct.unpack_from('!IIII',reply,8)
-            need(cap==CAP and reply[7] and amount==len(image),'分区或包长度不匹配')
-            return dict(version=ver,external=bool(reply[6]),uptime=up,bytes=amount)
+            return result(reply,stage,len(image))
         sock.sendall(packet)
         status=receive(0)
         if not op:return status

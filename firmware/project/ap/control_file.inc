@@ -1,6 +1,10 @@
 /* Wire op 4/7 acquires one staging buffer in PSRAM. Type and numeric
  * slot, never the remote filename, choose the destination. File reads
  * and writes must start and finish on the same physical card. */
+/* Each format gets eight add-only destinations. Directly copied books
+ * outside this namespace stay under the owner's exclusive control. */
+static const char *const book_ext[]={"EPUB","MOBI","AZW3","AZW","HTML","FB2","DOCX","MD","TXT","PDB"};
+static bool book_type(unsigned type){return type>=ORIGINAL && type<ORIGINAL_END;}
 static unsigned control_path(char name[16],unsigned type,unsigned slot)
 {
     if(type==PHOTO && slot<100){
@@ -8,6 +12,10 @@ static unsigned control_path(char name[16],unsigned type,unsigned slot)
         return BADGE_FB_SIZE+12;
     }
     if(type==GAME && slot<IGP_SLOTS){snprintf(name,16,"G%02u.IGP",slot);return IGP_BYTES;}
+    if(book_type(type) && slot<8){
+        snprintf(name,16,"ICB%02u.%s",slot,book_ext[type-ORIGINAL]);
+        return MAX_LOG;
+    }
     if(slot)return 0;
     switch(type){
     case TXT:strcpy(name,"BOOK.TXT");return MAX_BOOK;
@@ -18,6 +26,22 @@ static unsigned control_path(char name[16],unsigned type,unsigned slot)
     case CLIMATE_LOG:strcpy(name,"BADGE.CSV");return MAX_LOG;
     default:return 0;
     }
+}
+static bool matching_name(const char *path,const char *name)
+{
+    while(*path && *name){
+        char c=*path++;
+        if(c>='a' && c<='z')c=(char)(c-32);
+        if(c!=*name++)return false;
+    }
+    return !*path && !*name;
+}
+static unsigned managed_book(unsigned type,unsigned slot)
+{
+    char name[16];
+    if(book_type(type) && control_path(name,type,slot))
+        for(unsigned i=0;i<book_count();i++)if(matching_name(book_list_path(i),name))return i;
+    return book_count();
 }
 static unsigned control_list(uint8_t *a)
 {
@@ -45,11 +69,65 @@ static unsigned control_list(uint8_t *a)
     storage_read_end();
     if(!card_present() || epoch!=card_change_count())return C_CHANGED;
     set32(a+8,epoch);
+    a[68]=1; /* Direct book transfer protocol revision. */
+    for(unsigned type=ORIGINAL;type<ORIGINAL_END;type++)
+        for(unsigned slot=0;slot<8;slot++)
+            if(managed_book(type,slot)<book_count())a[69+type-ORIGINAL]|=(uint8_t)(1u<<slot);
+    a[79]=(uint8_t)book_count();a[80]=book_list_cut();
+    a[81]=1;set32(a+84,book_revision());
     return err;
+}
+/* Expose three display titles at a time, never arbitrary paths. These
+ * cookies bind an index to the same card and scan the user just saw. */
+static bool catalog_current(const uint8_t *q)
+{
+    return card_present() && le(q+4)==card_change_count() && le(q+8)==book_revision();
+}
+static unsigned catalog(const uint8_t *q,uint8_t *a)
+{
+    if(!catalog_current(q))return C_CHANGED;
+    unsigned first=q[2],count=book_count();
+    if(first>count || q[3])return C_RANGE;
+    a[4]=(uint8_t)count;a[5]=(uint8_t)first;a[7]=book_list_cut();
+    set32(a+8,book_revision());
+    for(unsigned i=first;i<count && i<first+3;i++){
+        uint8_t *row=a+12+60*(i-first);
+        const char *path=book_list_path(i),*title=book_list_title(i);
+        row[1]=255;
+        if(!strcmp(path,"BOOK.TXT")){row[0]=TXT;row[1]=0;}
+        else for(unsigned kind=ORIGINAL;kind<ORIGINAL_END;kind++){
+            if(strcmp(book_list_kind(i),book_ext[kind-ORIGINAL]))continue;
+            row[0]=(uint8_t)kind;
+            for(unsigned slot=0;slot<8;slot++){
+                char name[16];
+                if(control_path(name,kind,slot) && matching_name(path,name)){
+                    row[1]=(uint8_t)slot;break;
+                }
+            }
+            break;
+        }
+        unsigned n=(unsigned)strlen(title);
+        if(n>52){
+            row[3]=1;n=52;
+            while(n && (title[n]&0xc0)==0x80)n--;
+        }
+        row[2]=(uint8_t)n;
+        set32(row+4,book_list_bytes(i));memcpy(row+8,title,n);
+        a[6]++;
+    }
+    return catalog_current(q)?C_OK:C_CHANGED;
 }
 static unsigned acceptable(unsigned type,const uint8_t *p,unsigned n)
 {
     if(!n)return C_RANGE;
+    if(book_type(type)){
+        switch(type-ORIGINAL){
+        case 0:case 6:return n>=22 && !memcmp(p,"PK\003\004",4)?C_OK:C_FORMAT;
+        case 1:case 2:case 3:case 9:
+            return n>=94 && (!memcmp(p+60,"BOOKMOBI",8) || !memcmp(p+60,"TEXtREAd",8))?C_OK:C_FORMAT;
+        default:return n>=2 && memcmp(p,"PK",2)?C_OK:C_FORMAT;
+        }
+    }
     switch(type){
     case PHOTO:return n==BADGE_FB_SIZE+12 && image_valid(p,p+12,n-12)?C_OK:C_FORMAT;
     case TXT:return book_valid_file(p,n)?C_OK:C_FORMAT;
@@ -110,7 +188,7 @@ static unsigned file_action(model_t *m,const uint8_t *q,unsigned peer,uint8_t *a
     if(op==LIST)return control_list(a);
     if(!limit)return C_INPUT;
     if(!card_present())return C_TF;
-    if((op==PUT || op==COMMIT || op==REMOVE) && (type>=AIR_LOG || (op==REMOVE && type==MODEL)))return C_UNSUPPORTED;
+    if((op==PUT || op==COMMIT || op==REMOVE) && ((type>=AIR_LOG && !book_type(type)) || (op==REMOVE && type==MODEL)))return C_UNSUPPORTED;
     if(op==PUT || op==GET){
         if(transfer.p && transfer.peer!=peer)return C_OCCUPIED;
         release_buffer();
@@ -118,7 +196,7 @@ static unsigned file_action(model_t *m,const uint8_t *q,unsigned peer,uint8_t *a
         int size=storage_size(name);
         if(size< -1)return C_IO;
         if(op==GET && size<=0)return C_MISSING;
-        if(op==PUT && size>=0 && !(q[4]&1))return C_OCCUPIED;
+        if(op==PUT && size>=0 && (book_type(type) || !(q[4]&1)))return C_OCCUPIED;
         unsigned n=op==GET?(unsigned)size:le(q+8);
         if(!n || n>limit)return C_RANGE;
         transfer.p=psram_malloc(n);
@@ -142,6 +220,7 @@ static unsigned file_action(model_t *m,const uint8_t *q,unsigned peer,uint8_t *a
     }else if(op==COMMIT){
         if(!transfer.uploading || transfer.position!=transfer.n ||
            badge_crc32(transfer.p,transfer.n)!=transfer.crc)return C_FORMAT;
+        if(book_type(type) && storage_size(name)!=-1)return C_OCCUPIED;
         unsigned err=acceptable(type,transfer.p,transfer.n);
         if(err)return err;
         if(type==MODEL){
@@ -153,7 +232,7 @@ static unsigned file_action(model_t *m,const uint8_t *q,unsigned peer,uint8_t *a
         }else if(!control_card_write(name,transfer.p,transfer.n,transfer.epoch))return C_IO;
     }else return C_INPUT;
     receipt(a,transfer.position);release_buffer();
-    if(type==PHOTO || type==TXT || type==COVER){
+    if(type==PHOTO || type==TXT || type==COVER || book_type(type)){
         book_close();app_media(m);*redraw=true;
     }
     return 0;

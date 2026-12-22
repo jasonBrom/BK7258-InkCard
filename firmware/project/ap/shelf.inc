@@ -16,7 +16,9 @@ static void shelf_cover(int x,int y,const book_card_t *b)
         }
     }else{
         tab(x,y,264,396,20);
-        put(x+20,y+31,"TF   /   TXT",24,0,false);
+        char format[28];
+        snprintf(format,sizeof format,"TF   /   %s",book_list_kind(book_choice()));
+        put(x+20,y+31,format,24,0,false);
         for(int j=0;j<7;j++)white(x+205+6*j,y+20,2+j%3,20);
         white(x+19,y+57,226,1);
         text_box(x+19,y+109,b->title,40,0,false,226);
@@ -56,7 +58,7 @@ static void shelf(void)
     char id[36];
     header(titles[3]);
     if(!b->bytes || (!book_external() && book_error())){
-        eyebrow(115,"TF 卡  /  BOOK.TXT","UTF-8");
+        eyebrow(115,"TF 卡  /  BOOKS","电子书");
         corners(26,186,425,376,15);
         for(int j=0;j<2;j++){
             int x=168+j*72;
@@ -64,14 +66,17 @@ static void shelf(void)
             for(int i=0;i<4;i++)box(x+14,272+13*i,44-8*(i==3),3);
         }
         box(236,342,8,8);
-        center(407,b->invalid?"文件无法读取":s->tf<0?"请插入 TF 卡":"未找到书籍",36);
-        center(464,book_error()?book_error():"将 BOOK.TXT 放在 TF 卡根目录",24);
-        center(513,"UTF-8 文本  /  最大 2 MiB",24);
-        footer("重新读取");return;
+        center(407,(b->invalid || book_count())?"文件无法读取":s->tf<0?"请插入 TF 卡":"未找到书籍",36);
+        center(464,book_error()?book_error():"将书放在根目录或 BOOKS",24);
+        center(513,"EPUB   MOBI   AZW3   TXT",24);
+        footer(book_count()>1?"选择书籍":"重新读取");return;
     }
     if(b->bytes<1024u)snprintf(id,sizeof id,"%u B",b->bytes);
     else snprintf(id,sizeof id,"%u KB",(b->bytes+1023u)/1024u);
-    eyebrow(115,"TF 卡  /  BOOK.TXT",id);
+    char caption[36];
+    snprintf(caption,sizeof caption,"TF 卡  /  %s",book_list_kind(book_choice()));
+    if(book_count()>1)snprintf(id,sizeof id,"%u / %u 本",book_choice()+1,book_count());
+    eyebrow(115,caption,id);
     int w=b->pixels?(int)b->width:264,h=b->pixels?(int)b->height:396;
     /* Native cover starts on a byte boundary. Leave room for all edges
      * and the offset binding without drawing over any cover pixels. */
@@ -89,6 +94,6 @@ static void shelf(void)
     box(24,587,432,1);
     shelf_caption(b->title,630);
     const char *by=b->author[0]?b->author:b->pixels?"自选封面":"电子文本";
-    pair_text(28,452,691,by,24,"UTF-8",24,true);
-    footer(actions[3]);
+    pair_text(28,452,691,by,24,book_list_kind(book_choice()),24,true);
+    footer(book_count()>1?"选择书籍":actions[3]);
 }

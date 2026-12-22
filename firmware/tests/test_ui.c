@@ -155,6 +155,20 @@ static void read_controls(void)
     assert(m.view==BOOK_CONTENTS && m.focus==4096);snap("book_max");
     key(KEY_BACK);key(KEY_BACK);key(KEY_BACK);
     assert(!book_total() && m.view==ROOT);book_text=NULL;
+    extern unsigned fixture_books;
+    fixture_books=8;
+    app_media(&m);
+    assert(book_count()==8);snap("books_shelf");
+    key(KEY_OK);assert(m.view==BOOK_LIST);snap("books_list");
+    key(KEY_AUTO);assert(m.focus==6);snap("books_last");
+    key(KEY_NEXT);key(KEY_OK);assert(m.view==READING && book_sections()==2);
+    snap("books_open");
+    key(KEY_BACK);assert(m.view==BOOK_LIST && m.focus==7);
+    key(KEY_BACK);assert(m.view==ROOT);
+    fixture_books=0;
+    app_media(&m);assert(!book_count());
+    puts("PASS multi-book shelf, list, jump, open, return, rescan");
+
 }
 /* A stale, warming, cooling, adjusted or missing BME690 must not be
  * polled even as a side effect of the speed dialog. Exercise the same

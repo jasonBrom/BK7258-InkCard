@@ -511,7 +511,7 @@ public final class ManagerActivity extends Paper {
         },list->{
             if(!front||destroyed){port.close();return;}
             Done<Integer> choose=i->connect(()->{
-                try{port.connect(list.get(i));return new Radio.Bluetooth(port);}
+                try{port.connect(list.get(i));return new BleWire(port);}
                 catch(Exception e){port.close();throw e;}
             },null);
             if(list.size()==1){choose.accept(0);return;}

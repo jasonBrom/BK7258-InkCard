@@ -36,6 +36,8 @@ static bool current_card(void)
     return media.ready;
 }
 
+bool storage_ready(void){return media.depth && current_card();}
+
 enum operation { SIZE_ONLY, READ_EXACT, READ_HEAD, WRITE_ALL, APPEND, PHOTO };
 static int access_file(const char *name, enum operation op, void *buf, unsigned len)
 {

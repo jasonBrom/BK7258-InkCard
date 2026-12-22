@@ -15,6 +15,11 @@ bool net_lab_pending(void);
 bool net_lab_io(uint8_t *data,unsigned len,bool write);
 bool net_lab_authenticated(void);
 void net_lab_finished(void);
+bool net_lab_image_begin(uint8_t *chunk,unsigned bytes);
+bool net_lab_image_wait(unsigned at);
+bool net_lab_image_accept(unsigned at);
+void net_lab_image_end(void);
+void net_lab_drain(void);
 bool net_mac(uint8_t mac[6]);
 void net_forget(void);
 int net_forget_state(void); /* 0 idle, 1 pending, 2 done, 3 persist failed */

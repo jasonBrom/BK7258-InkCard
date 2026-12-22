@@ -18,8 +18,8 @@
 #include <string.h>
 
 enum { IDLE,QUEUED,HANDLING,COMPLETE,ABANDONED,STREAMING };
-enum { SNAPSHOT,ACT,OPTION,LIST,PUT,APPEND,COMMIT,GET,FETCH,REMOVE,CLOSE,RESET };
-enum { PHOTO=1,TXT,COVER,GAME,NFC_FILE,MODEL,AIR_LOG,CLIMATE_LOG,DISPLAY };
+enum { SNAPSHOT,ACT,OPTION,LIST,PUT,APPEND,COMMIT,GET,FETCH,REMOVE,CLOSE,RESET,CATALOG };
+enum { PHOTO=1,TXT,COVER,GAME,NFC_FILE,MODEL,AIR_LOG,CLIMATE_LOG,DISPLAY,ORIGINAL,ORIGINAL_END=ORIGINAL+10 };
 enum { CHUNK=176,MAX_BOOK=2097152,MAX_LOG=4194304 };
 static struct {
     unsigned state,peer;
@@ -207,6 +207,8 @@ static void snapshot(model_t *m,uint8_t *a)
     air_trim_t trim={0};
     if(monitor_trims(&trim))for(unsigned i=0;i<TRIM_COUNT;i++)set32(a+96+i*4,trim.value[i]);
     set32(a+112,book_page());set32(a+116,book_total());
+    a[182]=(uint8_t)book_count();a[183]=book_count()?(uint8_t)(book_choice()+1):0;
+    set32(a+184,book_sections());set32(a+188,book_text_crc());
     set32(a+120,inference_builtin_id());set32(a+124,card_change_count());
     set32(a+128,m->height.local_height10);a[132]=m->hp.state;
     set32(a+136,m->hp.id);

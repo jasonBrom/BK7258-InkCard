@@ -57,7 +57,7 @@ func archiveFiles(dir string, raw []byte, req device.Request, proof *Proof) erro
 		return e
 	}
 	ver := "3.0.12"
-	if req.Version == "3.0.13" || req.Version == "4.0.0" || req.Version == "4.0.1" || req.Version == "4.0.2" {
+	if device.SupportsConditioning(req.Version) {
 		ver = "3.0.13" // T01 compatibility format selected at byte 168; see air_usb.c.
 	}
 	pack, e := hp.ArchiveSession(hp.Specimen{Cycles: cs, Labels: req.Names, Firmware: ver, Class: req.Names[req.Tag]}, proof.Start)

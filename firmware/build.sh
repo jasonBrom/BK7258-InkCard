@@ -15,6 +15,8 @@ mkdir -p "${BUILD_ROOT:-/tmp}"
 root=$(mktemp -d "${BUILD_ROOT:-/tmp}/pcb1.XXXXXXXX")
 echo "Build directory $root"
 export INK_BSEC_STAGE="$root/bosch"
+export INK_READER_STAGE="$root/reader"
+python3 "$release/tools/prepare_reader.py" "$INK_READER_STAGE" --sdk "$sdk"
 python3 "$release/tools/prepare_bsec.py" "${BSEC_DIR:?Set BSEC_DIR to your licensed BSEC 3.3.0.1 directory}" "$INK_BSEC_STAGE"
 for variant in "${variants[@]}"; do
     stage="$root/pcb1_$variant"

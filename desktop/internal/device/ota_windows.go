@@ -86,8 +86,8 @@ func (h *Hub) Update(ctx context.Context, b *Bundle, install bool, progress func
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var r Rehearsal
-	if h.Method != "wifi" || h.key == nil {
-		return r, errors.New("请连接设备的局域网管理通道")
+	if (h.Method != "wifi" && h.Method != "bluetooth") || h.key == nil {
+		return r, errors.New("请通过 Wi-Fi 或蓝牙连接卡片")
 	}
 	if b != nil {
 		if err := b.Validate(); err != nil {
@@ -97,12 +97,38 @@ func (h *Hub) Update(ctx context.Context, b *Bundle, install bool, progress func
 		return r, errors.New("未选择安装包")
 	}
 	h.endStream()
+	if h.Method == "bluetooth" {
+		if h.ble == nil {
+			return r, errors.New("蓝牙已断开")
+		}
+		state, e := h.exchange(ctx, Frame{'D'}, false, nil)
+		if e != nil {
+			return r, e
+		}
+		if state[0] != 'D' || state[1] != 0 || state[2] != 0 || state[3] != 1 || le.Uint32(state[4:]) < 0x040003 {
+			return r, errors.New("蓝牙升级需要 4.0.3 或更高版本，请先通过 Wi-Fi 或 USB 升级")
+		}
+		if b != nil && (state[64] != 0 || state[65] != 0 || state[16]&192 != 0) {
+			return r, errors.New("请回到空气主页，等待任务结束")
+		}
+		hello := h.hello(false)
+		welcome, e := h.ble.packet(ctx, hello, true, 12*time.Second)
+		if e != nil {
+			return r, e
+		}
+		cipher, e := h.derive(hello, welcome, nil)
+		if e != nil {
+			return r, e
+		}
+		// The radio closes on reboot. Do not scan for another card.
+		return (&lanSession{g: cipher}).ota(ctx, b, install, progress, h.ble)
+	}
 	socket, err := h.lanConnect(ctx, false, nil)
 	if err != nil {
 		return r, err
 	}
 	defer socket.conn.Close()
-	r, err = socket.ota(ctx, b, install, progress)
+	r, err = socket.ota(ctx, b, install, progress, nil)
 	if err != nil || !install {
 		return r, err
 	}
@@ -122,7 +148,7 @@ func (h *Hub) Update(ctx context.Context, b *Bundle, install bool, progress func
 		if e != nil {
 			continue
 		}
-		state, e := next.ota(ctx, nil, false, nil)
+		state, e := next.ota(ctx, nil, false, nil, nil)
 		next.conn.Close()
 		if e == nil && state.Version == b.Version {
 			state.Running = true
@@ -132,7 +158,7 @@ func (h *Hub) Update(ctx context.Context, b *Bundle, install bool, progress func
 	return r, errors.New("设备已收包，尚未确认新版本启动。请保持供电，重新连接查询版本，勿重复安装")
 }
 
-func (s *lanSession) ota(ctx context.Context, b *Bundle, install bool, progress func(int)) (r Rehearsal, err error) {
+func (s *lanSession) ota(ctx context.Context, b *Bundle, install bool, progress func(int), radio *blePipe) (r Rehearsal, err error) {
 	var msg Frame
 	var data []byte
 	if b != nil {
@@ -149,14 +175,36 @@ func (s *lanSession) ota(ctx context.Context, b *Bundle, install bool, progress 
 	digest := sha256.Sum256(data)
 	copy(msg[40:], digest[:])
 	nonce := [12]byte{'C'}
-	s.conn.SetDeadline(time.Now().Add(20 * time.Second))
-	if err = exactWrite(s.conn, s.g.Seal(nil, nonce[:], msg[:], nil)); err != nil {
+	var response []byte
+	send := func(seq int, data []byte) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if radio != nil {
+			body, e := radio.otaPacket(ctx, seq, data)
+			response = body
+			return e
+		}
+		timeout := 20 * time.Second
+		if seq < 0 && len(data) == 48 {
+			timeout = 240 * time.Second
+		}
+		s.conn.SetDeadline(time.Now().Add(timeout))
+		return exactWrite(s.conn, data)
+	}
+	if err = send(-1, s.g.Seal(nil, nonce[:], msg[:], nil)); err != nil {
 		return
 	}
 	receive := func(phase byte) error {
 		iv := [12]byte{'R', phase}
 		var buf [48]byte
-		if _, e := io.ReadFull(s.conn, buf[:]); e != nil {
+		if radio != nil {
+			if len(response) != 48 {
+				return errors.New("缺少升级回执")
+			}
+			copy(buf[:], response)
+			response = nil
+		} else if _, e := io.ReadFull(s.conn, buf[:]); e != nil {
 			return e
 		}
 		a, e := s.g.Open(nil, iv[:], buf[:], nil)
@@ -192,8 +240,14 @@ func (s *lanSession) ota(ctx context.Context, b *Bundle, install bool, progress 
 		iv := [12]byte{'D'}
 		be.PutUint32(iv[8:], uint32(i))
 		end := min(i+4096, len(data))
-		s.conn.SetDeadline(time.Now().Add(20 * time.Second))
-		if err = exactWrite(s.conn, s.g.Seal(nil, iv[:], data[i:end], nil)); err != nil {
+		if err = send(i/4096, s.g.Seal(nil, iv[:], data[i:end], nil)); err != nil {
+			return
+		}
+		if end < len(data) && len(response) > 0 {
+			err = receive(1)
+			if err == nil {
+				err = errors.New("传输提前结束")
+			}
 			return
 		}
 		if progress != nil {
@@ -207,9 +261,8 @@ func (s *lanSession) ota(ctx context.Context, b *Bundle, install bool, progress 
 		err = errors.New("提交前供电或版本检查未通过")
 		return
 	}
-	s.conn.SetDeadline(time.Now().Add(240 * time.Second))
 	iv := [12]byte{'A'}
-	if err = exactWrite(s.conn, s.g.Seal(nil, iv[:], digest[:], nil)); err == nil {
+	if err = send(-1, s.g.Seal(nil, iv[:], digest[:], nil)); err == nil {
 		err = receive(2)
 	}
 	if err != nil {
