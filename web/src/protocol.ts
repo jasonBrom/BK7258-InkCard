@@ -108,6 +108,7 @@ export function fileName(t:Type,i=0){
 }
 export interface Link {
   name:string
+  onReady?(air:Air):void
   exchange(q:Uint8Array):Promise<Uint8Array>
   close():Promise<void>
 }

@@ -12,7 +12,24 @@ try {
   # GNU windres writes the single .rsrc section expected by the Go linker.
   $tool=Get-Command 'windres.exe' -ErrorAction SilentlyContinue
   if (!$tool) {throw 'Add a current 64-bit MinGW-w64 windres to PATH.'}
-  & $tool.Source --input tools/icon/InkCard.rc --output-format coff --output inkcard_windows_amd64.syso
+  # Use the Windows SDK resource compiler where available. This avoids a
+  # second C compiler process and its scratch directory on managed Windows.
+  $sdk = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Windows Kits/10'
+  $version = Get-ChildItem (Join-Path $sdk 'bin') -Directory -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match '^10\.0\.\d+\.0$' } |
+    Sort-Object { [version]$_.Name } -Descending |
+    Where-Object {
+      (Test-Path (Join-Path $_.FullName 'x64/rc.exe')) -and
+      (Test-Path (Join-Path $sdk "Include/$($_.Name)/um/windows.h")) -and
+      (Test-Path (Join-Path $sdk "Include/$($_.Name)/shared/winapifamily.h"))
+    } | Select-Object -First 1 -ExpandProperty Name
+  if ($version) {
+    & "$sdk/bin/$version/x64/rc.exe" /nologo /l 0x409 /I "$sdk/Include/$version/um" /I "$sdk/Include/$version/shared" /fo out/InkCard.res tools/icon/InkCard.rc
+    if ($LASTEXITCODE) {throw 'Windows SDK icon compilation failed.'}
+    & $tool.Source --input-format res --input out/InkCard.res --output-format coff --output inkcard_windows_amd64.syso
+  } else {
+    & $tool.Source --input tools/icon/InkCard.rc --output-format coff --output inkcard_windows_amd64.syso
+  }
   if ($LASTEXITCODE) {throw 'Windows icon compilation failed.'}
   & "$PSScriptRoot/bluetooth/build.ps1"
   if (!$SkipFrontend) {

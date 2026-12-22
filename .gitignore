@@ -14,6 +14,7 @@
 **/device_jobs/
 **/private/
 .venv/
+.venv-ha/
 **/.venv/
 /win-unpacked/
 /InkCard-win/

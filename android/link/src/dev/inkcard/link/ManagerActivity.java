@@ -435,7 +435,7 @@ public final class ManagerActivity extends Paper {
         if(device!=null){
             LinearLayout p=panel(15);title(p,channel+" 已连接","SLOT 0"+(chosen+1));
             label(p,ver(state.firmware)+"    "+state.supply(),10);
-            if(!state.ip.isEmpty())label(p,"局域网地址    "+state.ip,7);
+            if(!state.ip.isEmpty())label(p,((state.flags&8192)!=0?"临时直连    ":"局域网地址    ")+state.ip,7);
             btn(p,"断开连接",true,this::disconnect);return;
         }
         LinearLayout p=panel(15);title(p,"传输方式","01");
@@ -451,7 +451,12 @@ public final class ManagerActivity extends Paper {
             "手机与卡片接入同一路由器。也可以在卡片的「设置 → 临时直连」开热点，手机手动加入屏幕上的网络，选择保持连接。",
             "用 OTG 数据线连接卡片，选择允许访问 USB 串口。"}[method],13);
         final EditText host=method==1?field(p,"设备 IPv4 地址",lastHost,InputType.TYPE_CLASS_PHONE,15):null;
-        if(host!=null)row(p,"填入临时直连地址",DIRECT,()->{host.setText(DIRECT);host.setSelection(DIRECT.length());});
+        if(host!=null){
+            String saved=identity.host();
+            Runnable direct=()->{host.setText(DIRECT);host.setSelection(DIRECT.length());};
+            if(saved.isEmpty())row(p,"填入临时直连地址",DIRECT,direct);
+            else both(p,"上次局域网",()->{host.setText(saved);host.setSelection(saved.length());},"填入直连地址",direct);
+        }
         LinearLayout a=panel(12);title(a,"本机授权","02");
         if(identity.exists()){
             row(a,enroll?"首次配对 / 重新授权":"使用已保存的配对","切换",()->{
@@ -515,7 +520,7 @@ public final class ManagerActivity extends Paper {
             choices("选择卡片，信号强度仅供参考",options,choose);
         });
     }
-    static final String DIRECT="192.168.58.1";
+    static final String DIRECT=Channel.DIRECT;
     // A local-only hotspot may not become Android's default network. Choose
     // a socket on the already joined Wi-Fi with a matching on-link route.
     // Do not change the system network or bind the process to a network.
@@ -558,11 +563,12 @@ public final class ManagerActivity extends Paper {
                 if(fresh){
                     progressCaption("等待卡片显示授权码…");
                     int saved=link.pair(pin->progressCaption("请在卡片上核对\n\n"+pin.substring(0,3)+"  "+pin.substring(3)+"\n\n两端相同时按中键，长按可拒绝。"));
-                    identity.remember(saved,host);
+                    identity.remember(saved,null);
                 }
                 progressCaption("正在核对版本与传感器");
                 Air a=new Card(link).air();
-                identity.remember(link.slot,a.ip.isEmpty()?host:a.ip);return a;
+                identity.remember(link.slot,Channel.routerCandidate(host,a.ip,(a.flags&8192)!=0));
+                return a;
             }catch(Exception e){link.close();if(connection==link)connection=null;throw e;}
         },a->{
             if(id!=attempt||connection==null)return;

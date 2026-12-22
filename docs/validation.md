@@ -9,9 +9,9 @@
 | 有线升级 | 在空气页确认没有采集任务，备份 4.0.1，再写入 4.0.2 | 从地址 0 回读 4,595,712 字节，与本次写入内容一致。保留用户分区和 TF 内容 |
 | 开机 | 从冷启动记录显示引脚、BUSY 和绘制耗时 | 左侧标志全刷 1,968 ms，右侧字标局刷 848 ms，整段 2,828 ms。进入空气页后有 `EPD=OK` |
 | 采样 | 查看重启后的传感器序号、TF 返回值和刷新记录 | 约 3 秒一条，新值持续出现，记录返回 `TF_log=0`。上电初期 IAQ 需重新稳定 |
-| 设备管理 | 4.0.1 上用 Windows 客户端通过 USB 和 BLE 分别读取快照与 TF 目录。另做 90 次连续 USB 请求 | 90 次都有应答。回读模型并核对 CRC，向空槽暂存示例游戏、重发一个分块后取消。未安装游戏，原文件仍在 |
-| 临时直连 | 在 4.0.2 的设置里手动开启，核对卡片显示和 USB 快照，再查看 Windows 无线列表 | 屏幕显示随机热点与地址，USB 上报直连已就绪，Windows 看到了该热点 |
-| 原路由器 | 对照电脑和卡片的网络状态 | 在这次使用的网络上，卡片能到网关，电脑没有解析出卡片的邻居地址。未确认普通路由器下的端到端管理 |
+| 设备管理 | 在 4.0.1 和 4.0.2 上用 Windows 客户端通过 USB 和 BLE 分别读取快照与 TF 目录。4.0.1 另做 90 次连续 USB 请求 | 90 次都有应答。回读模型并核对 CRC，向空槽暂存示例游戏、重发一个分块后取消。未安装游戏，原文件仍在 |
+| 临时直连 | 在 4.0.2 上打开热点，电脑手动加入，沿用旧电脑配对，连续两次独立连接 `192.168.58.1` 读取快照 | 均返回 4.0.2。采样序号从 300 增至 301，数据年龄分别为 1.43 秒和 2.21 秒。此处只测了读取 |
+| 原路由器 | 在热点密码页按住中键 2 秒，回到空气页 | 热点关闭，卡片恢复原 Wi-Fi，空气采样和 TF 日志继续。此网络下卡片能到网关，电脑未能解析卡片的邻居地址，未能建立管理连接 |
 
 [怎么配对、如何切换直连和路由器](clients.md#第一次连接)
 
@@ -36,10 +36,10 @@
 | --- | --- | --- |
 | 屏幕和按键 | 2,466 帧，52,827 个文字与数字边界，205 帧缓存和回退渲染逐点比对，模拟断电、BUSY 超时及重试 | 实屏温度、对比度和老化 |
 | 存储与校准 | 模拟写入中断、换卡、短写、损坏回退、海拔参考重启恢复和传感器更换 | 本地气压基准与实际高度 |
-| 家庭助理 | 核对 BTHome v2 广播字节、过期值、配对及忙时暂停 | 真实 Home Assistant 网关发现与历史曲线 |
+| 家庭助理 | 核对 BTHome v2 广播、过期值和忙时暂停。用 Home Assistant 的解析库交叉检查 260 帧、3 种省略电压的情况和 2 次停止上报 | 真实 Home Assistant 网关发现与历史曲线 |
 | Wi-Fi 和 OTA | 热点启动错误、退出、超时、传输保护和原网络重试。电脑用本机回环模拟卡片，验证加密连接、完整包演练、模拟安装、版本复核。固件侧另测断电和回读不一致 | 真正的无线写入、断电恢复与重新启动 |
-| Windows | MyGo、WebView2、8 个管理页、小游戏。气味实验室用合成的 5 轮和 50 轮记录检查项目和视图 | 其他 Windows 版本与不同蓝牙适配器 |
-| Android | APK 签名 v2、v3 验证。Android 13 模拟器配合模拟卡做过配对、重连、文件、记录、OTA 和两次触碰的标签流程。JVM 与固件 C 实现另做了协议互通 | 实体手机的 USB、BLE、Wi-Fi 路由和 NFC 天线、真实标签写入 |
+| Windows | MyGo、WebView2、8 个管理页、小游戏。模拟切换直连、握手失败和重新加载，检查原授权和局域网地址。气味实验室用合成的 5 轮和 50 轮记录检查项目和视图 | 其他 Windows 版本与不同蓝牙适配器 |
+| Android | APK 签名 v2、v3 验证。Android 13 模拟器配合模拟卡做过配对、直连后冷启动重连、文件、记录、OTA 和两次触碰的标签流程。JVM 与固件 C 实现另做了协议互通 | 实体手机的 USB、BLE、Wi-Fi 路由和 NFC 天线、真实标签写入 |
 | 网页 | 8 个页面 × 8 种宽度，从 320 到 1,366 像素。另测书封比例、游戏、采集和复位确认 | 各浏览器在实际设备上授予的 Web Serial、Web Bluetooth、Web NFC 能力 |
 
 ## 复查命令
@@ -52,6 +52,15 @@ python3 tools/igp.py examples/lights/lights.json examples/lights/G00.IGP --check
 cd firmware
 python3 tests/run.py --sanitize
 python3 tests/check_ota.py
+```
+
+可选的 [BTHome 互通测试](../firmware/tests/check_bthome.py) 用实际固件函数生成蓝牙广播内容，再交给 [Home Assistant 集成所使用的解析库](https://github.com/home-assistant/core/blob/dev/homeassistant/components/bthome/manifest.json) 解码。测试需要 GCC 和独立 Python 环境，不会启动无线电。这里使用的是 `bthome-ble` 3.25.0，压强单位 mbar 与 hPa 数值相同。
+
+```sh
+# 从仓库根目录运行
+python3 -m venv .venv-ha
+.venv-ha/bin/python -m pip install bthome-ble==3.25.0
+.venv-ha/bin/python firmware/tests/check_bthome.py
 ```
 
 按[客户端编译说明](clients.md)装好 Node、Go、WebView2、Android SDK 和 JDK。Windows 用 PowerShell 7 运行。

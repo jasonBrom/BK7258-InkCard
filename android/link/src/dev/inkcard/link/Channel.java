@@ -139,6 +139,16 @@ final class Channel implements Link {
         if(w!=null&&w!=radio)w.close();
         if(radio!=null)radio.close();
     }
+    static final String DIRECT="192.168.58.1";
+    // A temporary AP may be reported even when reading over USB or BLE.
+    // An empty result deliberately leaves the last verified LAN address alone.
+    static String routerCandidate(String connected,String reported,boolean direct){
+        if(direct)return "";
+        String value=connected==null||connected.isEmpty()?reported:connected;
+        if(value==null||value.isEmpty()||DIRECT.equals(value))return "";
+        try{return local(value).getHostAddress();}
+        catch(IOException e){return "";}
+    }
     static InetAddress local(String host)throws IOException{
         String[] octets=host.split("\\.",-1);
         require(octets.length==4,"请输入设备显示的局域网 IPv4 地址");

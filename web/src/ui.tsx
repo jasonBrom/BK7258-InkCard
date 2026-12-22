@@ -1,7 +1,8 @@
 import {ReactNode,useEffect,useRef,useState} from 'react'
 import {X,ArrowRight,Check,CircleAlert,Info,RefreshCw,UploadCloud,Usb,Wifi,Bluetooth,ShieldCheck,Unplug,Link2,LoaderCircle,ChevronRight} from 'lucide-react'
 import {Config,connectWeb,remembered,clearBrowserKey,Method} from './link'
-import {appJSON,BoardPort,connectNative,HostInfo} from './desktop'
+import {appJSON,BoardPort,connectNative} from './desktop'
+import {directIP,loadHost} from './hosts'
 import {Demo} from './demo'
 import {useCard,errorText} from './session'
 import {pageFor} from './protocol'
@@ -52,6 +53,7 @@ function Connect(){
   const {dev,a,previewing,isNative,install,setConnection,picking,setPicking}=useCard()
   const [choice,setChoice]=useState<Method>('serial')
   const [ip,target]=useState('')
+  const [lan,setLan]=useState('')
   const [port,choose]=useState('')
   const [ports,found]=useState<BoardPort[]>([])
   const [slot,select]=useState(-1)
@@ -65,10 +67,9 @@ function Connect(){
   useEffect(()=>{
     if(isNative){
       loadPorts()
-      try {
-        const last=JSON.parse(localStorage.getItem('ink.last')||'null') as HostInfo|null
-        if(last){select(last.slot);setChoice(last.method);if(last.method==='wifi')target(last.target)}
-      }catch{/* defaults */}
+      const {last,lan:router}=loadHost()
+      if(last){select(last.slot);setChoice(last.method)}
+      setLan(router);target(router)
     }else{
       if(!navigator.serial&&navigator.bluetooth)setChoice('bluetooth')
       remembered().then(k=>{select(k);has(k)}).catch(()=>bad('请允许浏览器使用本地存储，以便记住授权'))
@@ -102,7 +103,10 @@ function Connect(){
       {choice==='wifi'&&<><label>卡片 IP<input className="input" disabled={picking} value={ip} placeholder="从卡片的设备管理页查看" inputMode="decimal" onChange={e=>target(e.target.value)}/></label>
       <div className="soft"><strong>连不上路由器里的卡片？</strong><br/>
         4.0.2 起可在卡片「设置 → 临时直连」开启热点。电脑手动加入屏幕所示的 InkCard 网络，再填入地址。
-        <button type="button" className="btn btn-sm mt-2" disabled={picking} onClick={()=>{target('192.168.58.1');bad('')}}>填入直连地址</button>
+        <div className="flex flex-wrap gap-2 mt-2">
+          {lan&&<button type="button" className="btn btn-sm" disabled={picking} onClick={()=>{target(lan);bad('')}}>上次局域网</button>}
+          <button type="button" className="btn btn-sm" disabled={picking} onClick={()=>{target(directIP);bad('')}}>填入直连地址</button>
+        </div>
       </div></>}
       <label>授权方式<select className="select" disabled={picking} value={slot} onChange={e=>select(Number(e.target.value))}>
         <option value={-1}>首次连接 · 在卡片上授权</option>

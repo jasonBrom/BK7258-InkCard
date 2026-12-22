@@ -19,7 +19,7 @@ final class Identity {
     private final SharedPreferences prefs;
     Identity(Context context){prefs=context.getSharedPreferences("controller",Context.MODE_PRIVATE);}
     int slot(){return prefs.getInt("slot",-1);}
-    String host(){return prefs.getString("host","");}
+    String host(){return Channel.routerCandidate(null,prefs.getString("host",""),false);}
     boolean exists(){return prefs.contains("box");}
     void remember(int slot,String host)throws IOException{
         SharedPreferences.Editor edit=prefs.edit().putInt("slot",slot);

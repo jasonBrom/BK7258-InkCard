@@ -1,3 +1,4 @@
+import { rememberHost } from './hosts'
 import { Link, check,hex,unhex } from './protocol'
 import type { Config,ProgressUpdate } from './link'
 declare global {
@@ -19,6 +20,7 @@ export type BoardPort={Name:string,Known:boolean}
 export type Package={Version:number,Bytes:number,SHA256:string,Target:string,File:string}
 export const nativeLink=(info:HostInfo):Link=>({
   name:(info.method==='serial'?info.target:info.method==='wifi'?'Wi-Fi':'蓝牙')+' · '+(info.slot===4?'原配对':'槽位 '+(info.slot+1)),
+  onReady(air){rememberHost(info,air)},
   async exchange(q){check(q.length===192,'管理帧长度错误');return unhex(await invoke('Frame',hex(q)))},
   async close(){await invoke('Disconnect')}
 })
@@ -29,7 +31,6 @@ export async function connectNative(conf:Config,show:ProgressUpdate){
   },500)
   try{
     const info=await appJSON<HostInfo>('Connect',JSON.stringify(conf))
-    localStorage.setItem('ink.last',JSON.stringify(info))
     return nativeLink(info)
   }finally{pending=false;clearInterval(timer);show('')}
 }

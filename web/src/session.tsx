@@ -47,7 +47,7 @@ function useCardState(){
   const install=useCallback(async(link:Link)=>{
     const d=new Controller(link)
     let data:Air
-    try {data=await d.air()}catch(err){await link.close().catch(()=>{});throw err}
+    try {data=await d.air();link.onReady?.(data)}catch(err){await link.close().catch(()=>{});throw err}
     const old=current.current
     current.current=d;change(d)
     accept(data,d,true)

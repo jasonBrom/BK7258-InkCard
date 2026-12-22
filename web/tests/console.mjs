@@ -99,6 +99,60 @@ try{
       if(width===412&&key==='overview')await shot('mobile-web')
     }
   }
+  // Exercise the Windows dialog against a local bridge fixture. No radio,
+  // serial access, real controller identity or actual network switch.
+  await p.setViewportSize({width:940,height:660})
+  await p.addInitScript(()=>{
+    const lan='10.101.3.20',ap='192.168.58.1'
+    let target=''
+    if(!localStorage.getItem('ink.last')){
+      localStorage.setItem('ink.last',JSON.stringify({slot:4,method:'wifi',target:lan}))
+    }
+    window.mygo={async call(name,arg){
+      if(name==='Bridge.Current')return 'null'
+      if(name==='Bridge.Ports')return '[]'
+      if(name==='Bridge.Disconnect'||name==='Bridge.Pairing')return ''
+      if(name==='Bridge.Connect'){
+        const conf=JSON.parse(arg)
+        target=conf.target
+        return JSON.stringify({method:conf.method,slot:conf.slot,target})
+      }
+      if(name==='Bridge.Frame'){
+        if(target!==lan&&target!==ap)throw Error('模拟握手中断')
+        const frame=new Uint8Array(192)
+        frame.set([68,0,0,1,2,0,4,0])
+        new DataView(frame.buffer).setUint32(16,target===ap?8192:256,true)
+        frame.set(new TextEncoder().encode(target),80)
+        return Array.from(frame,x=>x.toString(16).padStart(2,'0')).join('')
+      }
+      throw Error('Unrecognized method '+name)
+    }}
+  })
+  await p.goto('http://127.0.0.1:45293/',{waitUntil:'networkidle'})
+  await button('连接设备').click()
+  const ip=p.getByLabel('卡片 IP')
+  assert.equal(await ip.inputValue(),'10.101.3.20')
+  await button('填入直连地址').click()
+  assert.equal(await ip.inputValue(),'192.168.58.1')
+  await button('上次局域网').click()
+  assert.equal(await ip.inputValue(),'10.101.3.20')
+  await ip.fill('10.22.33.44')
+  await confirm('连接设备')
+  await p.getByText('模拟握手中断',{exact:false}).waitFor()
+  await confirm('返回')
+  await button('连接设备').click()
+  assert.equal(await ip.inputValue(),'10.101.3.20')
+  await button('填入直连地址').click()
+  await confirm('连接设备')
+  await button('管理连接').click()
+  await confirm('断开连接')
+  await p.reload({waitUntil:'networkidle'})
+  await button('连接设备').click()
+  assert.equal(await ip.inputValue(),'10.101.3.20')
+  assert.equal(await p.getByLabel('授权方式').inputValue(),'4')
+  await confirm('连接设备')
+  await button('管理连接').waitFor()
+  console.log('PASS desktop dialog / AP switch, failed handshake, saved LAN and original slot on reload')
   assert.deepEqual(errors,[])
   console.log('PASS console / 64 layouts / demo actions, offline TF, book aspect, game, NFC, task and reset guards')
 } finally{

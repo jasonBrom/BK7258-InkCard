@@ -45,6 +45,14 @@ public final class CardTest {
         for(String addr:new String[]{"example.com","127.0.0.1","0.0.0.0","::1","10.1.1.1000","10.1.1.000","224.1.2.3","8.8.8.8"})
             block(()->Channel.local(addr));
         require(Channel.local("192.168.3.101").isSiteLocalAddress(),"private address");
+        String router="192.168.3.101", relay="10.0.2.2";
+        assert Channel.routerCandidate(null,router,false).equals(router);
+        assert Channel.routerCandidate(relay,router,false).equals(relay);
+        assert Channel.routerCandidate(null,Channel.DIRECT,true).isEmpty();
+        assert Channel.routerCandidate(Channel.DIRECT,router,true).isEmpty();
+        assert Channel.routerCandidate(null,Channel.DIRECT,false).isEmpty();
+        assert Channel.routerCandidate(null,"",false).isEmpty();
+        assert Channel.routerCandidate("", "8.8.8.8",false).isEmpty();
     }
     static final class Disk implements Link {
         int closes,commits;boolean error;

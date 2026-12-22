@@ -12,6 +12,11 @@ x.dataset.test="checking"
  const pause=()=>new Promise(r=>setTimeout(r,160))
  const names=['设备总览','相框','电子书','游戏模块','气体实验室','NFC 标签','设备设置','固件升级']
  if((await window.mygo.call('Bridge.Current'))!=='null')throw Error('Bridge.Current')
+ const marker='ink.test.storage'
+ try{
+  localStorage.setItem(marker,'ready')
+  if(localStorage.getItem(marker)!=='ready')throw Error('WebView 无法记录本机偏好')
+ }finally{localStorage.removeItem(marker)}
  if(!document.querySelector('.modelFrame'))throw Error('缺少模型')
  for(const [i,el] of [...document.querySelectorAll('nav a')].entries()){
   el.click()
