@@ -1,0 +1,16 @@
+{
+  "face": "MiSans",
+  "sources": {
+    "Medium": "b03e98374e971594b0b7a9706d0704241f76e1b88556cdda79c5039ef8a638d1",
+    "Demibold": "209bc982dda59dc05f6dda1c6145b91dea8fd24a28f903fe7f009313b06dc8e3"
+  },
+  "count": 29549,
+  "extra": 1896,
+  "bytes": 2127528,
+  "bitmap_sha256": "b761c1e8c276b0b3a6de18e1d2296501a5346f71c1161b53b2abebeafe501993",
+  "digits_sha256": "5eceaff4e058aaef4d292c58bc4358ffd680406039be7f97769946a83858c1fb",
+  "missing_in_main_font": [
+    "U+9FF0\u2013U+9FFF",
+    "U+4DB6\u2013U+4DBF"
+  ]
+}

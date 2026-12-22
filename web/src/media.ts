@@ -1,0 +1,124 @@
+import {readGame} from "./game"
+import {check,crc32,encoder,put,str,u16,u32,Type,LIMIT} from './protocol'
+
+// Files accepted by control_file.inc. The name on the PC is never used
+// as a TF path. Preserve the original UTF-8 bytes for book and cover CRCs.
+export function validate(t:Type,b:Uint8Array){
+  check(b.length>0&&b.length<=LIMIT[t],'文件为空或超过上限')
+  const tag=str(b.subarray(0,4))
+  switch(t){
+    case 1:
+      check(b.length===48012&&tag==='BKG1'&&u16(b,4)===480&&u16(b,6)===800&&crc32(b.subarray(12))===u32(b,8),'需要 480 × 800 的 BKG1 图像')
+      break
+    case 2:{
+      let s=''
+      try{s=new TextDecoder('utf-8',{fatal:true}).decode(b)}catch{throw new Error('请先将文本另存为 UTF-8')}
+      check(!!s.trim()&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(s),'文本为空或含有不支持的控制字符')
+      break
+    }
+    case 3:{
+      check(b.length>=28&&tag==='ICV1'&&crc32(b.subarray(8))===u32(b,4),'书封文件校验失败')
+      const w=u16(b,20),h=u16(b,22)
+      check(w<=384&&h<=400&&!!w===!!h&&b[24]>0&&b[24]<=120&&b[25]<=72&&!b[26]&&!b[27]&&b.length===28+b[24]+b[25]+Math.ceil(w/8)*h,'书封尺寸或书名格式不正确')
+      break
+    }
+    case 4:readGame(b);break
+    case 5:{
+      const text=new TextDecoder('utf-8',{fatal:true}).decode(b)
+      check(!/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u{10000}-\u{10FFFF}]/u.test(text)&&!/^http:\/\//i.test(text),'请使用单行可见文字或 HTTPS 链接')
+      if (text.startsWith('https://')){
+        const host=text.slice(8).split(/[/?#]/)[0]
+        check(/^[!-~]+$/.test(text)&&!text.includes('\\')&&host.split('.').every(x=>/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/i.test(x)),'请使用完整的 HTTPS 域名，不带端口和空格')
+      }else check(b.length<=38,'普通文本最多 38 个 UTF-8 字节')
+      break
+    }
+    case 6:
+      check((b.length===2141&&tag==='ICM3'&&b[5]===0&&u16(b,6)===2001||b.length===356&&tag==='ICL1'&&b[5]===10&&b[6]===98&&b[7]===1)&&b[4]>=2&&b[4]<=4&&crc32(b.subarray(0,b.length-4))===u32(b,b.length-4),'需要带有输出标签和 CRC 的 ICM3 或 ICL1 模型包。原始博世配置请先用桌面实验室打包')
+      modelLabels(b)
+  }
+  return b
+}
+export function makePhoto(pixels:Uint8Array) {
+  check(pixels.length===48000,'图片像素数不对')
+  const b=new Uint8Array(48012)
+  b.set([66,75,71,49,224,1,32,3]);put(b,8,crc32(pixels));b.set(pixels,12)
+  return b
+}
+export function makeJacket(book:Uint8Array,title:string,author:string,art?:{pixels:Uint8Array,w:number,h:number}){
+  const t=encoder.encode(title.trim()),a=encoder.encode(author.trim())
+  check(t.length>0&&t.length<=120&&a.length<=72&&!/[\x00-\x1f]/.test(title+author),'请缩短书名或作者，且不要换行')
+  const b=new Uint8Array(28+t.length+a.length+(art?.pixels.length||0))
+  b.set(encoder.encode('ICV1'))
+  put(b,8,book.length);put(b,12,crc32(book.subarray(0,512)));put(b,16,crc32(book))
+  if(art){
+    const view=new DataView(b.buffer)
+    view.setUint16(20,art.w,true);view.setUint16(22,art.h,true)
+    b.set(art.pixels,28+t.length+a.length)
+  }
+  b[24]=t.length;b[25]=a.length;b.set(t,28);b.set(a,28+t.length)
+  put(b,4,crc32(b.subarray(8)))
+  return validate(3,b)
+}
+export function halftone(rgba:Uint8ClampedArray,w:number,h:number,contrast=1,mode:'dither'|'solid'='dither'){
+  check(rgba.length===w*h*4&&w>0&&h>0,'像素缓冲区尺寸错误')
+  const stride=Math.ceil(w/8)
+  const b=new Uint8Array(stride*h).fill(255)
+  let row=new Float32Array(w+2)
+  for(let y=0;y<h;y++){
+    const next=new Float32Array(w+2)
+    for(let x=0;x<w;x++){
+      const i=(x+y*w)*4
+      const alpha=rgba[i+3]/255
+      const l=(rgba[i]*.2126+rgba[i+1]*.7152+rgba[i+2]*.0722)*alpha+255*(1-alpha)
+      const v=Math.max(0,Math.min(255,(l-128)*contrast+128))+row[x+1]
+      if(v<128)b[y*stride+(x>>3)]&=~(128>>(x&7))
+      if(mode==='dither'){
+        const error=(v-(v<128?0:255))/16
+        row[x+2]+=error*7;next[x]+=error*3;next[x+1]+=error*5;next[x+2]+=error
+      }
+    }
+    row=next
+  }
+  return b
+}
+export async function picture(file:File,book=false,fit:'fit'|'fill'='fit',contrast=1,mode:'dither'|'solid'='dither') {
+  check(file.size<=24*1024*1024&&/^image\/(png|jpeg|webp|bmp)$/.test(file.type),'请选择不超过 24 MB 的 PNG、JPEG、WebP 或 BMP 图片')
+  const bmp=await createImageBitmap(file)
+  try{
+    check(bmp.width*bmp.height<=50000000,'请先缩小图片')
+    const scale=(fit==='fit'||book?Math.min:Math.max)((book?384:480)/bmp.width,(book?400:800)/bmp.height)
+    const dw=Math.max(1,Math.round(scale*bmp.width)),dh=Math.max(1,Math.round(scale*bmp.height))
+    const w=book?dw:480,h=book?dh:800
+    const cvs=document.createElement('canvas');cvs.width=w;cvs.height=h
+    const c=cvs.getContext('2d',{willReadFrequently:true})!
+    c.fillStyle='white';c.fillRect(0,0,w,h)
+    c.imageSmoothingQuality='high';c.drawImage(bmp,Math.round((w-dw)/2),Math.round((h-dh)/2),dw,dh)
+    return {w,h,pixels:halftone(c.getImageData(0,0,w,h).data,w,h,contrast,mode)}
+  }finally{bmp.close()}
+}
+export function drawBits(canvas:HTMLCanvasElement,b:Uint8Array,w:number,h:number){
+  const ctx=canvas.getContext('2d')!;canvas.width=w;canvas.height=h
+  const image=ctx.createImageData(w,h);const stride=Math.ceil(w/8)
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const c=b[stride*y+(x>>3)]&(128>>(x&7))?255:0,i=(x+y*w)*4
+    image.data[i]=c;image.data[i+1]=c;image.data[i+2]=c;image.data[i+3]=255
+  }
+  ctx.putImageData(image,0,0)
+}
+export function humanSize(n:number){
+  return n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KiB':(n/1048576).toFixed(2)+' MiB'
+}
+
+export function modelLabels(b:Uint8Array){
+  const labels:string[]=[]
+  for(let i=0;i<4;i++){
+    const bytes=b.slice(8+i*32,40+i*32)
+    if(i>=b[4]){check(!bytes.some(Boolean),'保留的模型名称字段应为空');continue}
+    const end=bytes.indexOf(0)
+    check(end>0&&!bytes.subarray(end).some(Boolean),'模型名称未正确结束')
+    const title=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes.subarray(0,end))
+    check(title===title.trim()&&/^[ -~\u4e00-\u9fff]{1,10}$/.test(title)&&!labels.includes(title),'模型标签无效或重复')
+    labels.push(title)
+  }
+  return labels
+}

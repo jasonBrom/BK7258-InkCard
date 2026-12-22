@@ -1,0 +1,449 @@
+#include "book.h"
+#include "ink_wrap.h"
+#include "badge_core.h"
+#include "storage.h"
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+#ifdef BOOK_HOST_TEST
+#include <stdlib.h>
+#define psram_malloc malloc
+#define psram_free free
+#else
+#include <os/mem.h>
+#endif
+
+enum { MAX_FILE = 2 * 1024 * 1024, SMALL_ROWS = 16, BIG_ROWS = 13, LINE_BYTES = BOOK_LINE_CAP };
+static const char *const slots[] = {"BOOK0.BIN", "BOOK1.BIN"};
+#define BOOK_MAGIC UINT32_C(0x314b4d42)
+
+typedef struct {
+    uint32_t magic, generation, size, fingerprint;
+    uint32_t position, bookmark, large, crc;
+} record_t;
+
+static struct {
+    char *allocation;
+    uint8_t *extra;
+    unsigned extra_count;
+    bool has_rare,has_marks;
+    const uint8_t *data;
+    uint32_t *pages,*headings;
+    unsigned capacity,sections;
+    bool no_index,indexed;
+    unsigned first, page, total;
+    uint32_t media_epoch;
+    int source_size, slot;
+    bool dirty, detached, backward;
+    record_t pos, saved;
+    const char *error;
+} reader;
+#include "book_supplement.inc"
+
+
+static unsigned rune_bytes(uint8_t first)
+{
+    if (first < 0x80) return 1;
+    if (first < 0xe0) return 2;
+    if (first < 0xf0) return 3;
+    return 4;
+}
+
+/* Validate once at open. Every page and bookmark subsequently refers to a
+ * code point boundary in this immutable buffer, never to a display glyph. */
+static bool check_text(const uint8_t *data, unsigned length,unsigned *breaks,bool track)
+{
+    bool visible = false;
+    for (unsigned i = 0; i < length;) {
+        uint8_t c = data[i];
+        if (c < 0x80) {
+            if ((c < 32 && c != '\r' && c != '\n' && c != '\t') || c == 127) return false;
+            if (c > 32) visible = true;
+            if(c=='\n' || c=='\r')++*breaks;
+            i++;
+            continue;
+        }
+        if (c < 0xc2 || c > 0xf4) return false;
+        unsigned bytes = rune_bytes(c);
+        if (length - i < bytes) return false;
+        for (unsigned j = 1; j < bytes; j++)
+            if ((data[i + j] & 0xc0) != 0x80) return false;
+        uint8_t second = data[i+1];
+        if ((c == 0xe0 && second < 0xa0) || (c == 0xed && second >= 0xa0) ||
+            (c == 0xf0 && second < 0x90) || (c == 0xf4 && second >= 0x90)) return false;
+        /* Ordinary three-byte CJK cannot be a line break, space or
+         * variation selector. Avoid decoding the same scalar twice. */
+        if(c>=0xe4 && c<=0xe9){visible=true;i+=3;continue;}
+        unsigned scalar=ink_scalar(data+i);
+        if(track && (c==0xcc || c==0xcd))reader.has_marks=true;
+        if(track && scalar>=0x20000 && scalar<=0x323af)reader.has_rare=true;
+        if(ink_break(scalar))++*breaks;
+        if(!ink_ignorable(scalar) && !ink_separator(scalar) && !ink_break(scalar))visible=true;
+        i += bytes;
+    }
+    return visible;
+}
+
+bool book_valid_file(const uint8_t *data,unsigned n)
+{
+    if(!data || !n || n>MAX_FILE)return false;
+    unsigned at=n>=3 && !memcmp(data,"\xef\xbb\xbf",3)?3u:0u,breaks=0;
+    return check_text(data+at,n-at,&breaks,false);
+}
+static bool valid_text(const uint8_t *data,unsigned length,unsigned *breaks)
+{return check_text(data,length,breaks,true);}
+#include "book_card.inc"
+
+/* Use the same wrapping code for measurement and emission. A newline exactly
+ * after a full row belongs to that row; a second newline creates a blank row. */
+static unsigned line_end(unsigned at, char *line)
+{
+    const uint8_t *text = reader.data;
+    unsigned limit = reader.pos.large ? 26 : 34;
+    unsigned used = 0, bytes = 0, begin = at;
+    while (at < reader.pos.size) {
+        uint8_t c = text[at];
+        if (c == '\n' || c == '\r') {
+            at++;
+            if (c == '\r' && at < reader.pos.size && text[at] == '\n') at++;
+            break;
+        }
+        if(c==0xe2 && ink_break(ink_scalar(text+at))){at+=3;break;}
+        if((c==0xc2 || c==0xe2 || c==0xef || c==0xf0 || c==0xf3) && ink_ignorable(ink_scalar(text+at))){
+            at+=rune_bytes(c);
+            /* The invisible input has no corresponding bytes in line.
+             * Do not carry text backwards across this boundary. */
+            begin=at;
+            continue;
+        }
+        unsigned n=rune_bytes(c);
+        unsigned joined=reader.has_marks?ink_join_marks(text+at,text+reader.pos.size,&n):0;
+        unsigned span = c == '\t' ? 2 - used % 2 : (c < 0x80 && !joined ? 1 : 2);
+        if (used + span > limit) {
+            unsigned cols;
+            unsigned carry = ink_wrap_suffix(text+begin, at-begin, text+at, &cols);
+            at -= carry;
+            if (line) bytes -= carry;
+            break;
+        }
+        if (line) {
+            if(joined)bytes+=ink_emit_bmp((uint8_t*)line+bytes,joined);
+            else if (c == '\t') {
+                memset(line + bytes, ' ', span);
+                bytes += span;
+            } else {
+                memcpy(line + bytes, text + at, n);
+                bytes += n;
+            }
+        }
+        at += n;
+        if(joined)begin=at; /* Raw offsets now differ from emitted bytes. */
+        used += span;
+    }
+    if (line) line[bytes] = '\0';
+    return at;
+}
+
+static unsigned page_at(unsigned offset)
+{
+    unsigned lo = 0, hi = reader.total;
+    while (hi - lo > 1) {
+        unsigned mid = lo + (hi - lo) / 2;
+        if (reader.pages[mid] <= offset) lo = mid;
+        else hi = mid;
+    }
+    return lo;
+}
+static void locate(unsigned offset)
+{
+    reader.page = page_at(offset);
+    reader.pos.position = offset;
+}
+
+#include "book_contents.inc"
+
+static uint32_t layout_generation;
+uint32_t book_generation(void){return layout_generation;}
+static void paginate(void)
+{
+    ++layout_generation;
+    unsigned rows = reader.pos.large ? BIG_ROWS : SMALL_ROWS;
+    unsigned at = reader.first;
+    reader.total = 0;
+    while (at < reader.pos.size) {
+        if(reader.total>=reader.capacity){reader.error="分页索引已满";break;}
+        reader.pages[reader.total++] = at;
+        for (unsigned row = 0; row < rows && at < reader.pos.size; row++){
+            /* Empty lines carry no heading. Consume exactly one logical
+             * break, including CR+LF, without entering the wrapper. */
+            if(reader.data[at]=='\n'){++at;continue;}
+            if(reader.data[at]=='\r'){
+                if(++at<reader.pos.size && reader.data[at]=='\n')++at;
+                continue;
+            }
+            if(!reader.indexed && !reader.no_index)chapter_check(at);
+            at = line_end(at, NULL);
+        }
+    }
+    reader.indexed=true;
+    locate(reader.pos.position);
+}
+
+static uint32_t checksum(const record_t *record)
+{
+    return badge_crc32(record, offsetof(record_t, crc));
+}
+
+static bool usable_offset(unsigned position)
+{
+    return position >= reader.first && position < reader.pos.size &&
+           (reader.data[position] & 0xc0) != 0x80;
+}
+
+static void restore(void)
+{
+    record_t record;
+    for (int slot = 0; slot < 2; slot++) {
+        int size = storage_size(slots[slot]);
+        if (size == -1) continue;
+        if (size < 0) {
+            reader.error = "进度读取失败";
+            continue;
+        }
+        if (size != (int)sizeof(record) || !storage_read(slots[slot], &record, sizeof(record)) ||
+            record.magic != BOOK_MAGIC || record.crc != checksum(&record)) continue;
+        if (reader.slot < 0 || (int32_t)(record.generation - reader.saved.generation) > 0) {
+            reader.slot = slot;
+            reader.saved = record;
+        }
+    }
+    if (reader.slot < 0) return;
+    const record_t *a = &reader.saved;
+    reader.pos.generation = a->generation;
+    if (a->size == reader.pos.size && a->fingerprint == reader.pos.fingerprint &&
+        a->large <= 1 && usable_offset(a->position) &&
+        (a->bookmark == UINT32_MAX || usable_offset(a->bookmark)))
+        reader.pos = *a;
+}
+
+static bool save(void)
+{
+    /* The current book is already in PSRAM. Even after removal the reader
+     * stays usable, but must not overwrite another card's saved position. */
+    reader.dirty=false;
+    if(reader.media_epoch!=card_change_count())book_detach();
+    if(reader.detached || (!reader.allocation && reader.source_size != -1))return false;
+    int next = reader.slot == 0 ? 1 : 0;
+    record_t record = reader.pos, check;
+    record.generation++;
+    record.crc = checksum(&record);
+    storage_read_begin();
+    bool match=storage_size("BOOK.TXT")==reader.source_size &&
+        (reader.slot<0 || (storage_read(slots[reader.slot],&check,sizeof(check)) &&
+            !memcmp(&check,&reader.saved,sizeof(check))));
+    storage_read_end();
+    /* Keep write and verification on fresh mounts. Never let a cached
+     * filesystem sector stand in for the independent verification read. */
+    if (!match || reader.media_epoch!=card_change_count() ||
+        !storage_write(slots[next], &record, sizeof(record)) ||
+        reader.media_epoch!=card_change_count() ||
+        !storage_read(slots[next], &check, sizeof(check)) ||
+        memcmp(&record, &check, sizeof(check)) != 0) {
+        reader.error = "进度未写入";
+        return false;
+    }
+    reader.saved = reader.pos = record;
+    reader.slot = next;
+    reader.error = NULL;
+    return true;
+}
+
+static const char *load_text(int length)
+{
+    if (length == -1) return "未找到 BOOK.TXT";
+    if (length < 0) return "TF 卡不可用";
+    if (length == 0) return "文件为空";
+    if (length > MAX_FILE) return "文件超过 2 MiB";
+    unsigned bytes = (unsigned)length;
+    char *allocation = psram_malloc(bytes);
+    if (!allocation) return "阅读内存不足";
+    uint8_t *text=(uint8_t *)allocation;
+    if (!storage_read("BOOK.TXT", text, bytes)) {
+        psram_free(allocation);
+        return "书籍读取失败";
+    }
+    unsigned first = bytes >= 3 && memcmp(text, "\xef\xbb\xbf", 3) == 0 ? 3 : 0;
+    unsigned breaks=0;
+    if (!valid_text(text + first, bytes - first,&breaks)) {
+        psram_free(allocation);
+        return "请使用 UTF-8 文本";
+    }
+    /* A wrapped row consumed >=25 cells before carrying <=8 to the
+     * next line. Each source byte accounts for at most two cells (tab).
+     * Eight bytes is a conservative lower bound per non-break full row.
+     * An explicit break can be one byte; count each individually. */
+    unsigned max_rows=breaks+(bytes-breaks)/8u+1u;
+    if(max_rows>bytes)max_rows=bytes;
+    reader.capacity=(max_rows+BIG_ROWS-1u)/BIG_ROWS;
+    reader.pages=psram_malloc(reader.capacity*sizeof(uint32_t));
+    if(!reader.pages){psram_free(allocation);return "阅读内存不足";}
+    reader.first = first;
+    reader.pos.size = bytes;
+    reader.allocation = allocation;
+    reader.data = text;
+    return NULL;
+}
+
+void book_open(void)
+{
+    book_close();
+    reader.slot = -1;
+    reader.media_epoch=card_change_count();
+    storage_read_begin();
+    reader.source_size = storage_size("BOOK.TXT");
+    reader.error = load_text(reader.source_size);
+    if (!reader.allocation) {
+        /* No fallback text or stale bookmarks without a valid volume. */
+        storage_read_end();
+        return;
+    }
+    reader.pos.magic = BOOK_MAGIC;
+    reader.pos.fingerprint = badge_crc32(reader.data, reader.pos.size);
+    if(reader.allocation)card_verify_open(reader.pos.fingerprint);
+    reader.pos.position = reader.first;
+    reader.pos.bookmark = UINT32_MAX;
+    if(reader.has_rare && reader.allocation)load_extra();
+    if (!reader.error) restore();
+    storage_read_end();
+    paginate();
+    if(reader.media_epoch!=card_change_count())book_detach();
+}
+
+bool book_pending(void){return reader.dirty;}
+bool book_flush(void){return !reader.dirty || save();}
+void book_detach(void)
+{
+    if(!reader.total)return;
+    reader.dirty=false;
+    if(!reader.detached)++layout_generation;
+    reader.detached=true;
+    reader.error="换卡后请重开";
+}
+void book_close(void)
+{
+    (void)book_flush();
+    if(reader.extra)psram_free(reader.extra);
+    if(reader.headings)psram_free(reader.headings);
+    if(reader.allocation){
+        psram_free(reader.pages);
+        psram_free(reader.allocation);
+    }
+    ++layout_generation;
+    memset(&reader, 0, sizeof(reader));
+}
+
+void book_turn_deferred(int delta)
+{
+    if (!reader.total) return;
+    int64_t next = (int64_t)reader.page + delta;
+    if (next < 0) next = 0;
+    if (next >= reader.total) next = reader.total - 1;
+    if ((unsigned)next == reader.page) return;
+    reader.backward=(unsigned)next<reader.page;
+    reader.page = (unsigned)next;
+    reader.pos.position = reader.pages[reader.page];
+    reader.dirty=!reader.detached && (reader.allocation || reader.source_size==-1);
+}
+
+void book_turn(int delta)
+{
+    book_turn_deferred(delta);
+    (void)book_flush();
+}
+
+void book_resize_deferred(void)
+{
+    if (!reader.total) return;
+    reader.pos.large = !reader.pos.large;
+    paginate();
+    reader.dirty=!reader.detached && (reader.allocation || reader.source_size==-1);
+}
+void book_resize(void)
+{
+    book_resize_deferred();
+    (void)book_flush();
+}
+
+bool book_mark(void)
+{
+    if (!reader.total) return false;
+    uint32_t old = reader.pos.bookmark;
+    reader.pos.bookmark = reader.pos.position;
+    if (save()) return true;
+    reader.pos.bookmark = old;
+    return false;
+}
+
+bool book_jump_deferred(void)
+{
+    if (!reader.total) return false;
+    if (reader.pos.bookmark == UINT32_MAX) {
+        if (reader.allocation || reader.source_size == -1) reader.error = "尚未保存书签";
+        return false;
+    }
+    locate(reader.pos.bookmark);
+    reader.dirty=!reader.detached && (reader.allocation || reader.source_size==-1);
+    return true;
+}
+bool book_jump(void)
+{
+    if(!book_jump_deferred())return false;
+    (void)book_flush();
+    return true;
+}
+
+unsigned book_page(void) { return reader.total ? reader.page + 1 : 0; }
+unsigned book_total(void) { return reader.total; }
+bool book_large(void) { return reader.pos.large != 0; }
+bool book_external(void) { return reader.allocation != NULL; }
+const char *book_error(void) { return reader.error; }
+
+void book_lines(void (*emit)(unsigned row, const char *utf8))
+{
+    if (!reader.total || !emit) return;
+    unsigned at = reader.pages[reader.page];
+    unsigned rows = reader.pos.large ? BIG_ROWS : SMALL_ROWS;
+    char line[LINE_BYTES];
+    for (unsigned row = 0; row < rows && at < reader.pos.size; row++) {
+        at = line_end(at, line);
+        emit(row, line);
+    }
+}
+
+bool book_plan(book_plan_t *next)
+{
+    if(!next || reader.total<2 || reader.detached)return false;
+    unsigned i=reader.page;
+    if(i && (reader.backward || i+1==reader.total))--i;
+    else ++i;
+    unsigned end=i+1==reader.total?reader.pos.size:reader.pages[i+1];
+    unsigned at=reader.pages[i];
+    if(at>=end || end>reader.pos.size || !usable_offset(at))return false;
+    /* Skip expensive lookahead through pathological runs of invisible
+     * characters. Normal mixed non-BMP text needs at most 16 * 70 bytes. */
+    if(end-at>4096u)return false;
+    *next=(book_plan_t){layout_generation,i+1,at,end,0};
+    return true;
+}
+bool book_plan_line(book_plan_t *next,char text[BOOK_LINE_CAP])
+{
+    if(!next || !text || next->generation!=layout_generation ||
+       !next->target || next->target>reader.total || next->at>=next->end ||
+       next->end>reader.pos.size || next->row>=(reader.pos.large?BIG_ROWS:SMALL_ROWS) ||
+       !usable_offset(next->at))return false;
+    unsigned off=line_end(next->at,text);
+    if(off<=next->at || off>next->end)return false;
+    next->at=off;
+    ++next->row;
+    return true;
+}

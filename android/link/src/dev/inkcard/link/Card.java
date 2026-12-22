@@ -1,0 +1,175 @@
+package dev.inkcard.link;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.zip.CRC32;
+
+/** Management records shared with firmware/project/ap/control*. All I/O is
+ * serialized by the caller, including the complete lifetime of a TF transfer. */
+final class Card {
+    static final int PHOTO=1, BOOK=2, COVER=3, GAME=4, NFC=5, MODEL=6, AIR=7, CLIMATE=8;
+    static final int[] LIMIT={0,48012,2*1024*1024,19420,256,48,2141,4*1024*1024,4*1024*1024};
+    static final String[] PAGES={"空气质量","我的相框","小智助手","电子书","气体识别","连接状态","游戏","功能与设置"};
+    static final String[] ERR={"","卡片正忙，请先回到空气主页","参数与固件不匹配","未检测到 TF 卡","未找到文件",
+        "内容、长度或 CRC 未通过校验","TF 卡读写失败，请检查空间","文件或会话已改变，请重新读取","请接入 USB 供电",
+        "请在卡片上确认，或先将小智切换到按键模式","卡片暂存空间不足","参数越界","设备操作超时，请先核对结果",
+        "授权名额已满，请在卡片上管理授权","当前固件不支持此操作","文件已存在或其他客户端正在传输"};
+    interface Link extends AutoCloseable {
+        byte[] exchange(byte[] request) throws Exception;
+        void close();
+    }
+    interface Progress { void tick(int done,int total) throws Exception; }
+    final Link link;
+    Card(Link link){this.link=link;}
+    static void require(boolean ok,String reason)throws IOException{if(!ok)throw new IOException(reason);}
+    static byte[] utf(String s){return s.getBytes(StandardCharsets.UTF_8);}
+    static String string(byte[] a,int start,int count){
+        int end=start;while(end<start+count&&a[end]!=0)end++;
+        return new String(a,start,end-start,StandardCharsets.UTF_8);
+    }
+    static String strict(byte[] a,int start,int count)throws IOException {
+        return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(a,start,count)).toString();
+    }
+    static void copy(byte[] dest,int at,byte[] src){System.arraycopy(src,0,dest,at,src.length);}
+    static int u(byte[] a,int i){return a[i]&255;}
+    static int word(byte[] a,int i){return u(a,i)|(u(a,i+1)<<8);}
+    static int get(byte[] a,int i){return word(a,i)|(word(a,i+2)<<16);}
+    static long unsigned(int n){return n&0xffffffffL;}
+    static void put(byte[] a,int i,int n){for(int j=0;j<4;j++)a[i+j]=(byte)(n>>>(j*8));}
+    static void be(byte[] a,int i,int n){put(a,i,Integer.reverseBytes(n));}
+    static int big(byte[] a,int i){return Integer.reverseBytes(get(a,i));}
+    static int crc(byte[] a,int i,int n){CRC32 c=new CRC32();c.update(a,i,n);return(int)c.getValue();}
+    static int crc(byte[] a){return crc(a,0,a.length);}
+    static String ver(int code){return (code>>>16)+"."+(code>>>8&255)+"."+(code&255);}
+    static String fmt(String format,Object...values){return String.format(Locale.ROOT,format,values);}
+    static byte[] packet(int op,int type,int index){
+        byte[] d=new byte[192];d[0]='D';d[1]=(byte)op;d[2]=(byte)type;d[3]=(byte)index;return d;
+    }
+    static void checkError(int code,String[] messages)throws IOException{
+        if(code!=0)throw new IOException(code<messages.length?messages[code]:"设备操作失败（"+code+"）");
+    }
+    static final class ShortUsbFrame extends IOException {
+        ShortUsbFrame(){super("USB 未完整应答，请核对配对槽位或打开设备管理");}
+    }
+    static boolean canReplay(byte[] q){
+        return (q[0]=='D'&&(q[1]==0||q[1]==3||q[1]==5||q[1]==8))||
+               (q[0]=='J'&&(q[1]==0||q[1]==3));
+    }
+    byte[] send(byte[] q)throws Exception {
+        byte[] a;
+        for(int attempt=0;;attempt++){
+            try{a=link.exchange(q);break;}
+            catch(ShortUsbFrame e){
+                if(attempt>=2||!canReplay(q))throw e;
+                Thread.sleep(180);
+            }
+        }
+        require(a.length==192&&a[0]==q[0]&&a[2]==q[1],"设备应答与请求不符");
+        if(q[0]=='D')require(a[3]==1,"管理协议版本不匹配");
+        if(q[0]=='J')require("INKJOB01".equals(string(a,176,8))&&a[184]==17,"采集协议版本不匹配");
+        checkError(u(a,1),q[0]=='J'?Capture.WHY:ERR);
+        return a;
+    }
+    static final class Air {
+        final byte[] raw;
+        final int firmware,seq,flags,view,page,volts,voice,qnh;
+        final String ip;
+        final boolean power,charging,beacon,paused;
+        Air(byte[] a)throws IOException {
+            require(a!=null&&a.length==192&&get(a,4)>>>16==4&&u(a,64)<8,"请使用山岚 4.x 显示固件");
+            raw=a;firmware=get(a,4);seq=get(a,8);flags=get(a,16);page=u(a,64);view=u(a,65);
+            volts=get(a,24);ip=string(a,80,16);voice=u(a,69);beacon=a[68]!=0;qnh=get(a,72);
+            power=(a[20]&1)!=0;charging=(a[20]&3)==3;paused=(flags&64)!=0;
+        }
+        boolean fresh(){return unsigned(get(raw,12))<20000;}
+        boolean valid(int bit){return fresh()&&(flags&(1<<bit))!=0;}
+        String metric(int i){
+            final int[] bit={2,0,0,0,5,3,4,1},at={44,28,32,36,56,48,52,40};
+            if(!valid(bit[i]))return "—";
+            int x=get(raw,at[i]);
+            switch(i){
+                case 0:return ""+Math.round(x/10f);
+                case 1:case 2:case 3:return fmt("%.1f",x/100.0);
+                case 7:return fmt("%.1f",x/1000.0);
+                default:return ""+x;
+            }
+        }
+        String screen(){
+            switch(view){
+                case 1:return "空气趋势";case 7:return "设置";case 25:return "海拔计";
+                case 36:return "Home Assistant";case 37:return "设备管理";case 38:return "等待确认";
+                default:return PAGES[page];
+            }
+        }
+        boolean mayLeavePairing(){return view==37 && raw[181]==1;}
+        String ownerStatus(){
+            if(mayLeavePairing())return "已连上设备管理，点此返回空气主页";
+            return raw[181]==2?"有配对申请，请先在卡片上核对":"在卡片上按住中键 2 秒回到空气主页";
+        }
+        String supply(){
+            return (volts>=1500&&volts<=5000?fmt("%.2f V   ",volts/1000.0):"")+(charging?"充电中":power?"USB 供电":"电池供电");
+        }
+    }
+    Air air()throws Exception{return new Air(send(packet(0,0,0)));}
+    void action(int target,int param)throws Exception{send(packet(1,target,param));}
+    void setting(int kind,int...args)throws Exception{
+        require(kind>=1&&kind<=7&&args.length==(kind>4?0:kind==4?4:1),"设置字段错误");
+        byte[] q=kind>4?packet(11,kind-4,0):packet(2,kind,kind<=2?args[0]:0);
+        if(kind>4)copy(q,16,utf("CONFIRM"));
+        else if(kind>2)for(int i=0;i<args.length;i++)put(q,4+i*4,args[i]);
+        send(q);
+    }
+    static final class Index {
+        final byte[] raw;
+        Index(byte[] d){raw=d;}
+        int size(int type){return get(raw,32+type*4);}
+        boolean has(int type,int slot){
+            if(type!=PHOTO&&type!=GAME)return size(type)>0;
+            return (raw[(type==PHOTO?16:30)+(slot>>3)]&(1<<(slot&7)))!=0;
+        }
+        int free(int type){for(int i=0;i<slots(type);i++)if(!has(type,i))return i;return -1;}
+    }
+    Index list()throws Exception{return new Index(send(packet(3,0,0)));}
+    static int slots(int t){return t==PHOTO?100:t==GAME?16:1;}
+    static String file(int type,int slot){
+        String[] names={"",slot==0?"BADGE.BIN":fmt("IMG%03d.BIN",slot),"BOOK.TXT","BOOK.ICV",
+            fmt("G%02d.IGP",slot),"NFC.TXT","GASMODEL.BIN","AIR2.CSV","BADGE.CSV"};
+        return names[type];
+    }
+    byte[] transfer(int type,int slot,byte[] src,boolean remove,boolean replace,Progress bar)throws Exception{
+        boolean upload=src!=null;
+        require(type>=1&&type<=8&&slot>=0&&slot<slots(type),"无效的文件或槽位");
+        require(!(remove&&upload)&&(!remove||type<MODEL)&&(!upload||type<=MODEL),"不允许修改日志或移除模型");
+        byte[] q=packet(upload?4:7,type,slot);
+        if(upload){
+            Media.validate(type,src);
+            q[4]=(byte)(replace?1:0);put(q,8,src.length);put(q,12,crc(src));
+        }
+        byte[] a=send(q);
+        boolean close=true;
+        try{
+            int size=get(a,8),sum=get(a,12);
+            require(size>0&&size<=LIMIT[type]&&(!upload||size==src.length&&get(q,12)==sum),"文件清单不匹配");
+            byte[] b=packet(remove?9:upload?5:8,type,slot);
+            put(b,8,size);put(b,12,sum);
+            if(remove){copy(b,16,utf("REMOVE"));send(b);close=false;return new byte[0];}
+            byte[] out=upload?src:new byte[size];bar.tick(0,size);
+            for(int pos=0;pos<size;pos+=176){
+                int end=Math.min(pos+176,size);put(b,4,pos);
+                if(upload){Arrays.fill(b,16,192,(byte)0);System.arraycopy(src,pos,b,16,end-pos);}
+                byte[] r=send(b);
+                require(get(r,4)==(upload?end:pos)&&get(r,8)==size&&get(r,12)==sum,"传输位置或校验不一致");
+                if(!upload)System.arraycopy(r,16,out,pos,end-pos);
+                bar.tick(end,size);
+            }
+            require(crc(out)==sum,"文件 CRC 不符");
+            if(upload){b[1]=6;Arrays.fill(b,16,192,(byte)0);send(b);close=false;}
+            return out;
+        }finally{
+            if(close)try{send(packet(10,0,0));}catch(Exception ignored){}
+        }
+    }
+}

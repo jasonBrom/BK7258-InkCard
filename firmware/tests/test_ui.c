@@ -1,0 +1,725 @@
+#include "ui_fixtures.h"
+
+static model_t m;
+#ifdef INK_LAYOUT_TEST
+typedef struct {int x,y,r,b;char label[64];} bounds_t;
+static bounds_t boxes[80];static unsigned nb,case_count,totalboxes;
+void ink_bounds(int x,int y,int w,int h,const char *label)
+{
+    if(!w)return;
+    if(x<0||y<0||x+w>480||y+h>800){fprintf(stderr,"bounds %s %d %d %d %d\n",label,x,y,w,h);abort();}
+    for(unsigned i=0;i<nb;i++){
+        bounds_t b=boxes[i];
+        if(x<b.r && x+w>b.x && y<b.b && y+h>b.y){
+            fprintf(stderr,"conflict p=%u v=%u %s %d,%d,%d,%d and %s %d,%d,%d,%d\n",m.page,m.view,b.label,b.x,b.y,b.r,b.b,label,x,y,x+w,y+h);
+            abort();
+        }
+    }
+    assert(nb<80);
+    boxes[nb]=(bounds_t){x,y,x+w,y+h,{0}};
+    snprintf(boxes[nb++].label,64,"%s",label);
+    totalboxes++;
+}
+#endif
+static uint8_t memory[BADGE_FB_SIZE+2];
+static void snap(const char *name)
+{
+    m.nose=smell;m.voice=voice;m.net=radio;m.code=code;
+    memory[0]=memory[BADGE_FB_SIZE+1]=0x57;
+#ifdef INK_LAYOUT_TEST
+    nb=0;case_count++;
+#endif
+    if(name && !strncmp(name,"boot_",5))ui_boot(memory+1,&m,!strcmp(name,"boot_right"));
+    else ui_render(memory+1,&m);
+    assert(memory[0]==0x57 && memory[BADGE_FB_SIZE+1]==0x57);
+    unsigned ink=0;
+    for (int i=1;i<=BADGE_FB_SIZE;i++) ink+=memory[i]!=255;
+    assert(ink>350 && ink<BADGE_FB_SIZE);
+    const char *dir=getenv("INK_FRAMES");
+    if(dir && name){
+        char p[512];snprintf(p,sizeof p,"%s/%s.raw",dir,name);
+        FILE *f=fopen(p,"wb");assert(f);assert(fwrite(memory+1,1,BADGE_FB_SIZE,f)==BADGE_FB_SIZE);fclose(f);
+    }
+}
+static void key(button_t k){app_input(&m,k,false);}
+static void le32(uint8_t *p,uint32_t n)
+{for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(n>>(i*8));}
+static void jacket_vectors(void)
+{
+    uint8_t raw[COVER_LIMIT]={0};
+    const char *old=book_text;
+    book_text="\xef\xbb\xbf\n  # 来自书中的标题 \r\n第一章\n空旷的山谷。";
+    const char *title="山岚与远航者的长篇观测日记：在群山之巅追寻雪线中继站的信号";
+    const char *author="山岚  /  冬季记录";
+    app_media(&m);assert(!strcmp(book_card()->title,"来自书中的标题"));snap("shelf_auto");
+    unsigned n=(unsigned)strlen(book_text),nt=(unsigned)strlen(title),na=(unsigned)strlen(author);
+    memcpy(raw,"ICV1",4);le32(raw+8,n);
+    le32(raw+12,badge_crc32(book_text,n));le32(raw+16,badge_crc32(book_text,n));
+    raw[24]=(uint8_t)nt;raw[25]=(uint8_t)na;
+    memcpy(raw+COVER_HEADER,title,nt);
+    memcpy(raw+COVER_HEADER+nt,author,na);
+    static const unsigned sides[][2]={{384,216},{361,361},{105,400},{1,400},{384,1},{384,400},{0,0}};
+    static const char *const name[]={"shelf_wide","shelf_square","shelf_slim",NULL,NULL,NULL,"shelf_title"};
+    for(unsigned k=0;k<sizeof sides/sizeof *sides;k++){
+        unsigned w=sides[k][0],h=sides[k][1],pitch=(w+7)/8;
+        le32(raw+20,w+(h<<16));
+        unsigned start=COVER_HEADER+nt+na;
+        test_cover=raw;test_cover_len=start+h*pitch;
+        memset(raw+start,255,h*pitch);
+        for(unsigned j=0;j<h;j++)for(unsigned i=0;i<w;i++){
+            int x=(int)i-(int)(w/2),y=(int)j-(int)(h/2);
+            int r=(int)(w<h?w:h)*3/8;
+            if((x*x+y*y<=r*r && x*x+y*y>r*r/2) || i==0 || i+1==w || j==0 || j+1==h ||
+               (i<w/8 && (i+j)%12<5))
+                raw[start+j*pitch+i/8]&=~(128u>>(i%8));
+        }
+        le32(raw+4,badge_crc32(raw+8,test_cover_len-8));
+        app_media(&m);
+        const book_card_t *b=book_card();
+        assert(b->custom && b->width==w && b->height==h && !strcmp(b->title,title) && !strcmp(b->author,author));
+        snap(name[k]);
+        for(unsigned j=0;j<h;j++)for(unsigned i=0;i<w;i++){
+            unsigned dx=(480-w)/2+i,dy=353-h/2+j;
+            unsigned got=memory[1+dy*60+dx/8]>>(7-dx%8)&1;
+            assert(got==((raw[start+j*pitch+i/8]>>(7-i%8))&1));
+        }
+        raw[4]^=1;app_media(&m);assert(!b->custom && !b->pixels);
+        raw[4]^=1;
+    }
+    for(unsigned k=0;k<5;k++){
+        uint8_t copy[256];assert(test_cover_len<sizeof copy);
+        memcpy(copy,raw,test_cover_len);
+        unsigned len=test_cover_len;
+        if(k==0)raw[8]^=1;
+        if(k==1)raw[12]^=1;
+        if(k==2)raw[COVER_HEADER]=0xf6;
+        if(k==3)le32(raw+20,65535u);
+        if(k==4)test_cover_len--;
+        le32(raw+4,badge_crc32(raw+8,test_cover_len-8));
+        app_media(&m);assert(!book_card()->custom);
+        test_cover_len=len;memcpy(raw,copy,len);
+    }
+    book_text=old;test_cover=NULL;test_cover_len=0;
+    app_media(&m);
+    puts("PASS ICV1 exact pixels, wide/square/tall, 1px extremes, long title, text-only and malformed fallback");
+}
+static void read_controls(void)
+{
+    key(KEY_OK);assert(m.view==BOOK_MENU && book_sections());
+    key(KEY_PREV);key(KEY_PREV);key(KEY_OK);assert(m.view==SPEED_PROMPT);
+    key(KEY_OK);assert(m.view==SPEED_PROMPT && !m.quick_pages);snap("book_prompt");
+    key(KEY_BACK);assert(m.view==BOOK_MENU && m.focus==5);
+    key(KEY_NEXT);key(KEY_OK);assert(m.view==ROOT && !book_total());
+    static char text[2097153];
+    char *p=text;
+    for(int i=1;i<=17;i++){
+        p+=sprintf(p,i==4?"## 标点与长篇「最特别的地方」，在哪里？%d\n":
+                   i==5?"Chapter %d  A story of winter in the woods\n":"第%d章　雪中的脚印\n",i);
+        for(unsigned j=0;j<23;j++)p+=sprintf(p,"一条通往远山的路。%u\n",j);
+    }
+    book_text=text;key(KEY_OK);assert(book_page()==1 && book_sections()==17);
+    key(KEY_AUTO);assert(book_page()==2 && book_pending());
+    key(KEY_SOUND);assert(book_page()==1);
+    key(KEY_OK);for(int i=0;i<3;i++)key(KEY_NEXT);snap("book_tools");
+    key(KEY_OK);assert(m.view==BOOK_CONTENTS && m.focus==1);
+    key(KEY_NEXT);key(KEY_NEXT);key(KEY_NEXT);snap("book_toc");
+    key(KEY_AUTO);assert(m.focus==10);snap("book_toc2");
+    key(KEY_AUTO);key(KEY_AUTO);assert(m.focus==17);
+    key(KEY_OK);assert(m.view==READING && book_page()==book_section(16,NULL));
+    key(KEY_OK);for(int i=0;i<4;i++)key(KEY_NEXT);
+    key(KEY_OK);assert(m.view==BOOK_SEEK && m.place==10);snap("book_seek");
+    key(KEY_BACK);assert(m.view==BOOK_MENU && m.focus==4);
+    key(KEY_PREV);key(KEY_OK);assert(m.focus==17 && m.view==BOOK_CONTENTS);
+    key(KEY_NEXT);assert(m.focus==0);snap("book_toc0");key(KEY_OK);key(KEY_BACK);
+    assert(m.view==BOOK_CONTENTS);key(KEY_OK);
+    key(KEY_SOUND);assert(m.page_pick==1 && m.place==1 && book_page()>1);
+    key(KEY_NEXT);key(KEY_OK);assert(m.note && m.view==BOOK_SEEK);snap("book_zero");
+    key(KEY_SOUND);key(KEY_PREV);key(KEY_OK);assert(book_page()==2 && m.view==READING);
+    key(KEY_BACK);
+    memset(text,'\n',sizeof(text)-1);text[0]='A';text[sizeof(text)-1]=0;
+    key(KEY_OK);assert(!book_sections() && book_total()>100000);
+    key(KEY_AUTO);assert(book_page()==11);key(KEY_OK);
+    for(int i=0;i<3;i++)key(KEY_NEXT);
+    key(KEY_OK);assert(m.view==BOOK_SEEK && m.place==100000u);
+    for(unsigned i=0;i<6;i++){key(KEY_NEXT);snap(NULL);if(i!=5)key(KEY_OK);}
+    assert(m.place==1 && m.page_pick==999900);snap("book_invalid");
+    key(KEY_OK);assert(m.note && m.view==BOOK_SEEK && m.place==100000);
+    key(KEY_AUTO);assert(m.page_pick==book_total() && m.place==1);snap("book_6digit");
+    key(KEY_OK);assert(book_page()==book_total());snap("book_last");
+    key(KEY_BACK);
+    p=text;
+    for(int j=0;j<4097;j++)p+=sprintf(p,"第%d章　新的一天\n",j+1);
+    key(KEY_OK);assert(book_sections()==4096 && book_partial_index());
+    key(KEY_OK);for(int i=0;i<3;i++)key(KEY_NEXT);
+    key(KEY_OK);key(KEY_PREV);key(KEY_PREV);
+    assert(m.view==BOOK_CONTENTS && m.focus==4096);snap("book_max");
+    key(KEY_BACK);key(KEY_BACK);key(KEY_BACK);
+    assert(!book_total() && m.view==ROOT);book_text=NULL;
+}
+/* A stale, warming, cooling, adjusted or missing BME690 must not be
+ * polled even as a side effect of the speed dialog. Exercise the same
+ * eligibility predicate before a frame and on same-session replay. */
+static void independent_speed(void)
+{
+    const env_report_t saved=mock_report;
+    const env_report_t cases[]={
+        {.serial=0},{.serial=1,.recovering=true},{.serial=2,.adjusting=true},
+        {.serial=3,.climate=CLIMATE_WAIT},{.serial=4,.climate=CLIMATE_HELD,.env={.valid=true,.rh_centi=9999}},
+        {.serial=5,.raw_temp_centi=-1020,.env={.valid=true,.temp_centi=-620}},
+        {.serial=6,.raw_temp_centi=4350,.env={.valid=true,.temp_centi=4230},.q={.temp_ok=true,.temp_centi=4300}},
+        {.serial=7,.env={.valid=false},.q={.temp_ok=false}}
+    };
+    unsigned queries=test_air_queries,ran=0;
+    for(unsigned c=0;c<sizeof cases/sizeof *cases;c++){
+        for(unsigned usb=0;usb<2;usb++)for(unsigned i=0;i<3*QUICK_PROFILES;i++){
+            mock_report=cases[c];
+            unsigned k=i;
+            bool chat=k>=2*QUICK_PROFILES;
+            model_t h={.now=UINT32_MAX-40,.status=usb,.mv=usb?0:3400,.view=SPEED_PROMPT,
+                .page=k/QUICK_PROFILES==1?BOOK_PAGE:ENV_PAGE,
+                .quick_profile=k%QUICK_PROFILES,.speed_from_options=chat,
+                .focus=chat?DISPLAY_CHAT:0};
+            assert(app_trial_ok(&h) && !app_trial_status(&h));
+            app_input(&h,KEY_OK,false);
+            assert(h.view==SPEED_PROMPT && !h.quick_pages);
+            app_input(&h,KEY_OK,true);
+            assert(!h.note && app_trial_ok(&h));
+            assert(h.trial_until-h.now==90000u);
+            {
+                assert(h.quick_pages==40 && h.quick_profile==k%QUICK_PROFILES);
+                assert(h.view==(h.page==BOOK_PAGE && book_external()?READING:ROOT));
+                if(chat)assert(h.page==VOICE_PAGE);
+            }
+            h.status=0;h.mv=3399;assert(!app_trial_ok(&h));
+            h.mv=4501;assert(!app_trial_ok(&h));ran++;
+        }
+    }
+    assert(test_air_queries==queries && ran==144);
+    mock_report=saved;
+    puts("PASS 144 speed approvals independent of BME690, zero air polls, fresh confirmation and supply limits");
+}
+int main(void)
+{
+    snap("boot_left");snap("boot_right");
+    independent_speed();
+    app_media(&m);assert(m.photo_count==3);m.mv=3910;
+    reading_t v={true,GAS_VALID,2360,5100,101200,128400};
+    for(int i=0;i<288;i++){m.now+=300000;v.temp_centi=2350+(i%30)-15;app_sample(&m,m.now,v,true);}
+    v.temp_centi=2360;app_sample(&m,m.now,v,false);snap("01air");
+    m.air.q=(air_result_t){.enabled=true,.valid=true,.tvoc=true,.iaq10=500,.tvoc_ppb=50};
+    m.air.odor=(odor_view_t){.state=ODOR_LEARN,.learning=63};
+    snap("air_calibrate");assert(!iaq_ready(&m.air.q)&&!tvoc_ready(&m.air.q));
+    m.air.q.stabilized=m.air.q.run_in=true;m.air.q.accuracy=3;m.air.q.tvoc_accuracy=2;
+    m.air.q.iaq10=786;m.air.q.tvoc_ppb=174;
+    m.air.q.eco2=true;m.air.q.eco2_accuracy=2;m.air.q.eco2_ppm=824;
+    m.air.odor=(odor_view_t){.state=ODOR_BACKGROUND,.delta=12,.limit=60,.events=2};
+    m.status=3;
+    m.sulfur_attempt=m.sulfur_valid=true;m.sulfur_score=84;m.sulfur_at=m.now-123000;
+    {
+        model_t prev=m;
+        m.air.study=(od_panel_t){.present=1,.fast={24,14,OD_EVENT,100},.slow={6,16,OD_QUIET,100},.fast_events=1};
+        snap("OD_home_fast");
+        m.page=NOSE_PAGE;snap("OD_fast");
+        m.air.study.fast=(od_scale_t){4,14,OD_QUIET,100};
+        m.air.study.slow=(od_scale_t){22,16,OD_EVENT,100};m.air.study.slow_events=1;
+        snap("OD_slow");
+        m.air.study.fast.state=OD_CLIMATE;snap("OD_climate");
+        m.air.study.fast.state=OD_LEARN;m.air.study.fast.learn=54;
+        m.air.study.slow.state=OD_LEARN;m.air.study.slow.learn=27;
+        snap("OD_learn");
+        m.air.study.fast.state=OD_QUIET;m.air.study.shifted=1;
+        m.air.study.slow.state=OD_WATCH;snap("OD_shift");
+        m.air.study.shifted=0;
+        assert(od_notice(&m.air.study)==OP_WATCH);
+        snap("OD_watch");
+        m=prev;
+    }
+    snap("air_usb210");m.status=1;snap("air_idle210");m.status=0;snap("air_bat210");
+    m.sulfur_auto=true;snap("air_scan210");m.sulfur_auto=false;
+    m.previous_air=m.air;m.previous_air.env=m.env;m.previous_air.published=m.now-47000;
+    m.hold_air=true;m.env.gas=GAS_COOLING;m.air=(env_report_t){0};
+    snap("air_hold");m.view=TREND;m.focus=4;snap("trend_hold");m.view=ROOT;
+    m.now+=140000;snap("air_hold_three");m.now-=140000;
+    m.now+=210000;snap("air_expired");
+    m.now-=210000;m.air=m.previous_air;m.env=m.air.env;m.hold_air=false;
+    {
+        model_t original=m;
+        m.hold_gas=true;
+        m.previous_air.published=m.now-543000;
+        m.previous_air.q.tvoc_ppb=3874;
+        m.air=(env_report_t){.serial=81,.climate=CLIMATE_OK,.recovering=true,
+           .env={true,GAS_COOLING,1991,4408,102481,0}};
+        m.env=m.air.env;
+        assert(app_gas_held(&m) && !app_full_held(&m));
+        snap("air_climate_live");m.view=TREND;m.focus=5;snap("air_tvoc_prior");m.view=ROOT;
+        m.now+=58000;assert(!app_gas_held(&m) && !app_air_bucket(&m));
+        snap("air_gas_expired");
+        m=original;
+        m.air.q.tvoc_ppb=3874;m.air.q.eco2_ppm=3491;m.air.q.iaq10=2013;
+        snap("air_outside");m.view=TREND;m.focus=5;snap("air_tvoc_outside");
+        m=original;
+    }
+    {
+        model_t keep=m;
+        m.status=3;m.air.odor.state=ODOR_LEARN;
+        m.air.q.iaq10=2345;m.air.q.accuracy=2;m.air.q.tvoc_ppb=2311;
+        m.air.filtered=true;m.air.index10=2307;m.air.ppb=2260;
+        m.env=(reading_t){true,GAS_VALID,2500,5156,101745,34482};
+        m.air.env=m.env;
+        snap("air_index");m.focus=4;m.view=TREND;snap("air_index_raw");m.view=ROOT;
+        m.height.reference=102345.f;m.height.reference_at=m.now;m.height.reference_type=HEIGHT_QNH;
+        snap("air_qnh");
+        m.now+=10800000;snap("air_ref_expired");
+        m.height.reference_type=HEIGHT_LOCAL;m.height.local_pa=m.env.pressure_pa;
+        m.height.reference_at=m.now;m.height.local_height10=3658;
+        snap("air_local");
+        m.env.pressure_pa=0;snap("air_pressure_bad");
+        m.env.valid=false;snap("air_pressure_none");
+        m=keep;m.status=3;m.air.q.iaq10=1774;m.air.q.accuracy=2;m.air.q.tvoc_ppb=1785;
+        m.air.filtered=true;m.air.index10=2104;m.air.ppb=2133;m.air.odor.state=ODOR_LEARN;
+        m.env=(reading_t){true,GAS_VALID,2359,5555,101753,41898};m.air.env=m.env;
+        snap("air_gap_down");
+        m.air.index10=1999;m.air.q.iaq10=2005;snap("air_gap_up");
+        m=keep;m.page=NOSE_PAGE;snap("nose_recent");
+        m.now+=900000u;snap("nose_expired");m.air_only=true;snap("nose_manual");
+        m=keep;
+    }
+    snap("air_ready");assert(iaq_ready(&m.air.q)&&tvoc_ready(&m.air.q));
+    {
+        model_t keep=m;
+        const unsigned edges[]={0,504,505,1004,1005,1504,1505,2004,2005,2504,2505,3504,3505,5000};
+        for(unsigned i=0;i<sizeof edges/sizeof *edges;i++){
+            m.air.q.iaq10=m.air.index10=edges[i];
+            char label[40];snprintf(label,sizeof label,"iaq_%04u",edges[i]);
+            snap(label);
+        }
+        m=keep;
+    }
+    m.air.post_scan=true;m.air.filtered=true;m.air.index10=858;m.air.ppb=208;
+    snap("air_taper");m.view=TREND;m.focus=4;snap("trend_taper");
+    m.focus=5;m.air.q.tvoc_ppb=10000000;snap("trend_taper_tvoc");m.view=ROOT;
+    m.air.post_scan=false;m.air.filtered=false;
+    m.air.q.iaq10=3880;m.air.q.tvoc_ppb=123456;
+    m.env.temp_centi=-4000;m.env.rh_centi=10000;m.env.gas_ohm=110000000;
+    snap("air_max");m.env=v;
+    for(int i=0;i<288;i++){
+        m.now+=300000;
+        m.air.q.iaq10=560+(i%27)*7+(i>125&&i<155?390:0);
+        m.air.q.has_static=true;m.air.q.static_accuracy=2;
+        m.air.q.static10=781+(i%53)*7+(i>130 && i<160?250:0);
+        m.air.q.eco2_ppm=560u+(i%35)*12u+(i>123 && i<155?300u:0u);
+        m.air.q.tvoc_ppb=90+(i%27)*2+(i>125&&i<155?320:0);
+        m.air.q.valid=i<89||i>99;
+        app_sample(&m,m.now,v,true);
+    }
+    key(KEY_OK);assert(m.focus==4);snap("air_iaq_trend");
+    key(KEY_NEXT);assert(m.focus==5);snap("air_tvoc_trend");
+    key(KEY_NEXT);assert(m.focus==6);snap("air_static_trend");
+    m.air.q.static10=10000000;snap(NULL);
+    m.air.q.static_accuracy=0;snap(NULL);
+    key(KEY_NEXT);assert(m.focus==7);snap("air_eco2_trend");
+    m.air.q.eco2_ppm=1000000u;snap(NULL);
+    m.air.q.eco2_accuracy=0;assert(!eco2_ready(&m.air.q));snap("air_eco2_pending");
+    m.air.q.eco2_accuracy=2;m.air.q.eco2_ppm=824;
+    key(KEY_NEXT);assert(m.focus==0);key(KEY_BACK);
+    m.air=(env_report_t){0};
+    m.env.gas=GAS_HEATING;snap(NULL);
+    m.env.gas=GAS_COOLING;snap(NULL);
+    m.env.gas=GAS_INVALID;snap(NULL);
+    m.env=v;
+    strcpy(m.now_playing,"The truth that you leave\nPianoboy高至豪");
+    m.music=1;snap("32buffer");
+    m.music=2;snap("33playing");m.music=8;snap("34scope");
+    m.music=0;
+    key(KEY_OK);snap("07history");
+    for(int j=0;j<4;j++){key(KEY_NEXT);snap(NULL);}
+    key(KEY_OK);assert(m.sample_request);key(KEY_BACK);key(KEY_NEXT);
+    /* Stock screens used by the clients show only the two built-in pictures. */
+    m.photo_count=2;snap("02photo");key(KEY_OK);snap("gallery_orbit");key(KEY_NEXT);snap("08album");
+    key(KEY_BACK);snap("gallery_relay");m.photo_count=3;key(KEY_OK);key(KEY_NEXT);snap("09bad");
+    key(KEY_AUTO);assert(m.auto_photo);key(KEY_BACK);key(KEY_NEXT);
+    key(KEY_AUTO);assert(m.view==TRANSCRIBE && !m.focus);snap("28words");
+    key(KEY_OK);assert(voice==VOICE_LISTENING && !used_pc);
+    key(KEY_NEXT);assert(!m.focus);voice=VOICE_MISS;snap("29miss");
+    key(KEY_NEXT);key(KEY_OK);assert(voice==VOICE_IDLE && m.note && m.focus==1);
+    reply_append(&fixture,"u");reply_append(&fixture,"\xcc\x88");reply_append(&fixture,"\xcc\x8c");
+    assert(fixture.cols==2 && fixture.used==2 && !strcmp(fixture.row[0],"ǚ"));
+    memset(&fixture,0,sizeof fixture);
+    reply_append(&fixture,"甲乙丙丁戊己庚辛壬癸一二三四五六Xa");reply_append(&fixture,"\xcc\x84");
+    assert(fixture.cols==3 && fixture.lines==2 && !strcmp(fixture.row[1],"Xā"));
+    memset(&fixture,0,sizeof fixture);
+    reply_append(&fixture,"一二三四五六七八九十一二三四五六七");
+    reply_append(&fixture,"，八。");
+    assert(fixture.lines==2 && !strcmp(fixture.row[1],"七，八。"));
+    memset(&fixture,0,sizeof fixture);
+    reply_append(&fixture,"🌿🌿🌿🌿🌿🌿🌿🌿🌿🌿🌿🌿🌿🌿🌿🌿🌿🌿");
+    assert(fixture.lines==2 && strlen(fixture.row[0])==68 && strlen(fixture.row[1])==4);
+    memset(&fixture,0,sizeof fixture);
+    wifi=m.bridge=true;m.note=NULL;snap("30pc");key(KEY_OK);assert(used_pc && voice==VOICE_LISTENING);
+    voice=VOICE_DONE;snap("31text");key(KEY_BACK);assert(voice==VOICE_IDLE && m.view==ROOT);
+    wifi=m.bridge=false;
+    snap("10offline");key(KEY_OK);assert(m.view==PAIR);key(KEY_HOME);
+    key(KEY_NEXT);key(KEY_NEXT);wifi=true;assert(!m.bridge);
+    voice=VOICE_BIND;snap("35bind");
+    voice=VOICE_READY;snap("36ready");
+    assert(test_speaker);key(KEY_SOUND);assert(!test_speaker && m.page==VOICE_PAGE);
+    key(KEY_SOUND);assert(test_speaker && m.page==VOICE_PAGE);
+    voice=VOICE_ERROR;snap("37failed");
+    voice=VOICE_IDLE;snap("38direct");
+    test_speaker=false;snap("chat_silent");
+    voice=VOICE_LISTENING;snap("chat_listen");test_speaker=true;
+    voice=VOICE_THINKING;fixture_progress=CHAT_WAIT;snap("chat_wait");
+    reply_append(&question,"今天下午出门，需要带伞吗？");
+    fixture_progress=CHAT_REASON;snap("chat_think");
+    voice=VOICE_ERROR;snap("chat_interrupted");voice=VOICE_THINKING;
+    fixture_progress=CHAT_WEATHER;snap("chat_weather");
+    reply_append(&fixture,"预报显示下午有雨，");
+    voice=VOICE_TEXT;fixture_progress=CHAT_REPLY;snap("chat_stream");
+    reply_append(&fixture,"记得带伞。☔️\n☀️ 上午 22 °C\n🌧 下午 18 °C\n🌡 室内温度 23.6 °C\n💧 相对湿度 51.0%\n⚠️ 傍晚会有雷雨。\n\n👍🏻 好的。");
+    assert(!strstr(fixture.row[0],"\xef\xb8\x8f"));
+    fixture_turn=(voice_turn_t){.first=true,.first_ms=2912,.tools=1u<<CHAT_WEATHER};
+    voice=VOICE_DONE;snap("chat_symbols");
+    fixture_turn.tools|=(1u<<CHAT_SEARCH)|(1u<<CHAT_ENV)|(1u<<CHAT_TOOLS);snap("chat_trace");
+    fixture_turn=(voice_turn_t){0};
+    memset(&question,0,sizeof question);memset(&fixture,0,sizeof fixture);
+    reply_append(&question,"房间的温湿度和空气质量怎么样？");
+    fixture_turn=(voice_turn_t){.tools=1u<<CHAT_ENV,.first=true,.first_ms=1814};
+    voice=VOICE_THINKING;fixture_progress=CHAT_ENV;snap("chat_env");
+    reply_append(&fixture,"最近一组读数来自 3 秒前。\n室温 23.6°C，相对湿度 51.0%。\n室内空气质量指数为 79，等级良。");
+    sent_receipt=(voice_receipt_t){true,false,false,236,510,786,3};
+    voice=VOICE_DONE;snap("chat_answer");
+    memset(&fixture,0,sizeof fixture);
+    reply_append(&fixture,"正在恢复空气监测。\n上一次读数是 90 秒前，\n室温 23.6°C，湿度 51.0%。\n当时还没有可用的 IAQ。");
+    sent_receipt=(voice_receipt_t){true,true,false,236,510,UINT16_MAX,90};
+    voice=VOICE_DONE;fixture_progress=CHAT_REPLY;snap("chat_held");
+    memset(&fixture,0,sizeof fixture);
+    reply_append(&fixture,"显示边界检查用例。\n温度设为 -40°C，湿度 100%。\n室内空气指数设为 500。");
+    sent_receipt=(voice_receipt_t){true,false,true,-400,1000,5000,10};
+    for(unsigned i=0;fixture.lines<12 && i<12;i++)reply_append(&fixture,"\n补充信息。");
+    voice=VOICE_DONE;snap("chat_dense");
+    fixture_turn=(voice_turn_t){0};
+    memset(&fixture,0,sizeof fixture);
+    sent_receipt=(voice_receipt_t){0};voice=VOICE_PLAYING;fixture_progress=CHAT_AUDIO;snap("chat_audio");
+    sent_receipt=(voice_receipt_t){0};voice=VOICE_DONE;snap("chat_empty");
+    memset(&question,0,sizeof question);memset(&fixture,0,sizeof fixture);
+    fixture_progress=CHAT_REPLY;
+    reply_append(&fixture,"一加一等于二。");
+    assert(fixture.lines==1 && !strcmp(fixture.row[0],"一加一等于二。"));
+    voice=VOICE_TEXT;snap("39preview");
+    reply_append(&question,"一加一等于几？");
+    assert(voice_heard_rows()==1);
+    assert(reply_start_row(1)==2 && reply_start_row(13)==14 && reply_start_row(14)==14);
+    assert(reply_combined_pages(1,12)==1 && reply_combined_pages(1,13)==2);
+    assert(reply_combined_pages(14,1)==2);
+    assert(reply_combined_pages(0,0)==0);
+    reply_append(&fixture,"两颗苹果放在一起，就是两个。");
+    assert(fixture.lines==2);
+    voice=VOICE_DONE;snap("40answer");
+    for(unsigned i=0;i<18;i++)reply_append(&fixture,"\n这是下一句。");
+    assert(voice_pages()==2);
+    key(KEY_NEXT);assert(m.reply_page==1 && m.page==VOICE_PAGE);snap("41page");
+    fixture_turn=(voice_turn_t){.first=true,.first_ms=0xffffffffu};
+    key(KEY_AUTO);assert(!m.reply_page && m.reply_pinned);snap("chat_head");
+    key(KEY_AUTO);assert(m.reply_page==1 && !m.reply_pinned);snap("chat_tail");
+    fixture_turn=(voice_turn_t){0};
+    key(KEY_NEXT);assert(m.reply_page==1);
+    key(KEY_PREV);assert(m.reply_page==0 && m.page==VOICE_PAGE);
+    key(KEY_BACK);assert(m.reply_page==0 && voice==VOICE_IDLE);
+    memset(&fixture,0,sizeof fixture);
+    for(unsigned i=0;i<REPLY_PAGES*REPLY_LINES+1;i++)
+        reply_append(&fixture,"汉字 ABC。\r\n");
+    assert(fixture.clipped&&voice_pages()==REPLY_PAGES+1);
+    memset(&question,0,sizeof question);
+    memset(&fixture,0,sizeof fixture);
+    reply_append(&fixture,"012345678901234567890123456789012中");
+    assert(fixture.lines==2 && !strcmp(fixture.row[1],"中"));
+    memset(&fixture,0,sizeof fixture);
+    wifi=m.bridge=true;
+    key(KEY_SOUND);assert(m.page!=VOICE_PAGE && test_speaker);
+    key(KEY_NEXT);assert(m.page==VOICE_PAGE);
+    m.bridge=false;snap("03voice");m.bridge=true;key(KEY_OK);assert(voice==VOICE_LISTENING);
+    voice=VOICE_DONE;snap("11reply");key(KEY_NEXT);
+    snap("04shelf");key(KEY_OK);assert(m.view==ROOT && book_error());snap("book_absent");
+    book_text="第一章 天光\n\n山岚\n";book_close();app_media(&m);
+    jacket_vectors();key(KEY_OK);snap("12book");
+    key(KEY_NEXT);snap("book_second");key(KEY_PREV);key(KEY_OK);snap("13tool");key(KEY_OK);snap("14large");
+    key(KEY_NEXT);snap("large_second");key(KEY_NEXT);snap("large_last");
+    read_controls();key(KEY_NEXT);assert(m.page==HUB_PAGE);key(KEY_OK);key(KEY_OK);assert(m.page==NOSE_PAGE);m.air.odor=(odor_view_t){.state=ODOR_DROP,.delta=-91,.limit=71,.events=2};
+    {bool saved=m.air_only;m.air_only=true;snap("05nose");m.air_only=saved;}key(KEY_OK);snap("15menu");assert(m.focus==4);key(KEY_OK);
+    assert(m.view==HP_RESULT && m.hp_pending && m.hp.reference);snap("hp_wait");
+    m.hp_pending=false;m.hp.state=AI_OK;m.hp.reference=true;m.hp.count=2;m.hp.best=1;
+    strcpy(m.hp.name[1],"未匹配硫类参考特征");m.hp.complete=m.hp.usable=2;m.hp.rejected=1;
+    const uint32_t r[10]={90363,7459139,6707881,5698782,518218,500366,485768,83004,90488,95978};
+    memcpy(m.hp.resistance,r,sizeof r);snap("hp_result");
+    m.hp.reference=false;m.hp.embedded=true;m.hp.id=0x1234ABCD;
+    strcpy(m.hp.name[0],"空气");strcpy(m.hp.name[1],"香薰");snap("hp_embedded");
+    m.hp.embedded=false;snap("hp_card");
+    m.hp.reference=true;m.hp.id=0;
+    m.hp.capture_goal=50;m.hp.capture_tag=0;m.hp.state=AI_WAIT;snap("hp_collect");
+    m.hp.state=AI_CAPTURED;m.hp.complete=50;m.hp.rejected=19;snap("hp_saved");
+    m.hp.capture_goal=0;m.hp.state=AI_OK;
+    for(int i=AI_WAIT;i<=AI_CANCEL;i++){m.hp.state=i;snap(NULL);}
+    running_hp=true;key(KEY_BACK);assert(!running_hp && m.view==SMELL_MENU);
+    key(KEY_NEXT);assert(m.focus==5);snap(NULL);key(KEY_OK);
+    assert(m.view==HP_RESULT && m.hp_pending && !m.hp.reference);
+    key(KEY_BACK);assert(!m.hp_pending && m.view==SMELL_MENU && m.focus==5);
+    key(KEY_NEXT);assert(m.focus==0);key(KEY_OK);assert(smell==NOSE_RUNNING && pauses==1);
+    smell=NOSE_MATCH;snap("16match");
+    for(int i=0;i<=NOSE_UNSTABLE;i++){smell=i;snap(NULL);}
+    key(KEY_BACK);key(KEY_BACK);app_open_page(&m,STATUS_PAGE);snap("06link");key(KEY_OK);snap("17settings");key(KEY_OK);
+    code=123456;radio=NET_CONFIRM;snap("18confirm");key(KEY_OK);assert(!confirms);
+    code=234567;app_input(&m,KEY_OK,true);assert(!confirms);
+    snap(NULL);app_input(&m,KEY_OK,true);assert(confirms==1);snap("19linked");
+    key(KEY_BACK);key(KEY_NEXT);key(KEY_NEXT);key(KEY_OK);snap("20tag");
+    key(KEY_BACK);key(KEY_NEXT);key(KEY_OK);snap("21status");key(KEY_OK);snap("22imu");
+    key(KEY_BACK);key(KEY_NEXT);assert(m.view==MIC_CHECK);snap("26mic");
+    key(KEY_OK);assert(!m.mic_request);
+    app_input(&m,KEY_OK,true);assert(m.mic_request);
+    m.meter=(mic_meter_t){.phase=MIC_DONE,.floor=14,.peak=642,.strong=200,.count=300};snap("27level");
+    key(KEY_BACK);assert(!m.mic_request && m.view==DEVICE);
+    key(KEY_BACK);key(KEY_NEXT);key(KEY_OK);
+    assert(m.view==FORGET && m.focus==0);
+    key(KEY_NEXT);key(KEY_OK);assert(!forgot);snap("24forget");
+    app_input(&m,KEY_OK,true);assert(forgot==2 && m.view==FORGET_RESULT);
+    m.forgot=forgot;snap("25cleared");
+    key(KEY_HOME);assert(m.page==ENV_PAGE && m.view==ROOT);
+    m.env=(reading_t){0};snap("23failed");key(KEY_OK);assert(m.sample_request);
+    key(KEY_PREV);assert(m.page==HUB_PAGE && m.focus==1);snap("hub_settings");
+    key(KEY_PREV);assert(m.page==HUB_PAGE && !m.focus);snap("hub_functions");
+    key(KEY_OK);assert(m.view==DIRECTORY && m.focus==NOSE_PAGE);snap("directory");
+    for(unsigned i=0;i<8;i++){
+        assert(m.focus==menu_entry(false,i));snap(NULL);key(KEY_NEXT);
+    }
+    m.focus=GAME_PAGE;key(KEY_OK);assert(m.page==GAME_PAGE && !m.quick_pages);snap("game_empty");
+    key(KEY_OK);assert(m.view==ROOT && !m.games.count);
+    {
+        uint8_t igp[IGP_BYTES];FILE *f=fopen("../examples/lights/G00.IGP","rb");assert(f);
+        assert(fread(igp,1,sizeof igp,f)==IGP_BYTES && fgetc(f)==EOF);fclose(f);
+        for(unsigned i=0;i<8*IGP_BYTES;i++){
+            igp[i/8]^=(uint8_t)(1u<<(i%8));
+            assert(!igp_check(igp,sizeof igp));
+            igp[i/8]^=(uint8_t)(1u<<(i%8));
+        }
+        game_test_blob=igp;
+        key(KEY_OK);assert(m.games.count==1 && m.view==ROOT);snap("game_list");
+        key(KEY_OK);assert(m.view==MODULE_PLAY && m.games.vm.cursor==5);snap("game_play");
+        key(KEY_OK);assert(m.games.vm.solved);snap("game_solved");
+        key(KEY_OK);assert(m.games.vm.level==1);
+        key(KEY_PREV);key(KEY_NEXT);key(KEY_OK);key(KEY_AUTO);assert(m.games.vm.moves==0);
+        key(KEY_BACK);assert(m.page==GAME_PAGE && m.view==ROOT);
+        game_test_blob=NULL;
+    }
+    key(KEY_BACK);assert(m.page==HUB_PAGE && m.focus==GAME_PAGE && m.view==DIRECTORY);
+    key(KEY_BACK);key(KEY_NEXT);key(KEY_OK);assert(m.view==DIRECTORY && m.focus==STATUS_PAGE);snap("settings");
+    for(unsigned i=0;i<menu_size(true);i++){
+        assert(m.focus==menu_entry(true,i));snap(NULL);key(KEY_NEXT);
+    }
+    m.focus=DIR_DIRECT;key(KEY_OK);assert(m.view==DIRECT_OPTIONS);snap("direct_start");
+    key(KEY_OK);assert(!m.direct_begin);
+    m.status=3;app_input(&m,KEY_OK,true);assert(m.direct_begin);m.direct_begin=false;
+    m.direct=DIRECT_STARTING;snap(NULL);
+    key(KEY_BACK);assert(m.direct_end && m.focus==DIR_DIRECT);m.direct_end=false;
+    m.direct=DIRECT_ON;key(KEY_OK);assert(m.view==OWNER_REQUEST && m.via_direct);
+    strcpy(m.hotspot.ssid,"InkCard-DEMO");strcpy(m.hotspot.password,"WWWWWWWWWWWWWWWW");
+    strcpy(m.player_ip,INK_DIRECT_IP);m.can_join=true;snap(NULL);
+    strcpy(m.hotspot.password,"ABCDEFGH23456789");snap("direct_demo");
+    m.can_join=false;snap(NULL);key(KEY_NEXT);assert(m.manage_open);
+    m.manage_open=false;key(KEY_OK);assert(m.via_direct);
+    app_input(&m,KEY_OK,true);
+    assert(m.page==ENV_PAGE && m.view==ROOT && !m.via_direct && !m.hotspot.ssid[0] && !m.direct_end);
+    app_open_page(&m,HUB_PAGE);m.view=DIRECTORY;m.focus=DIR_DIRECT;key(KEY_OK);key(KEY_BACK);
+    assert(m.direct_end && !m.via_direct && m.focus==DIR_DIRECT);
+    m.direct_end=m.manage_open=m.owner_deny=m.clean_request=false;
+    m.direct=DIRECT_OFF;memset(m.player_ip,0,sizeof m.player_ip);
+    m.focus=DIR_HA;key(KEY_OK);snap("bthome");
+    key(KEY_OK);assert(!m.beacon_change);
+    m.status=3;app_input(&m,KEY_OK,true);assert(m.beacon_change);m.beacon_change=false;
+    key(KEY_BACK);m.focus=DIR_OWNER;key(KEY_OK);snap("link");assert(m.manage_open);
+    m.owner_code=123456;snap("authorize");key(KEY_OK);assert(!m.owner_accept);
+    app_input(&m,KEY_OK,true);assert(m.owner_accept);
+    key(KEY_BACK);m.focus=DIR_ASSISTANT;key(KEY_OK);
+    assert(m.view==ASSIST_PREFS && !voice_options() && test_speaker);
+    snap("voice_settings");
+    key(KEY_OK);key(KEY_NEXT);key(KEY_OK);key(KEY_NEXT);key(KEY_OK);key(KEY_NEXT);key(KEY_OK);
+    key(KEY_NEXT);key(KEY_OK);assert(m.voice_draft==(15u|ASSIST_EXTRA));snap("voice_extra");
+    key(KEY_OK);assert(m.voice_draft==ASSIST_RESTRICTED);snap("voice_private");
+    key(KEY_NEXT);key(KEY_OK);assert(!voice_options() && test_speaker);
+    unsigned pst=m.status;unsigned pmv=m.mv;m.status=0;m.mv=2660;
+    app_input(&m,KEY_OK,true);assert(!voice_options() && test_speaker && m.note);
+    m.status=pst;m.mv=pmv;
+    app_input(&m,KEY_OK,true);assert(voice_options()==ASSIST_RESTRICTED && !test_speaker);snap("voice_saved");
+    key(KEY_BACK);assert(m.view==DIRECTORY && m.focus==DIR_ASSISTANT);key(KEY_OK);
+    key(KEY_OK);key(KEY_BACK);key(KEY_OK);assert(m.voice_draft==ASSIST_RESTRICTED);
+    key(KEY_PREV);test_options_error=true;app_input(&m,KEY_OK,true);snap("voice_save_fail");
+    test_options_error=false;key(KEY_BACK);assert(voice_options_save(0u));
+    key(KEY_PREV);assert(m.focus==DIR_DISPLAY);key(KEY_OK);snap("refresh_options");
+    key(KEY_OK);assert(m.view==SPEED_PROMPT && m.speed_from_options);
+    key(KEY_NEXT);assert(m.quick_profile==QUICK_LIGHT);snap("refresh_light");
+    key(KEY_NEXT);assert(m.quick_profile==QUICK_DEEP);snap("refresh_deep");
+    key(KEY_BACK);assert(m.view==DISPLAY_OPTIONS && m.focus==DISPLAY_TRIAL);
+    key(KEY_PREV);key(KEY_PREV);key(KEY_OK);assert(m.view==SPEED_PROMPT && m.focus==DISPLAY_CHAT);
+    assert(m.quick_profile==QUICK_BALANCED);m.bridge=false;snap("refresh_chat");
+    key(KEY_OK);assert(m.page==ENV_PAGE && !m.quick_pages && m.view==SPEED_PROMPT);
+    m.status=0; m.mv=3399;mock_report.raw_temp_centi=3500;
+    app_input(&m,KEY_OK,true);assert(m.note && !m.quick_pages && m.view==SPEED_PROMPT);snap("refresh_power");
+    m.status=1;m.mv=3910;mock_report.adjusting=true;
+    assert(app_trial_status(&m) && !m.note);key(KEY_NEXT);
+    app_input(&m,KEY_OK,true);
+    mock_report.raw_temp_centi=2360;mock_report.adjusting=false;
+    assert(m.view==ROOT && m.page==VOICE_PAGE && m.quick_pages==40 && m.quick_profile==QUICK_LIGHT);
+    key(KEY_HOME);assert(!m.quick_pages && m.page==ENV_PAGE);
+    key(KEY_BACK);key(KEY_NEXT);key(KEY_OK);m.focus=DIR_DISPLAY;key(KEY_OK);key(KEY_OK);assert(m.quick_profile==QUICK_BALANCED);
+    key(KEY_BACK);assert(m.view==DISPLAY_OPTIONS && m.focus==1 && !m.speed_from_options);
+    key(KEY_NEXT);key(KEY_NEXT);key(KEY_OK);assert(m.view==KEY_GUIDE);snap("guide");
+    key(KEY_BACK);key(KEY_BACK);assert(m.view==DIRECTORY);
+    key(KEY_BACK);key(KEY_PREV);key(KEY_OK);m.focus=CARD_PAGE;key(KEY_OK);assert(m.view==ROOT && m.page==CARD_PAGE);
+    key(KEY_BACK);key(KEY_OK);assert(m.view==DIRECTORY);key(KEY_HOME);
+    m.status=3;key(KEY_BACK);key(KEY_OK);m.focus=DIR_TRIM;key(KEY_OK);snap("trim_list");
+    assert(m.view==TRIM_LIST&&!m.focus);
+    key(KEY_OK);key(KEY_AUTO);key(KEY_NEXT);snap("trim_edit");assert(m.trim_draft.value[0]==-110);
+    key(KEY_BACK);assert(!m.trim_draft.value[0]);key(KEY_OK);key(KEY_AUTO);key(KEY_OK);
+    m.focus=ENV_STRATEGY;key(KEY_OK);snap("strategy_mixed");
+    key(KEY_NEXT);snap("strategy_air");key(KEY_BACK);
+    assert(m.view==TRIM_LIST && !m.trim_draft.air_only && !m.air_only);
+    m.focus=ENV_SAVE;key(KEY_OK);snap("trim_save");key(KEY_OK);assert(!trim_saves);
+    app_input(&m,KEY_OK,true);assert(trim_saves==1&&fake_trim.value[0]==-100);
+    m.height.reference_type=HEIGHT_QNH;
+    m.focus=ENV_STRATEGY;key(KEY_OK);key(KEY_PREV);key(KEY_OK);
+    assert(m.view==TRIM_LIST && m.focus==ENV_SAVE && m.trim_draft.air_only && !m.air_only);
+    key(KEY_OK);app_input(&m,KEY_OK,true);
+    assert(m.air_only && fake_trim.air_only && trim_saves==2 && m.height.reference_type==HEIGHT_QNH);
+    key(KEY_NEXT);key(KEY_OK);assert(m.focus==ENV_SAVE && !m.trim_draft.value[0] && m.trim_draft.air_only);
+    model_t save_compare=m;
+    m.status=3;m.now=UINT32_MAX-12000u;
+    key(KEY_HOME);key(KEY_BACK);key(KEY_OK);m.focus=DIR_TRIM;key(KEY_OK);m.focus=ENV_COMPARE;key(KEY_OK);
+    assert(m.view==TRIM_COMPARE && !m.focus);key(KEY_OK);assert(m.note);
+    mock_reference=(reference_t){.usb=true,.why=REF_FILL,.count=9};
+    m.now+=6000u;assert(app_compare_tick(&m));snap("ref_pending");
+    mock_reference=(reference_t){.usb=true,.why=REF_READY,.count=21,.ready=7,
+        .median={2364,5156,101208},.spread={8,19,4}};
+    m.now+=6000u;assert(app_compare_tick(&m));snap("ref_summary");
+    key(KEY_OK);assert(m.compare_edit && m.view==TRIM_EDIT && m.focus==TRIM_USB);
+    key(KEY_AUTO);assert(m.trim_draft.value[0]==-200);snap("ref_temp");
+    m.status=0;assert(app_compare_tick(&m) && m.view==TRIM_COMPARE && m.trim_draft.value[0]==-100);
+    assert(!m.compare_edit && m.comparison.why==REF_POWER);snap("ref_power");
+    m.status=1;mock_reference.ready=5;key(KEY_NEXT);key(KEY_OK);
+    assert(m.note && m.view==TRIM_COMPARE && m.focus==REF_RH);
+    mock_reference.ready=7;m.trim_draft.value[TRIM_USB]=-90;
+    key(KEY_OK);assert(m.note && m.view==TRIM_COMPARE);snap("ref_first");
+    m.trim_draft.value[TRIM_USB]=-100;key(KEY_OK);assert(m.compare_edit && m.focus==TRIM_RH);
+    key(KEY_PREV);assert(m.trim_draft.value[2]==10);snap("ref_rh");
+    m.now+=180000;key(KEY_OK);assert(m.view==TRIM_COMPARE && !m.trim_draft.value[2]);
+    key(KEY_NEXT);key(KEY_OK);assert(m.compare_edit && m.focus==TRIM_PA);
+    key(KEY_NEXT);key(KEY_SOUND);assert(m.trim_draft.value[3]==99);snap("ref_pa");
+    key(KEY_BACK);assert(m.view==TRIM_COMPARE && m.focus==REF_PA && !m.trim_draft.value[3]);
+    m.status=0;mock_reference.usb=false;mock_reference.median[0]=-154;
+    key(KEY_NEXT);key(KEY_OK);assert(m.focus==TRIM_BAT && m.compare_edit);key(KEY_PREV);
+    assert(m.trim_draft.value[1]==10);snap("ref_negative");
+    key(KEY_OK);assert(m.view==TRIM_LIST && m.focus==ENV_SAVE && m.note && trim_saves==2);
+    key(KEY_OK);key(KEY_OK);assert(m.view==TRIM_CONFIRM && trim_saves==2 && !fake_trim.value[TRIM_BAT]);
+    key(KEY_BACK);key(KEY_HOME);m=save_compare;mock_reference=(reference_t){0};
+    model_t backup_m=m;
+    m=(model_t){.status=3,.mv=3910,.page=ENV_PAGE,.air_only=true,.env=v};
+    m.air.q=(air_result_t){.enabled=true,.stabilized=true,.run_in=true,.valid=true,.accuracy=3,.iaq10=763};
+    snap("air_priority");m=backup_m;
+    key(KEY_HOME);assert(fake_trim.value[0]==-100);m.env=v;
+    key(KEY_BACK);key(KEY_OK);m.focus=DIR_HEIGHT;key(KEY_OK);snap("alt_start");assert(m.view==ALT_VIEW);
+    for(unsigned i=0;i<40;i++){
+        m.now+=3000u;
+        v.pressure_pa=101223u-i*3u+(i>27?(i-27)*6:0);
+        int16_t a[6]={400,0,4096,0,0,100};height_axes(&m.height,a,m.now);
+        assert(height_sample(&m.height,v,m.now,i+1));
+    }
+    snap("altitude");
+    key(KEY_NEXT);snap("alt_chart");key(KEY_OK);snap("alt_menu");
+    key(KEY_NEXT);key(KEY_OK);assert(m.view==ALT_EDIT && m.height.step_index==1);
+    int initial_height=m.height.edit_value;
+    key(KEY_SOUND);assert(m.height.step_index==2 && m.height.edit_value==initial_height);
+    key(KEY_PREV);assert(m.height.edit_value==initial_height+100);snap("alt_known");
+    key(KEY_SOUND);key(KEY_SOUND);key(KEY_SOUND);assert(m.height.step_index==4);
+    m.height.edit_value=81555;key(KEY_PREV);assert(m.height.edit_value==90000);snap("alt_high");
+    key(KEY_PREV);assert(m.height.edit_value==90000);
+    m.height.edit_value=0;key(KEY_NEXT);assert(m.height.edit_value==-5000);snap("alt_low");
+    for(unsigned i=0;i<6;i++)key(KEY_AUTO);
+    assert(!m.height.step_index);key(KEY_PREV);assert(m.height.edit_value==-4999);
+    key(KEY_NEXT);assert(m.height.edit_value==-5000);
+    m.height.edit_value=470;key(KEY_OK);assert(m.view==ALT_VIEW && m.height.fix.kind==FIX_LOCAL);
+    snap("alt_settle");key(KEY_BACK);assert(!m.height.fix.kind&&!m.height.reference_type);
+    key(KEY_OK);key(KEY_NEXT);key(KEY_OK);m.height.edit_value=470;key(KEY_OK);
+    /* The prior turn is within the 3250 ms motion latch for the first sample. */
+    for(unsigned j=0;j<6;j++){
+        m.now+=3000;int16_t still[6]={0,0,4096,3,2,4};
+        for(int i=0;i<71;i++)height_axes(&m.height,still,m.now-42u*(70u-i));
+        v.pressure_pa=101180u+j%3u;
+        assert(height_sample(&m.height,v,m.now,41u+j));
+        if(!j)assert(m.height.fix.count==0 && m.height.fix.status==FIX_UNSTEADY);
+        if(j==3)snap("alt_progress");
+    }
+    assert(!m.height.fix.kind && m.height.fix.status==FIX_SUCCESS && m.height.height10==470);
+    snap("alt_calibrated");
+    key(KEY_OK);key(KEY_PREV);key(KEY_PREV);key(KEY_PREV);key(KEY_OK);snap("alt_qnh");
+    assert(m.view==ALT_EDIT && m.height.step_index==1);
+    m.height.edit_value=101325;
+    key(KEY_AUTO);assert(!m.height.step_index && m.height.edit_value==101325);
+    for(unsigned j=0;j<5;j++)key(KEY_NEXT);
+    assert(m.height.edit_value==101320);snap("alt_pa");
+    key(KEY_OK);assert(m.view==ALT_VIEW && m.height.reference_type==HEIGHT_QNH &&
+                     m.height.reference==101320.f);
+    key(KEY_OK);key(KEY_NEXT);key(KEY_NEXT);key(KEY_OK);
+    assert(m.height.edit_value==101320 && m.height.step_index==1);
+    key(KEY_SOUND);key(KEY_SOUND);key(KEY_SOUND);
+    key(KEY_PREV);assert(m.height.edit_value==110000);snap("alt_qnh_max");
+    for(unsigned j=0;j<5;j++)key(KEY_NEXT);
+    assert(m.height.edit_value==80000 && m.height.reference==101320.f);
+    puts("PASS five edit increments, all-digit pressure, exact known height, limits and discarded QNH draft");
+    key(KEY_BACK);key(KEY_BACK);key(KEY_BACK);assert(m.view==DIRECTORY);
+    key(KEY_HOME);v.pressure_pa=101200;
+    key(KEY_BACK);key(KEY_OK);m.focus=DIR_NFC;key(KEY_OK);
+    assert(m.page==STATUS_PAGE&&m.view==TAG&&m.tag.current.writable);
+    key(KEY_PREV);key(KEY_OK);assert(m.view==PAIR && m.pair_from_tag);
+    key(KEY_BACK);assert(m.view==TAG && m.focus==5 && m.tag_from_index);
+    key(KEY_BACK);assert(m.view==DIRECTORY && m.focus==DIR_NFC && !m.tag_from_index);
+    key(KEY_OK);assert(m.view==TAG && !m.focus);
+    key(KEY_HOME);key(KEY_BACK);key(KEY_NEXT);key(KEY_OK);m.focus=STATUS_PAGE;key(KEY_OK);
+    key(KEY_NEXT);key(KEY_NEXT);key(KEY_OK);assert(m.view==TAG && !m.tag_from_index);
+    key(KEY_BACK);assert(m.view==SETTINGS && m.focus==2);
+    key(KEY_OK);assert(m.view==TAG);
+    mock_report=(env_report_t){.serial=1,.env=v,.raw_temp_centi=v.temp_centi,
+        .q={.temp_centi=v.temp_centi,.temp_ok=true}};m.status=1;
+    uint32_t now=m.now;m.now=UINT32_MAX-100u;
+    key(KEY_NEXT);key(KEY_OK);snap("tag_snapshot");assert(m.view==TAG_WRITE);
+    m.now+=29999u;assert(!app_tag_expire(&m));
+    m.now++;app_input(&m,KEY_OK,true);assert(m.view==TAG && m.note && !nfc_writes && !m.tag.preview[0]);
+    m.now=now;key(KEY_OK);assert(m.view==TAG_WRITE);
+    key(KEY_OK);assert(nfc_writes==0);key(KEY_BACK);assert(m.view==TAG);
+    nfc_text="https://example.com/InkCard\n";
+    key(KEY_NEXT);key(KEY_OK);snap("tag_preview");assert(m.view==TAG_WRITE&&!nfc_writes);
+    key(KEY_BACK);key(KEY_NEXT);key(KEY_OK);assert(m.view==TAG_WRITE && !strcmp(m.tag.preview,TAG_CONNECT));snap("tag_connect");
+    nfc_epoch++;app_input(&m,KEY_OK,true);assert(m.view==TAG_RESULT&&!nfc_writes);
+    key(KEY_OK);key(KEY_NEXT);key(KEY_NEXT);key(KEY_OK);app_input(&m,KEY_OK,true);
+    assert(m.view==TAG_RESULT&&m.tag.outcome==TAG_OK&&nfc_writes);snap("tag_success");
+    key(KEY_OK);key(KEY_OK);assert(m.view==TAG_DETAIL&&m.tag.current.kind==TAG_URI);
+    snap("tag_detail");
+    unsigned saved_writes=nfc_writes;
+    const uint8_t note[]={3,29,0x91,1,9,'T',2,'z','h',0xe5,0xb1,0xb1,0xe5,0xb2,0x9a,
+        0x51,1,12,'U',4,'e','x','a','m','p','l','e','.','c','o','m',254};
+    memset(nfc_memory+16,0,TAG_WRITE_MAX);memcpy(nfc_memory+16,note,sizeof note);nfc_epoch++;
+    assert(app_tag_expire(&m)&&m.tag.stale && !app_tag_expire(&m));snap("tag_changed");
+    key(KEY_OK);assert(m.view==TAG_DETAIL && !m.tag.stale && m.tag.pages==2 && !m.tag.current.writable);
+    snap("tag_multi");key(KEY_NEXT);assert(m.tag.page==1);snap("tag_second");
+    key(KEY_SOUND);assert(!m.tag.page);key(KEY_AUTO);assert(m.tag.page==1);
+    assert(nfc_writes==saved_writes);assert(tag_encode(nfc_memory+16,TAG_URI,TAG_CONNECT));
+    nfc_epoch++;key(KEY_OK);assert(m.view==TAG_DETAIL && m.tag.current.writable && !m.tag.page);
+    key(KEY_BACK);key(KEY_PREV);key(KEY_PREV);key(KEY_OK);snap("tag_erase");
+    assert(m.view==TAG_WRITE);key(KEY_HOME);assert(!m.tag.current.online);
+    nfc_text=NULL;
+    for(unsigned i=0;i<2200;i++){
+        key((button_t)(1+rand()%6));snap(NULL);
+        assert(m.page<PAGE_COUNT && m.photo<m.photo_count);
+    }
+    key(KEY_HOME);
+#ifdef INK_LAYOUT_TEST
+    printf("PASS visual bounds %u frames, %u text/number boxes\n",case_count,totalboxes);
+#endif
+    puts("PASS UI: 7 apps, pairing consent, air and voice frame fixtures and 2200 randomized key transitions");
+}

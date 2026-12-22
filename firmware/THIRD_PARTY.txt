@@ -1,0 +1,67 @@
+Beken SDK: https://github.com/bekencorp/bk_avdk_smp
+Commit c3b560f3b972db7bf3883edaffa3b49060a865cd, Apache-2.0 top-level license.
+SDK packages retain their respective component licenses. Obtain the fixed SDK
+from the upstream repository for a reproducible build; SDK/toolchain are not bundled.
+Template-derived AP/CP configuration was adapted for this board and 16MiB PSRAM.
+
+Bosch BME690 SensorAPI: https://github.com/boschsensortec/BME690_SensorAPI
+Driver code and original copyright/3-clause BSD license are in project/ap/vendor/.
+InkCard 4.x firmware links Bosch BSEC Sel_IAQ 3.3.0.1 for this local BME690 project.
+BSEC is proprietary and separate from the BSD-licensed SensorAPI. The BSP,
+static library, sample configurations and Bosch applications are not supplied
+as standalone components. A separately licensed package matching the local
+hash list is needed for builds and feature tests. The applicable Bosch terms
+govern use and onward distribution of the linked binaries.
+https://www.bosch-sensortec.com/en/software-tools/software/bme688-and-bme690-software/
+
+Waveshare SSD1677 register sequence reference:
+https://github.com/waveshareteam/e-Paper/blob/master/RaspberryPi_JetsonNano/c/lib/e-Paper/EPD_4in26.c
+Permission notice is retained in licenses/Waveshare_MIT.txt.
+
+This software uses MiSans.
+Copyright © 2020-2025 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved.
+4.009 Medium and Demibold were used to render monochrome display bitmaps.
+The apps preview exported screen images. The original desktop and mobile
+font files are not distributed. See licenses/MiSans.txt,
+licenses/MiSans-Agreement.pdf and https://hyperos.mi.com/font/zh/faq/.
+Optional book glyph tools require a separately obtained MiSans L3.
+The Noto Sans SC notice is retained for historical test material.
+Copyright 2014-2021 Adobe (http://www.adobe.com/), Reserved Font Name 'Source'.
+See licenses/NotoSansSC_OFL.txt.
+
+On-board recognition uses Wanson from Beken's wanson_armino SDK component
+with words_version_v1. The prebuilt model is linked into the firmware.
+Check the applicable Beken/Wanson distribution terms before commercial use.
+The SDK and its source word table are not separately included.
+
+An optional host-side Vosk setup may use vosk-model-small-cn-0.22 from
+Alpha Cephei, Apache-2.0, licenses/Vosk-Apache-2.0.txt
+https://alphacephei.com/vosk/models
+No speech model, music or recorded samples are supplied here.
+
+MP3 decoding: lieff/minimp3, CC0 1.0, original notice in project/ap/vendor/minimp3.h.
+https://github.com/lieff/minimp3/tree/71eb11b5cd7c22f33204188610ace5fdcb92e6c3e
+No music files or subscription credentials are bundled. Music search and
+playback links depend on the NetEase Cloud Music service at runtime.
+
+InkCard 4.x uses the SDK's libopus, cJSON and Mbed TLS.
+See licenses/Opus-SDK.txt for the SDK Opus header notice. Built-in CA
+certificates are public trust anchors from the Linux ca-certificates bundle.
+The configuration and voice clients are independently implemented based
+on the public protocols at https://github.com/78/xiaozhi-esp32/tree/main/docs.
+
+
+Panel references for the EPD0426A02 / SSD1677 interface and timing
+https://admin.osptek.com/uploads/EPD_0426_A02_f14fa2c9ce.pdf
+https://files.waveshare.com/upload/2/2a/SSD1677_1.0.pdf
+Experimental display demonstrations consulted for background
+https://github.com/bootdsc/Fastwave-Eink-Driver/tree/main/ports/ssd1677-seeed-426
+https://www.bilibili.com/video/BV1PpLE6NEuR/
+The original Lights exercise in examples/lights is an optional data module.
+No games are installed by default.
+
+Design references for the original InkCard menu, grid and type layout
+https://endfield.hypergryph.com/news/5906
+https://icaruszezen.github.io/endfield-ui/design/
+InkCard has no affiliation with Hypergryph. The device and preview use
+original symbols and layouts. No game interface graphics are bundled.

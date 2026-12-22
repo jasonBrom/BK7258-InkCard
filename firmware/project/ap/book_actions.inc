@@ -1,0 +1,74 @@
+static void book_go(model_t *m,unsigned page)
+{
+    if(!page || page>book_total())return;
+    book_turn_deferred((int)page-(int)book_page());
+    m->book_save_at=m->now+1600u;
+    m->view=READING;m->focus=0;
+}
+static void book_seek_start(model_t *m)
+{
+    m->view=BOOK_SEEK;m->page_pick=book_page();m->place=1;
+    while(m->place<=book_total()/10u)m->place*=10u;
+}
+static unsigned current_heading(void)
+{
+    unsigned next=book_first_section(book_page());
+    if(next<book_sections() && book_section(next,NULL)==book_page())++next;
+    return next;
+}
+static void reading_input(model_t *m,button_t key)
+{
+    int dir=key==KEY_PREV || key==KEY_SOUND?-1:key==KEY_NEXT || key==KEY_AUTO?1:0;
+    if(key!=KEY_OK && !dir)return;
+    bool held=key==KEY_SOUND || key==KEY_AUTO;
+    if(m->view==READING){
+        if(!dir){m->view=BOOK_MENU;m->focus=0;return;}
+        if(held && book_sections() && !(book_partial_index() &&
+            (book_page()>book_section(book_sections()-1,NULL) ||
+             (dir>0 && book_page()==book_section(book_sections()-1,NULL))))){
+            unsigned at=book_first_section(book_page()+(dir>0?1u:0u));
+            if(dir<0)book_go(m,at?book_section(at-1,NULL):1);
+            else book_go(m,at<book_sections()?book_section(at,NULL):book_total());
+        }else{
+            book_turn_deferred(dir*(held?10:1));m->book_save_at=m->now+1600u;
+        }
+        return;
+    }
+    if(m->view==BOOK_SEEK){
+        if(!m->place){book_seek_start(m);return;}
+        if(held){m->page_pick=dir<0?1:book_total();m->place=1;}
+        else if(dir){
+            unsigned digit=m->page_pick/m->place%10u;
+            m->page_pick=m->page_pick-digit*m->place+cycle(digit,-dir,10u)*m->place;
+        }else if(m->place>1u)m->place/=10u;
+        else if(!m->page_pick || m->page_pick>book_total()){
+            book_seek_start(m);m->note="页码超出范围，请重新选择";
+        }else book_go(m,m->page_pick);
+        return;
+    }
+    if(m->view==BOOK_CONTENTS){
+        unsigned n=book_sections();
+        if(!dir){
+            if(!m->focus)book_seek_start(m);
+            else book_go(m,book_section(m->focus-1,NULL));
+        }else if(!held)m->focus=cycle(m->focus,dir,n+1);
+        else if(dir<0)m->focus=m->focus>BOOK_TOC_ROWS?m->focus-BOOK_TOC_ROWS:0u;
+        else m->focus=m->focus+BOOK_TOC_ROWS>n?n:m->focus+BOOK_TOC_ROWS;
+        return;
+    }
+    unsigned extra=book_sections()?1u:0u;
+    if(dir)m->focus=cycle(m->focus,dir,6u+extra);
+    else switch(m->focus+(!extra && m->focus>=3u)){
+    case 0:book_resize_deferred();m->book_save_at=m->now+1600u;m->view=READING;break;
+    case 1:m->note=book_mark()?"书签已保存":"无法写入书签";break;
+    case 2:if(book_jump_deferred()){m->view=READING;m->book_save_at=m->now+1600u;}else m->note="暂无可用书签";break;
+    case 3:
+        m->view=BOOK_CONTENTS;m->focus=current_heading();break;
+    case 4:book_seek_start(m);break;
+    case 5:
+        if(m->quick_pages){m->quick_pages=0;m->view=READING;}
+        else{m->view=SPEED_PROMPT;m->quick_profile=QUICK_BALANCED;}
+        break;
+    default:leave(m);break;
+    }
+}

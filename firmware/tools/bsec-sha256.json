@@ -1,0 +1,7 @@
+{
+  "bsec_datatypes.h": "5726c925d4ba1ad103d433ee84de17301cf4a91206abdc97c941f1c09623d2e0",
+  "bsec_interface.h": "6ec7b9e3de48db4390eef3745b1b1d5866e3a799238aa370ea61ac0eb0f4153e",
+  "bsec_selectivity.c": "e876ed44dc210c3b3e3af3ea6eae11068ed4b029f00384ee3e4e8fd87e08dc55",
+  "bsec_selectivity.h": "4c728078c3ffcda61cde36964c6d78745136e2c43c2761bb8b2dee03554e6a77",
+  "libalgobsec.a": "434e5ae25b960fe1c1aba276d49a5edb1bfce760581569f40d9444a44027924b"
+}

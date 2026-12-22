@@ -1,0 +1,847 @@
+#include "board_io.h"
+#if BADGE_EPD_ENABLE
+#include <os/os.h>
+#include <driver/gpio.h>
+#include <driver/spi.h>
+#include "gpio_driver.h"
+#include <string.h>
+#include <os/mem.h>
+#include "ink_change.h"
+#include "ink_phase.h"
+#ifndef BOOK_HOST_TEST
+#include <driver/aon_rtc.h>
+#endif
+
+/* EPD0426A02. Only the UI task owns SPI and panel power. Analog rails
+ * are disabled after standard pages. Only bounded trials hold them. */
+static beken_semaphore_t sent;
+static uint8_t tx[1600];
+static uint8_t *shown;
+static uint32_t shown_crc, idle_at, cache_until, factory_lut_at;
+static bool synced, powered, bus, hot, custom, primed, blocked, online_lut;
+static bool needs_clean, fast_play, unchecked, conditioned_wave;
+static unsigned loaded_gear, completions;
+static unsigned text_wave;
+static ink_phase_t *phase;
+static unsigned phase_n;
+static ink_work_t phase_work;
+static bool phase_unavailable,continued_only;
+bool epd_motion_pending(void){return hot && phase_n && phase_work.more;}
+bool epd_last_continuation(void){return continued_only;}
+static uint32_t erased_total,retire_at;
+static bool picture_outstanding;
+/* Stock waveform only. Count actual bit transitions, never SPI bytes or
+ * redraw requests. The passive sensor UI polls this state on ordinary samples.
+ * Nothing in this policy sleeps the UI thread or starts a refresh by timer. */
+static uint32_t stock_finished,stock_flips,stock_full_at;
+static unsigned stock_gap;
+static bool stock_large;
+/* Retain glass content across controller sleep. Only a completed drive
+ * commits a role. Count actual stock activations, not timer ticks. */
+static unsigned glass_photo;
+static unsigned stock_passes;
+enum { STOCK_PASS_LIMIT=96 };
+uint32_t epd_air_wait(uint32_t now)
+{
+    if(!stock_gap)return 0;
+    uint32_t elapsed=now-stock_finished;
+    if(elapsed>=stock_gap){stock_gap=0;return 0;}
+    return stock_gap-elapsed;
+}
+bool epd_air_care(uint32_t now)
+{
+    return (stock_large || stock_flips>=INK_DOTS || stock_passes>=STOCK_PASS_LIMIT) &&
+        now-stock_full_at>=300000u && !epd_air_wait(now);
+}
+uint32_t epd_clean_wait(uint32_t now)
+{
+    if(!needs_clean || (!picture_outstanding && erased_total<INK_RETIRE))return UINT32_MAX;
+    return remaining_ms(now,retire_at);
+}
+static bool rapid_completed,awake_cache,full_completed;
+/* A confirmed F7 leaves both planes identical. The optional first
+ * differential can therefore use the existing RAM, even on a controller
+ * that swaps planes. Never arm from incomplete transfers or fast LUTs. */
+static bool base_pending,base_release,base_disabled;
+enum { BASE_REST_MS=12u, BASE_EXPIRE_MS=350u };
+bool epd_last_full(void){return full_completed;}
+bool epd_last_rapid(void){return rapid_completed;}
+static epd_idle_fn wait_hook;
+static uint32_t panel_us(void)
+{
+#ifdef BOOK_HOST_TEST
+    return rtos_get_time()*1000u;
+#else
+    return (uint32_t)bk_aon_rtc_get_us();
+#endif
+}
+typedef struct {unsigned x,y,w,h;} area_t;
+typedef struct {uint16_t lo,hi;} band_t;
+enum { BANDS=100, STAGE_FIRST=47, STAGE_END=69, FAR_BANDS=STAGE_END-STAGE_FIRST,
+       DIRTY_BANDS=BANDS+FAR_BANDS };
+static band_t previous[DIRTY_BANDS];
+enum { MAX_WINDOWS=18, IDLE_MS=2100, USB_CACHE_MS=6800, USB_READ_MS=45000, PLAY_IDLE_MS=180, BROWSE_IDLE_MS=800,
+       AWAKE_READ_MS=30000, AWAKE_CHAT_MS=6800 };
+static const area_t screen={0,0,800,480};
+
+static void tx_done(spi_id_t id,void *ctx)
+{
+    (void)id;(void)ctx;
+    rtos_set_semaphore(&sent);
+}
+static bool send(const uint8_t *data,unsigned n)
+{
+    if(n>sizeof tx)return false;
+    if(data!=tx)memcpy(tx,data,n);
+    return bk_spi_write_bytes_async(SPI_ID_1,tx,n)==BK_OK &&
+           rtos_get_semaphore(&sent,100)==BK_OK;
+}
+/* Configure the pins once per power-up. Do not disconnect and remap
+ * pinmux between every command/data byte. */
+static void set_pin(unsigned pin,bool value)
+{
+#ifdef BOOK_HOST_TEST
+    board_output(pin,value);
+#else
+    bk_gpio_set_output_value(pin,value);
+#endif
+}
+static bool command(uint8_t cmd,const uint8_t *data,unsigned size)
+{
+    set_pin(PIN_EPD_DC,false);
+    set_pin(PIN_EPD_CS,false);
+    bool ok=send(&cmd,1);
+    if(size && ok){
+        set_pin(PIN_EPD_DC,true);
+        ok=send(data,size);
+    }
+    set_pin(PIN_EPD_CS,true);
+    return ok;
+}
+static bool reg(uint8_t cmd,uint8_t value){return command(cmd,&value,1);}
+static bool ready(bool driving)
+{
+    uint32_t start=rtos_get_time();
+    while(board_level(PIN_EPD_BUSY)){
+        uint32_t now=rtos_get_time();
+        if((uint32_t)(now-start)>=15000u)return false;
+        if(wait_hook)wait_hook(now,driving);
+        rtos_delay_milliseconds(hot?1u:3u);
+    }
+    return true;
+}
+static bool activate(uint8_t mode,bool require_busy)
+{
+    if(!reg(0x22,mode) || !command(0x20,NULL,0))return false;
+    rtos_delay_milliseconds(2);
+    if(require_busy && !board_level(PIN_EPD_BUSY)){
+        rtos_delay_milliseconds(3);
+        if(!board_level(PIN_EPD_BUSY))return false;
+    }
+    return ready(require_busy);
+}
+static void shutdown_panel(bool normal)
+{
+    base_pending=false;
+    if(!powered)return;
+    bool ok=normal && bus;
+    if(ok && hot)ok=activate(0x03,false);
+    /* SSD1677 Rev 1.0, R10h bits 1:0 = 11. BUSY stays high after
+     * deep sleep, so do not wait on it until the next hardware reset. */
+    if(ok)ok=reg(0x10,3);
+    if(ok)rtos_delay_milliseconds(100);
+    if(phase_n){
+        /* Lost analog continuity or a deliberate end of an experiment.
+         * Never pick up a partial exposure after a power interruption. */
+        phase_n=0;phase_work=(ink_work_t){0};synced=false;
+    }
+    if(!ok)synced=false;
+    if(bus){
+        bk_spi_unregister_tx_finish_isr(SPI_ID_1);
+        bk_spi_deinit(SPI_ID_1);
+    }
+    board_output(PIN_EPD_CS,false);
+    board_output(PIN_EPD_DC,false);
+    board_output(PIN_EPD_RST,false);
+    board_input(PIN_EPD_SCK);
+    board_input(PIN_EPD_MOSI);
+    board_output(PIN_EPD_EN,false);
+    BK_LOGI("ink","EPOFF=%u,%u\r\n",(unsigned)rtos_get_time(),(unsigned)ok);
+    powered=bus=hot=custom=primed=online_lut=awake_cache=false;
+    memset(previous,0,sizeof previous);
+}
+
+uint32_t epd_base_wait(uint32_t now)
+{
+    if(!base_pending)return UINT32_MAX;
+    return remaining_ms(now,stock_finished+BASE_REST_MS);
+}
+
+/* No rewrite, fake sensor delta, inversion or user waveform. Keep a
+ * short input window after BUSY releases and reject a stale request.
+ * A failed optional pass never starts a loop of forced full refreshes. */
+bool epd_base_poll(uint32_t now,bool allow,epd_idle_fn poll)
+{
+    if(!base_pending)return false;
+    uint32_t age=now-stock_finished;
+    if(!allow || age>BASE_EXPIRE_MS || !powered || !bus || !synced ||
+       !primed || !full_completed || hot || custom || blocked || !shown){
+        base_pending=false;
+        if(base_release)shutdown_panel(true);
+        BK_LOGI("ink","EPDROP=%u,%u,%u\r\n",(unsigned)now,(unsigned)age,(unsigned)allow);
+        return false;
+    }
+    if(age<BASE_REST_MS)return false;
+    base_pending=false;
+    const uint8_t normal[]={0,0};
+    wait_hook=poll;
+    uint32_t started=rtos_get_time();
+    bool ok=!board_level(PIN_EPD_BUSY) && badge_crc32(shown,BADGE_FB_SIZE)==shown_crc &&
+        reg(0x3C,0x80) && command(0x21,normal,sizeof normal) && activate(0xFF,true);
+    wait_hook=NULL;
+    uint32_t end=rtos_get_time();
+    BK_LOGI("ink","EPBASE=%u,%u,%u,%u,%u\r\n",(unsigned)started,
+        (unsigned)(started-stock_finished),glass_photo,(unsigned)ok,(unsigned)(end-started));
+    if(!ok){
+        base_disabled=true;
+        blocked=board_level(PIN_EPD_BUSY);
+        shutdown_panel(false);
+        return true;
+    }
+    factory_lut_at=started;
+    online_lut=true;
+    stock_finished=end;
+    stock_gap=4500u;
+    if(stock_passes<STOCK_PASS_LIMIT)stock_passes++;
+    if(base_release)shutdown_panel(true);
+    return true;
+}
+
+uint32_t epd_service(uint32_t now,bool stop)
+{
+    if(powered && !stop && hot && !fast_play && badge_due(now,idle_at) &&
+       !badge_due(now,cache_until)){
+        /* Power off the analog stages on their own short deadline. For
+         * human-paced page turns keep only the digital side powered
+         * (typically 2.1 s, extended for awake readers). Reload the waveform
+         * on wake. The game and low voltage cutoff retain no such lease. */
+        if(activate(0x03,false)){
+            hot=false;
+            idle_at=cache_until;
+            now=rtos_get_time();
+        }else shutdown_panel(false);
+    }
+    if(powered && (stop || badge_due(now,idle_at)))shutdown_panel(true);
+    return powered?remaining_ms(now,idle_at):UINT32_MAX;
+}
+/* Keeping the SPI pins mapped prevents the low-voltage suspend path.
+ * The extended battery deadline therefore applies only when Wi-Fi
+ * independently requires a short wait. Revoke it before a longer wait. */
+uint32_t epd_before_wait(uint32_t now,bool allow_awake_cache)
+{
+    return epd_service(now,awake_cache && !allow_awake_cache);
+}
+static bool startup(void)
+{
+    if(!sent && rtos_init_semaphore(&sent,1)!=BK_OK)return false;
+    rtos_get_semaphore(&sent,0);
+    if(bk_spi_driver_init()!=BK_OK)return false;
+    powered=true;
+    board_output(PIN_EPD_EN,true);
+    rtos_delay_milliseconds(20);
+    spi_config_t cfg={.role=SPI_ROLE_MASTER,.bit_width=SPI_BIT_WIDTH_8BITS,
+        .polarity=SPI_POLARITY_LOW,.phase=SPI_PHASE_1ST_EDGE,.wire_mode=SPI_4WIRE_MODE,
+        .baud_rate=13000000,.bit_order=SPI_MSB_FIRST};
+    bus=bk_spi_init(SPI_ID_1,&cfg)==BK_OK;
+    if(!bus || gpio_dev_map(PIN_EPD_SCK,GPIO_DEV_SPI1_SCK)!=BK_OK ||
+       gpio_dev_map(PIN_EPD_MOSI,GPIO_DEV_SPI1_MOSI)!=BK_OK ||
+       bk_spi_register_tx_finish_isr(SPI_ID_1,tx_done,NULL)!=BK_OK)return false;
+    board_output(PIN_EPD_CS,true);
+    board_output(PIN_EPD_DC,false);
+    board_input(PIN_EPD_BUSY);
+    board_output(PIN_EPD_RST,true);rtos_delay_milliseconds(10);
+    set_pin(PIN_EPD_RST,false);rtos_delay_milliseconds(2);
+    set_pin(PIN_EPD_RST,true);rtos_delay_milliseconds(12);
+    if(!ready(false)){blocked=true;return false;}
+    if(!command(0x12,NULL,0))return false;
+    rtos_delay_milliseconds(10);
+    const uint8_t soft[]={0xAE,0xC7,0xC3,0xC0,0x80},gate[]={0xDF,1,2};
+    return ready(false) && reg(0x18,0x80) && command(0x0C,soft,5) &&
+        command(0x01,gate,3) && reg(0x11,3);
+}
+
+/* A band is one x byte on the panel, eight portrait rows. Minimise
+ * transmitted bytes + fixed window cost. A greedy union can fill all
+ * the whitespace between lines, then overflow on the page counter.
+ * At most 5050 candidates per pass, much fewer for a moving sprite.
+ * Raise the merge cost when fragmentation exceeds our stack budget. */
+#ifndef INK_WINDOW_COST
+#define INK_WINDOW_COST 192u
+#endif
+#if INK_WINDOW_COST<1 || INK_WINDOW_COST>2048
+#error Invalid window cost
+#endif
+typedef struct { uint16_t index,lo,hi; } span_t;
+static unsigned arrange(const span_t *span,unsigned n,area_t *out,unsigned *bytes,unsigned limit)
+{
+    if(!n){*bytes=0;return 0;}
+    uint32_t cost[101];
+    uint8_t from[101];
+    cost[0]=0;
+    /* For a pair of isolated changes avoid long slivers of white
+     * pixels. There are at most two address changes per group here. */
+    unsigned overhead=(n<=2 && INK_WINDOW_COST>48)?48:INK_WINDOW_COST;
+    /* Any subdivision has to write at least the sum of the band
+     * widths and pay at least two command overheads. For a dense
+     * window the single rectangle is already optimal. */
+    unsigned min_bytes=0,min_x=480,max_x=0;
+    for(unsigned i=0;i<n;i++){
+        min_bytes+=span[i].hi-span[i].lo;
+        if(min_x>span[i].lo)min_x=span[i].lo;
+        if(max_x<span[i].hi)max_x=span[i].hi;
+    }
+    unsigned depth=span[n-1].index+1u-span[0].index;
+    unsigned solid=depth*(max_x-min_x);
+    if(solid<=min_bytes+overhead){
+        *bytes=solid;
+        if(solid>=BADGE_FB_SIZE)return 0;
+        *out=(area_t){792u-span[n-1].index*8u,480u-max_x,depth*8u,max_x-min_x};
+        return 1;
+    }
+    for(;;){
+        unsigned total=0;
+        for(unsigned end=1;end<=n;end++){
+            unsigned bottom=span[end-1].index+1,lo=480,hi=0;
+            cost[end]=UINT32_MAX;
+            total+=span[end-1].hi-span[end-1].lo;
+            unsigned lower=total;
+            for(unsigned j=end;j;){
+                const span_t *b=span+(--j);
+                if(b->lo<lo)lo=b->lo;
+                if(b->hi>hi)hi=b->hi;
+                uint32_t frame=(bottom-b->index)*(hi-lo)+overhead;
+                /* The covered area grows by at least the width just
+                 * removed from the prefix bound. No earlier split can
+                 * beat this lower bound. */
+                lower-=b->hi-b->lo;
+                if(frame+lower>cost[end])break;
+                if(cost[j]+frame<=cost[end]){
+                    cost[end]=cost[j]+frame;from[end]=(uint8_t)j;
+                }
+            }
+        }
+        unsigned count=0;
+        for(unsigned e=n;e;e=from[e])count++;
+        if(count<=limit){
+            *bytes=cost[n]-count*overhead;
+            if(*bytes+(count-1u)*INK_WINDOW_COST>=BADGE_FB_SIZE){
+                *bytes=BADGE_FB_SIZE;return 0;
+            }
+            for(unsigned e=n;e;){
+                unsigned a=from[e],last=span[e-1].index,lo=480,hi=0;
+                for(unsigned j=a;j<e;j++){
+                    if(span[j].lo<lo)lo=span[j].lo;
+                    if(span[j].hi>hi)hi=span[j].hi;
+                }
+                *out++=(area_t){792-last*8,480-hi,(last+1-span[a].index)*8,hi-lo};
+                e=a;
+            }
+            return count;
+        }
+        overhead*=2;
+    }
+}
+/* A panel can swap the RAM planes at activation (OTP ping-pong).
+ * 24h must cover PREVIOUS + CURRENT changes (it may still hold the
+ * earlier image). 26h needs only PREVIOUS. Every other 26h byte
+ * already equals the displayed image, with or without a RAM swap.
+ * Cold starts and full clears always seed both complete planes. */
+/* Motion changes mostly fall in two small groups. Keep the near and far
+ * spans separate in the playfield so the empty space between the animal
+ * and an approaching rock need not cross SPI. A normal frame still
+ * retires both groups, and the first sprite also retires the full HUD. */
+static inline uint32_t diff_word(const uint8_t *a,const uint8_t *b)
+{
+    uint32_t x,y;
+    memcpy(&x,a,4);
+    memcpy(&y,b,4);
+    return x^y;
+}
+static inline uint32_t msb_left(uint32_t bits)
+{
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__==__ORDER_BIG_ENDIAN__
+    return bits;
+#else
+    return __builtin_bswap32(bits);
+#endif
+}
+static __attribute__((always_inline)) inline uint32_t column_bits(const uint8_t *a,const uint8_t *b)
+{
+    return diff_word(a,b)|diff_word(a+60,b+60)|diff_word(a+120,b+120)|diff_word(a+180,b+180)|
+      diff_word(a+240,b+240)|diff_word(a+300,b+300)|diff_word(a+360,b+360)|diff_word(a+420,b+420);
+}
+
+/* Each 32-bit word covers four consecutive source bytes. OR the XOR
+ * differences across all eight rows in a native band. After normalizing
+ * to MSB-left order, the outer set bits give the exact gate range. For
+ * the sprite split the word spanning columns 128..159 is masked on both
+ * sides. No reads before or after a source row, even at the last band. */
+static band_t scan_rows(const uint8_t *next,unsigned i,unsigned x0,unsigned x1)
+{
+    const uint8_t *a=shown+i*480u,*b=next+i*480u;
+    unsigned first=x0/4u,last=(x1-1u)/4u;
+    uint32_t lhs=UINT32_MAX>>((x0&3u)*8u);
+    uint32_t rhs=UINT32_MAX<<(((4u-x1)&3u)*8u);
+    uint32_t head,tail=0;
+    for(;;){
+        head=msb_left(column_bits(a+first*4,b+first*4))&lhs;
+        if(first==last)head&=rhs;
+        if(head)break;
+        if(first==last)return (band_t){0};
+        lhs=UINT32_MAX;
+        first++;
+    }
+    while(last!=first){
+        tail=msb_left(column_bits(a+last*4,b+last*4))&rhs;
+        if(tail)break;
+        rhs=UINT32_MAX;
+        last--;
+    }
+    if(last==first)tail=head;
+    return (band_t){(uint16_t)(first*32u+(unsigned)__builtin_clz(head)),
+        (uint16_t)((last+1u)*32u-(unsigned)__builtin_ctz(tail))};
+}
+
+static void join_band(span_t *span,unsigned *n,unsigned row,band_t a,band_t b)
+{
+    if(!a.hi)a=b;
+    else if(b.hi){
+        if(b.lo<a.lo)a.lo=b.lo;
+        if(b.hi>a.hi)a.hi=b.hi;
+    }
+    if(a.hi)span[(*n)++]=(span_t){(uint8_t)row,a.lo,a.hi};
+}
+static unsigned changes(const uint8_t *next,area_t *out,unsigned *bytes,bool sprites,band_t *changed)
+{
+    unsigned count=0,other=0;
+    bool dirty=false;
+    span_t span[BANDS],far[FAR_BANDS];
+    *bytes=0;
+    for(unsigned i=0;i<BANDS;i++){
+        bool stage=i>=STAGE_FIRST && i<STAGE_END;
+        if(!sprites || stage){
+            changed[i]=scan_rows(next,i,0,sprites?18:60);
+            if(changed[i].hi)dirty=true;
+        }
+        if(stage){
+            unsigned j=BANDS+i-STAGE_FIRST;
+            if(sprites){
+                changed[j]=scan_rows(next,i,18,60);
+                if(changed[j].hi)dirty=true;
+            }
+            join_band(far,&other,i,changed[j],previous[j]);
+        }
+        join_band(span,&count,i,changed[i],previous[i]);
+    }
+    if(!dirty)return 0;
+    unsigned primary=count?arrange(span,count,out,bytes,other?MAX_WINDOWS-4:MAX_WINDOWS):0;
+    if(*bytes==BADGE_FB_SIZE || !other)return primary;
+    unsigned extra=0;
+    unsigned secondary=arrange(far,other,out+primary,&extra,MAX_WINDOWS-primary);
+    *bytes+=extra;
+    if(*bytes>=BADGE_FB_SIZE){*bytes=BADGE_FB_SIZE;return 0;}
+    return primary+secondary;
+}
+/* Intersect a planned 24h window with the dirty area left over from
+ * the previous activation. A compact box per window lets 26h and
+ * 24h still share their address range when the savings are small.
+ * Previous sprites may straddle the fixed split at column 144, even
+ * on the first non-game frame. Work in source pixel columns. */
+static area_t prior_box(area_t a)
+{
+    unsigned first=(800-a.x-a.w)/8u,end=(800-a.x)/8u;
+    unsigned left=480-a.y-a.h,right=480-a.y;
+    unsigned top=BANDS,bottom=0,lo=480,hi=0;
+    for(unsigned i=first;i<end;i++){
+        unsigned groups=(i>=STAGE_FIRST && i<STAGE_END)?2u:1u;
+        for(unsigned g=0;g<groups;g++){
+            unsigned j=g?BANDS+i-STAGE_FIRST:i;
+            unsigned l=previous[j].lo,h=previous[j].hi;
+            if(l<left)l=left;
+            if(h>right)h=right;
+            if(l<h){
+                if(top>i)top=i;
+                bottom=i+1;
+                if(l<lo)lo=l;
+                if(h>hi)hi=h;
+            }
+        }
+    }
+    if(!bottom)return (area_t){0};
+    area_t b={800-bottom*8u,480-hi,(bottom-top)*8u,hi-lo};
+    unsigned setup=((b.w!=a.w)+(b.h!=a.h))*(INK_WINDOW_COST/2u);
+    return b.w*b.h/8u+setup<a.w*a.h/8u?b:a;
+}
+static bool window(area_t a,const area_t *prior)
+{
+    unsigned x=a.x+a.w-1,y=a.y+a.h-1;
+    const uint8_t xx[]={a.x,a.x>>8,x,x>>8},yy[]={a.y,a.y>>8,y,y>>8};
+    /* The cursor is set explicitly for both planes. The address
+     * range, once programmed, persists until the next window command. */
+    bool same_x=prior && prior->x==a.x && prior->w==a.w;
+    bool same_y=prior && prior->y==a.y && prior->h==a.h;
+    return (same_x || command(0x44,xx,4)) && (same_y || command(0x45,yy,4));
+}
+
+/* Convert an 8x8 portrait tile to eight native bytes. Source bits run
+ * toward decreasing Y. Transpose in registers rather than re-reading
+ * each PSRAM byte eight times. Only native X needs byte alignment. */
+static uint64_t tile(const uint8_t *p)
+{
+    uint32_t upper=((uint32_t)p[0]<<24)|((uint32_t)p[-60]<<16)|((uint32_t)p[-120]<<8)|p[-180];
+    uint32_t lower=((uint32_t)p[-240]<<24)|((uint32_t)p[-300]<<16)|((uint32_t)p[-360]<<8)|p[-420];
+    /* White tiles are invariant under transpose. */
+    if((upper&lower)==UINT32_MAX)return UINT64_MAX;
+    uint64_t z=((uint64_t)upper<<32)|lower;
+    uint64_t x=(z^(z>>7))&UINT64_C(0x00aa00aa00aa00aa);
+    z^=x^(x<<7);
+    x=(z^(z>>14))&UINT64_C(0x0000cccc0000cccc);
+    z^=x^(x<<14);
+    x=(z^(z>>28))&UINT64_C(0x00000000f0f0f0f0);
+    return z^x^(x<<28);
+}
+static bool write_plane(uint8_t cmd,const uint8_t *pixels,area_t a)
+{
+    const uint8_t x0[]={a.x,a.x>>8},y0[]={a.y,a.y>>8};
+    if(!command(0x4E,x0,2) || !command(0x4F,y0,2) || !command(cmd,NULL,0))return false;
+    set_pin(PIN_EPD_DC,true);
+    set_pin(PIN_EPD_CS,false);
+    unsigned pitch=a.w/8,used=0;
+    bool ok=true;
+    unsigned end=a.y+a.h;
+    for(unsigned y=a.y;y<end;){
+        unsigned base=(799-a.x)*60+59-y/8;
+        unsigned skip=y&7u;
+        unsigned n=8u-skip;
+        if(n>end-y)n=end-y;
+        for(unsigned x=0;x<pitch;x++){
+            uint64_t z=tile(pixels+base-x*480);
+            uint8_t *q=tx+used+x;
+            /* Interior tiles need neither variable shifts nor a byte loop. */
+            if(n==8u){
+                q[0]=(uint8_t)z;
+                q[pitch]=(uint8_t)(z>>8);
+                q[2*pitch]=(uint8_t)(z>>16);
+                q[3*pitch]=(uint8_t)(z>>24);
+                q[4*pitch]=(uint8_t)(z>>32);
+                q[5*pitch]=(uint8_t)(z>>40);
+                q[6*pitch]=(uint8_t)(z>>48);
+                q[7*pitch]=(uint8_t)(z>>56);
+            }else{
+                z>>=skip*8u;
+                for(unsigned j=0;j<n;j++){
+                    q[j*pitch]=(uint8_t)z;
+                    z>>=8;
+                }
+            }
+        }
+        used+=pitch*n;
+        y+=n;
+        if(used+pitch*8>sizeof tx || y==end){
+            if(!send(tx,used)){ok=false;break;}
+            used=0;
+        }
+    }
+    set_pin(PIN_EPD_CS,true);
+    return ok;
+}
+
+/* Short room-temperature experiment. Volatile waveform RAM ONLY.
+ * Plane 26 = old, 24 = new. 00/11 stay at rest. Equal-length opposite
+ * pulses for 01/10 and one neutral settling phase. Keep factory VGH,
+ * VSH, VSL and VCOM. Never program OTP or forge the temperature. */
+static bool load_motion(unsigned length,bool conditioned)
+{
+    if(!length || (conditioned && length!=16u))return false;
+    uint8_t pulse[105]={0};
+    pulse[10]=0x80; /* black -> white */
+    pulse[20]=0x40; /* white -> black */
+    pulse[50]=(uint8_t)length;
+    pulse[51]=1;
+    if(conditioned){
+        /* SSD1677, WS0 A/B/C/D. Two short opposite phases then the
+         * regular 16+1 pair. Only changed pixels see the prep pair.
+         * Opposite directions mirror each other. TP is a digital
+         * duration code, not measured charge, time or reflectance. */
+        pulse[10]=0x98;  /* 10 01 10 00 */
+        pulse[20]=0x64;  /* 01 10 01 00 */
+        pulse[50]=2;pulse[51]=2;pulse[52]=16;pulse[53]=1;
+    }
+    memset(pulse+100,0x86,5);
+    if(!online_lut && !activate(0xB9,false))return false;
+    online_lut=true;
+    return command(0x32,pulse,sizeof pulse);
+}
+
+bool epd_present(const uint8_t *pixels,unsigned policy)
+{
+    base_pending=false;
+    const bool request_base=(policy&EPD_BASE_PASS) && !(policy&(EPD_RAPID|EPD_PLAY));
+    policy&=~EPD_BASE_PASS;
+    full_completed=rapid_completed=continued_only=false;
+    if(blocked && board_level(PIN_EPD_BUSY))return false;
+    blocked=false;
+    uint32_t start=rtos_get_time(),drive=0,elapsed=0;
+    uint32_t entry=panel_us(),begin=0,finish=0;
+    unsigned gear=(policy>>EPD_GEAR_SHIFT)&7u;
+    unsigned text=policy&(EPD_STREAM|EPD_LIGHT);
+    bool burst=(policy&EPD_BURST)!=0;
+    bool usb=burst && (policy&EPD_USB_CACHE) && !(policy&EPD_PLAY);
+    bool reading=usb && (policy&EPD_USB_READ);
+    bool play=(policy&EPD_PLAY)!=0;
+    unsigned photo=policy&(EPD_PHOTO_INDEX|EPD_PHOTO_FULL);
+    bool trace_return=(policy&EPD_RETURN)!=0;
+    policy&=~EPD_RETURN;
+    bool photo_edge=photo!=glass_photo;
+    /* A gallery destination with trusted history uses a single stock
+     * difference drive, including dense slides. Never select a short LUT
+     * here, even during a quick-page session. Retire the picture once
+     * when returning to text. Explicit clean and lost history still win. */
+    const bool leaving_photo=glass_photo && !photo;
+    if(photo)policy&=~EPD_RAPID;
+    bool rapid=(policy&EPD_RAPID)!=0 && !leaving_photo;
+    /* Inspect the actual previous/current bits before deciding which LUT
+     * to use. A full recovery below still wins on a corrupt history.
+     * Motion is already confined to a separately approved short session. */
+    ink_delta_t ink={0};
+    if(rapid && !play && shown && synced){
+        ink=ink_delta(shown,pixels);
+        text=ink_text(ink,text);
+        if(ink_factory(ink,policy))rapid=false;
+    }
+    unsigned steps=(play && rapid && burst && (policy&EPD_PHASE))?ink_rounds(gear):1u;
+    /* Reuse one lazy PSRAM allocation. If unavailable stay on the
+     * one-pass LUT for this session. No short pulse without history. */
+    if(steps>1u && !phase && !phase_unavailable){
+        phase=psram_malloc(sizeof *phase);
+        phase_unavailable=!phase;
+    }
+    if(!phase)steps=1u;
+    unsigned want=steps>1u?steps:0u;
+    bool force=leaving_photo || (policy&EPD_CLEAN) || (needs_clean && (!rapid || phase_n!=want));
+    epd_service(start,force || (powered && custom!=rapid));
+    /* The last BUSY cycle is over. Within one still-powered burst the
+     * previous planes are valid even across a game/text LUT change.
+     * Always compare the entire framebuffer on that first transition. */
+    bool same_burst=hot && rapid && primed && synced;
+    bool continuous=same_burst && play && fast_play;
+    bool sprites=continuous && (policy&EPD_SPRITES);
+    /* Within a single continuous motion burst the UI task owns both
+     * buffers. Never trust an unchecked PSRAM image after power loss,
+     * sleep, idle expiry or a transition back to the factory waveform. */
+    if(!shown)shown=psram_malloc(BADGE_FB_SIZE);
+    if(!shown || (synced && !(same_burst && fast_play) && (unchecked ||
+            badge_crc32(shown,BADGE_FB_SIZE)!=shown_crc)))synced=false;
+    bool full=force || !synced || (phase_n && !same_burst);
+    if(!full && !rapid && !play && !(policy&EPD_RAPID))
+        ink=ink_delta(shown,pixels);
+    ink_work_t work={0};
+    if(!full && want){
+        if(!phase_n)memset(phase,0,sizeof *phase);
+        if(phase_n && phase_work.outside)sprites=false; /* finish the HUD too */
+        /* Only pending pixels can acquire a synthetic old bit. All of
+         * them were actually driven last cycle, so prior_box includes
+         * them on both the swapping and non-swapping controllers. */
+        work=ink_prepare(phase,shown,pixels,steps,sprites);
+    }
+    area_t areas[MAX_WINDOWS];
+    band_t changed[DIRTY_BANDS]={{0}};
+    unsigned bytes=BADGE_FB_SIZE,old_bytes=0;
+    unsigned count=full?0:changes(pixels,areas,&bytes,sprites,changed);
+    if(!bytes){
+        /* Even an identical preview advances the page role. */
+        glass_photo=photo;
+        if(trace_return)BK_LOGI("ink","EPBOX=0,0,0,0\r\n");
+        if(!burst)shutdown_panel(true);
+        if(!play || !rapid)BK_LOGI("ink","paint skip\r\n");
+        return true;
+    }
+    if(full){
+        shutdown_panel(true);
+        memset(previous,0,sizeof previous);
+        rapid=false;
+    }
+    bool conditioned=rapid && ink_condition(ink,policy);
+    bool local=!full && primed && count;
+    if(!local){areas[0]=screen;count=1;bytes=BADGE_FB_SIZE;}
+    bool warm=primed && !full;
+    bool ok=false;
+    synced=false;
+    if(!powered && !startup())goto done;
+    const uint8_t ctrl[]={full?0x40:0,0};
+    if(!continuous && (!reg(0x3C,full?1:0x80) || !command(0x21,ctrl,2)))goto done;
+    if(rapid && (!custom || !hot || fast_play!=play || text_wave!=text ||
+                 conditioned_wave!=conditioned || (play && loaded_gear!=gear))){
+        unsigned units=want?ink_units(steps):ink_drive(play,text,gear);
+        if(!load_motion(units,conditioned))goto done;
+        conditioned_wave=conditioned;
+        text_wave=text;
+        custom=true;fast_play=play;loaded_gear=gear;
+    }
+    for(unsigned i=0;i<count;i++){
+        const area_t *cursor=i?areas+i-1:NULL;
+        area_t before=warm?prior_box(areas[i]):areas[i];
+        if(before.w){
+            if(!window(before,cursor) || !write_plane(0x26,full?pixels:shown,before))goto done;
+            old_bytes+=before.w*before.h/8u;
+            cursor=&before;
+        }
+        if(!window(areas[i],cursor) || !write_plane(0x24,pixels,areas[i]))goto done;
+    }
+    if(local && !window(screen,NULL))goto done;
+    if(trace_return){
+        unsigned footer_hit=0,tag_hit=0;
+        for(unsigned i=0;i<count;i++){
+            const area_t u=areas[i];
+            /* Logical xy rectangles for the keycap and IAQ badge.
+             * A RAM window overlap does not itself imply a bit change. */
+            if(u.x<55 && u.x+u.w>17 && u.y<456 && u.y+u.h>391)footer_hit++;
+            if(u.x<655 && u.x+u.w>595 && u.y<223 && u.y+u.h>27)tag_hit++;
+        }
+        BK_LOGI("ink","EPBOX=%u,%u,%u,%u\r\n",count,footer_hit,tag_hit,bytes);
+        (void)footer_hit;(void)tag_hit;
+    }
+    drive=rtos_get_time();begin=panel_us();
+    /* Standard pages leave the analog supply off. In-game stop it on
+     * idle, exit, fault, power change or the hard experiment limit. */
+    bool keep=burst && rapid;
+    /* The USB live view may retain digital RAM across 6 s samples.
+     * Both factory sequences disable the analog rails and oscillator.
+     * Re-read the panel temperature even if the user never leaves the
+     * page. This only reloads the standard differential waveform. */
+    bool fresh=online_lut && (uint32_t)(drive-factory_lut_at)<45000u;
+    uint8_t mode=full?0xF7:!rapid?(fresh?0xCF:0xFF):keep?(hot?0x0C:0xCC):0xCF;
+    ok=activate(mode,true);
+    finish=panel_us();elapsed=rtos_get_time()-drive;
+    if(!ok)goto done;
+    if(mode==0xFF)factory_lut_at=drive;
+    /* Count only an experimental waveform which reached BUSY release,
+     * never a duplicate frame or a safety fallback to a factory full. */
+    full_completed=full;
+    rapid_completed=rapid;
+    phase_n=rapid?want:0u;
+    phase_work=phase_n?work:(ink_work_t){0};
+    continued_only=phase_n && !work.moved && work.continued;
+    if(full)phase_unavailable=false;
+    hot=keep;
+    primed=true;
+    memcpy(previous,changed,sizeof previous);
+    online_lut=!full;
+    if(shown){
+        if(sprites)memcpy(shown+376*60,pixels+376*60,173*60);
+        else memcpy(shown,pixels,BADGE_FB_SIZE);
+        unchecked=continuous;
+        if(!unchecked)shown_crc=badge_crc32(pixels,BADGE_FB_SIZE);
+        synced=true;
+    }
+    uint32_t painted=rtos_get_time();
+    if(photo_edge || photo)
+        BK_LOGI("ink","EPART=%u,%u,%u,%u\r\n",glass_photo,photo,(unsigned)full,(unsigned)mode);
+    glass_photo=photo;
+    if(full){
+        stock_flips=0;stock_large=false;stock_passes=0;
+    }else if(!rapid && !play){
+        if(stock_passes<STOCK_PASS_LIMIT)stock_passes++;
+        if(ink.flips>=INK_DENSE)stock_large=true;
+        if(stock_flips<INK_DOTS)stock_flips+=ink.flips;
+    }
+    if(full){
+        needs_clean=picture_outstanding=false;erased_total=0;
+    }else if(rapid){
+        needs_clean=true;
+        /* Count only completed non-game activations. Failed or skipped
+         * frames neither add pixels nor postpone the idle deadline. */
+        if(!play){
+            if(erased_total<INK_RETIRE)erased_total+=ink.erased;
+            /* One large picture can leave a recognizable silhouette
+             * long before the aggregate threshold. Wait until browsing
+             * stops. A later sparse change must not forget the picture. */
+            if(ink_picture(ink))picture_outstanding=true;
+            retire_at=painted+(picture_outstanding?INK_PICTURE_MS:INK_SETTLE_MS);
+        }
+    }
+    if(!play && (policy&EPD_RAPID)){
+        unsigned duration=conditioned?20u:rapid?ink_drive(false,text,gear):0u;
+        BK_LOGI("ink","INK=%u,%u,%u,%u,%u,%u\r\n",(unsigned)start,ink.erased,ink.flips,
+                duration,(unsigned)erased_total,full);
+        (void)duration;
+    }
+    /* SSD1677 p.43, digital sleep permits RAM access with clock and
+     * DC/DC disabled. USB input changes close the session immediately.
+     * Never postpone the analog cutoff just because a book is open. */
+    awake_cache=burst && !usb && !play && (policy&(EPD_AWAKE_READ|EPD_AWAKE_CHAT));
+    unsigned awake_ms=(policy&EPD_AWAKE_READ)?AWAKE_READ_MS:AWAKE_CHAT_MS;
+    cache_until=painted+(reading?USB_READ_MS:usb?USB_CACHE_MS:awake_cache?awake_ms:IDLE_MS);
+    /* A bounded USB browsing interval can span a second key press.
+     * Sparse, text, reader, battery and game traffic retain 180 ms. */
+    idle_at=hot?painted+((conditioned && usb)?BROWSE_IDLE_MS:PLAY_IDLE_MS):cache_until;
+done:
+    if(ok && full && !photo && request_base && !base_disabled && synced && shown){
+        base_pending=true;
+        base_release=!burst;
+    }
+    if(!ok || (!burst && !base_pending))shutdown_panel(ok);
+    if(ok){
+        stock_finished=rtos_get_time();
+        if(full)stock_full_at=stock_finished;
+        stock_gap=full?6000u:4500u;
+    }
+    if(play && rapid && ok){
+        ++completions;
+        if(phase_n)BK_LOGI("ink","PXL=%u,%u,%u,%u,%u,%u\r\n",completions,gear,phase_n,
+                          work.moved,work.continued,work.more);
+        /* Count only completed BUSY assert/release cycles, not unchanged
+         * frames, attempted paints, timer events or physics updates. */
+        BK_LOGI("ink","MOT=%u,%u,%u,%u,%u,%u,%u\r\n",(unsigned)entry,gear,
+           completions,bytes+old_bytes,(unsigned)(begin-entry),(unsigned)(finish-begin),(unsigned)finish);
+        (void)entry;(void)begin;(void)finish;
+        return true;
+    }
+    BK_LOGI("ink","paint %s windows=%u bytes=%u drive=%u total=%u ok=%u\r\n",
+       full?"full":local?"local":"fast",count,bytes,elapsed,(unsigned)(rtos_get_time()-start),ok);
+    BK_LOGI("ink","EPX=%u,%u,%u,%u,%u,%u,%u,%u\r\n",(unsigned)start,policy,warm,full,
+       rapid,bytes+old_bytes,(unsigned)elapsed,(unsigned)(rtos_get_time()-start));
+    (void)warm;(void)elapsed;
+    return ok;
+}
+#else
+uint32_t epd_air_wait(uint32_t now){(void)now;return 0;}
+uint32_t epd_base_wait(uint32_t now){(void)now;return UINT32_MAX;}
+bool epd_base_poll(uint32_t now,bool allow,epd_idle_fn poll)
+{(void)now;(void)allow;(void)poll;return false;}
+bool epd_air_care(uint32_t now){(void)now;return false;}
+bool epd_last_full(void){return false;}
+bool epd_last_rapid(void){return false;}
+bool epd_motion_pending(void){return false;}
+bool epd_last_continuation(void){return false;}
+uint32_t epd_clean_wait(uint32_t now){(void)now;return UINT32_MAX;}
+uint32_t epd_service(uint32_t now,bool stop){(void)now;(void)stop;return UINT32_MAX;}
+uint32_t epd_before_wait(uint32_t now,bool allow){(void)now;(void)allow;return UINT32_MAX;}
+bool epd_present(const uint8_t *pixels,unsigned policy){(void)pixels;(void)policy;return false;}
+#endif
+/* The display and the orientation service have the same sole owner.
+ * No ISR or second thread touches the rendering model. The callback is
+ * never installed for a short-pulse experiment. Clear it on all exits. */
+bool epd_present_poll(const uint8_t *pixels,unsigned policy,epd_idle_fn poll)
+{
+#if BADGE_EPD_ENABLE
+    wait_hook=(policy&EPD_RAPID)?NULL:poll;
+    bool ok=epd_present(pixels,policy);
+    wait_hook=NULL;
+    return ok;
+#else
+    (void)poll;
+    return epd_present(pixels,policy);
+#endif
+}
+bool epd_update(const uint8_t *pixels){return epd_present(pixels,0);}

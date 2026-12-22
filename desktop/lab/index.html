@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<title>山岚 · 气味实验室</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="ambient.css">
+</head>
+<body>
+<svg aria-hidden="true" class="sprite"><defs>
+<symbol id="mark" viewBox="0 0 40 40"><g fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"><path d="M4 22v5M10.4 16v16M16.8 9v16M23.2 15v16M29.6 7v16M36 13v5"/></g></symbol>
+</defs></svg>
+<aside id="side">
+ <div class="brand"><svg><use href="#mark"/></svg><div><strong>山岚实验室</strong><small>INKCARD STUDIO</small></div></div>
+ <div class="smallcap navhead">工作台</div>
+ <nav id="nav" aria-label="工作台"></nav>
+ <div class="grow"></div>
+ <div class="railFoot">
+  <button id="backToManager" type="button"><i data-icon="back"></i>返回设备管理</button>
+  <button data-act="manual"><i data-icon="book"></i> 实验指南</button>
+  <button data-act="settings"><i data-icon="settings"></i> 项目设置</button>
+  <div class="sideversion"><span class="dot"></span> 仅本机存储 <span id="version">v4.0.2</span></div>
+ </div>
+</aside>
+<div class="shell">
+<header>
+<div id="picker"></div><div class="grow"></div>
+<span id="lineStatus" aria-live="polite"></span><button id="connect" class="btn small"></button>
+</header>
+<main id="main" tabindex="-1"><div class="load">加载本机项目…</div></main>
+</div>
+<dialog id="modal" aria-labelledby="dialogTitle"><div id="dialogBody"></div></dialog>
+<div id="toast" role="status"></div>
+<script src="charts.js"></script><script src="app.js"></script><script src="groups.js"></script><script src="diagnose.js"></script><script src="ambient.js"></script><script src="views.js"></script><script src="actions.js"></script>
+</body></html>

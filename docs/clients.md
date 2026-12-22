@@ -1,0 +1,118 @@
+# 连接和管理卡片
+
+先打开[网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)。没有硬件也能看界面、转换相片和试玩游戏。页面上有「模拟预览」时，数值来自内置演示。连接后才会显示卡片读数。
+
+![管理台预览，包含趋势图、卡片模型和页面遥控](assets/console.png)
+
+## 选哪个客户端
+
+| 要做的事 | Windows x64 | 原生 Android | 网页 |
+| --- | --- | --- | --- |
+| 看温湿度、IAQ、气压、气阻、等效气体和海拔，切换页面 | 支持 | 支持 | 支持 |
+| 连接卡片 | USB、BLE、局域网、直连热点 | USB Host、BLE、局域网、直连热点 | Web Serial、Web Bluetooth |
+| 相片、正文、封面和游戏的 TF 文件管理 | 支持 | 支持 | 支持 |
+| 预览 | 可旋转的 3D 模型 | 可拖动的透视图 | WebGL 2，受限时显示平面图 |
+| 设备设置、重启、恢复默认设置 | 卡上确认 | 卡上确认 | 卡上确认 |
+| 下发定时采集，下载周期，导入导出模型 | 支持 | 支持 | 支持 |
+| 按实物分组、独立验证、生成 AI-Studio 训练文件 | 内置气味实验室 | 导出后交给桌面端 | 导出后交给桌面端 |
+| NFC | 编辑板上标签模板 | 一碰连接、读写 NDEF、编辑模板 | 编辑模板，读写外部标签取决于 Web NFC |
+| OTA | 局域网演练和安装 | 局域网演练和安装 | 本地核对包和清单 |
+
+网页通过浏览器的设备接口工作，没有中转服务器。普通网页不能直接打开设备的 TCP 管理端口。网页部署到 HTTPS 或在本机 localhost 运行，选择支持相应接口的浏览器。iOS 和部分内嵌浏览器可能只能使用预览与离线工具。网页的使用范围可查 [Web Serial](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API)、[Web Bluetooth](https://developer.mozilla.org/en-US/docs/Web/API/Web_Bluetooth_API) 和 [Web NFC](https://developer.mozilla.org/en-US/docs/Web/API/Web_NFC_API)。
+
+## 第一次连接
+
+1. 在卡片上长按中键约 1 秒进入控制中心，选「设置 → 设备管理」。如果当前在子页，先退回或按住 2 秒回空气首页。管理窗口默认开放约两分钟。
+2. 客户端点「连接设备」，首次使用选择「首次连接」。USB 用数据线，蓝牙找 InkCard，局域网填卡片上显示的 IPv4 地址。
+3. 核对屏幕和客户端的六位数字。相同才在卡片上短按中键。等待显示版本和授权槽位，不要在这个过程中反复切换页面。
+4. 下次用同一个客户端选择已有槽位。换浏览器、清除站点数据、换 Windows 用户或卸载 App 可能需要重新授权。卡片有 4 个管理槽位。同一客户端切换通道可沿用自己的槽位。
+
+<p align="center">
+  <img src="assets/screens/hub_settings.png" width="24%" alt="选择设置">
+  <img src="assets/screens/settings.png" width="24%" alt="设置目录">
+  <img src="assets/screens/link.png" width="24%" alt="开启设备管理">
+  <img src="assets/screens/06link.png" width="24%" alt="无线与设备">
+</p>
+
+「无线与设备」用于给卡片配置网络。「设备管理」用于让某个客户端获得读写权限。需要配网时，用安卓 App 的配网入口，跟着卡片的配对画面操作。配网完成后回到「设备管理」。不要把家庭 Wi-Fi 密码写到 NFC 标签里。
+
+| 遇到的情况 | 先检查这里 |
+| --- | --- |
+| 串口打不开 | 关闭正在占用同一串口的串口监视器或另一客户端。识别的是 USB 桥 `1A86:55D3`。安卓还需支持 OTG 和 USB 权限 |
+| 找不到 BLE | 在卡片重新打开「设备管理」，再发起连接。给安卓附近设备权限，旧系统按提示授权定位。BTHome 广播用于上报环境值，不能代替管理窗口 |
+| 显示联网却连不上 | 先从 USB 查看当前 IP，检查路由器是否隔离无线终端、是否在访客网络。可用下方的临时直连。只连私有 IPv4 的 TCP 7259。无需公网或端口映射 |
+| 页面打开但设置一直未应用 | 切回空气首页、结束采集，在卡片上核对并于 45 秒内确认。取消和超时都保留原设置 |
+| 切到小智被拒绝 | 语音唤醒打开时需在卡片本地进入助手，防止远程切页自动开启拾音 |
+| 看不到连续数据 | 检查电源、传感器状态、是否正在采集或恢复。超过有效期的值显示为缺测。3D 画面是状态示意，默认不读取私人图片、书页或对话 |
+
+### 不经过路由器，临时直连
+
+<p align="center">
+  <img src="assets/screens/settings.png" width="28%" alt="设置第三项临时直连">
+  <img src="assets/screens/direct_start.png" width="28%" alt="在卡片确认开启热点">
+  <img src="assets/screens/direct_demo.png" width="28%" alt="示意密码，不对应任何实体设备">
+</p>
+
+4.0.2 起，路由器下找不到卡片，或现场没有网络，都可以用这个入口。图中的名称和密码是演示数据。
+
+1. 卡片选择「控制中心 → 设置 → 临时直连」，读完提示，短按中键。卡片暂时离开原来的网络，保存的配网资料不变。等到密码页出现 `192.168.58.1`。
+2. 在电脑或手机的系统 Wi-Fi 列表手动加入屏幕上那一个 `InkCard-` 热点。每次开启都会重新生成名称和 16 位密码。系统若提示没有互联网，选择保持连接。一次只接一台。
+3. Windows 或 Android 客户端选「Wi-Fi → 填入临时直连地址」，用原有槽位连接。第一次连接要留在密码页核对六位码，超过两分钟可上下拨动重新开放授权。收到配对请求时，短按确认、长按拒绝。
+4. 已配对时，在没有六位码的密码页**短按中键**回到空气页，看到页眉的 AP 标记即可操作。需要关掉热点时，再进「临时直连」，在密码页**长按中键**。卡片会尝试重连原路由器。电脑和手机由系统或本人选择下一张网络。
+
+直连只供本地管理，小智等联网功能会暂停。空闲 10 分钟自动关闭。持续查看仪表盘时约 30 分钟后也会关闭，正在传文件或升级时会等待传输结束。升级重启会结束直连，重连后核对版本。客户端不会替你切换系统网络。热点密码和六位授权码都只用于当次操作，不要发给别人。
+
+### 一碰连接
+
+<p align="center"><img src="assets/android-overview.png" width="23%" alt="安卓概览"> <img src="assets/android-remote.png" width="23%" alt="安卓遥控"> <img src="assets/android-lab.png" width="23%" alt="安卓气体实验室"> <img src="assets/android-nfc.png" width="23%" alt="模拟标签验证"></p>
+
+上图来自 Android 模拟器。手机安装「山岚随行」后，在卡片「功能 → NFC 标签」选「写入伴侣入口」，检查原内容后在板上确认。手机解锁并开启 NFC，贴近天线。标签里只有 `inkcard://connect`。系统可能要求选择打开应用。已有对应授权且蓝牙权限可用时会尝试连接，未授权时仍由用户选择并核对。靠近时有多块同名卡片，请确认要连接的设备。
+
+要写自己的 NDEF 标签，打开 App 的「设置 → NFC 标签」，先读，再确认将写入的内容，按提示重新碰同一张标签并核对回读。只操作自己的可写 NDEF 标签。板上 FM11NT082C 用作双接口标签，板端可以改写本机内容，读写外部实体标签由手机完成。模拟模式不操作真实标签。
+
+### 文件和数据
+
+相框可将图片整理为卡片使用的黑白图。电子书用 UTF-8 TXT，同一时间一个正文和一张可选封面。上传前先下载要保留的旧文件。封面和正文是两个独立文件，换书时也要换掉旧封面。大文件优先使用局域网或读卡器，串口和低功耗蓝牙按小块传输，耗时较长。
+
+记录定时任务时，等卡片返回任务号再断开。任务完成后重新连接，凭任务号下载。采集方法、独立验证和模型文件见 [气体实验室](lab.md)。授权、敏感项和恢复默认设置的影响见 [本地数据与协议](../protocol/README.md)。
+
+## 从源码构建
+
+在仓库根目录开始。Windows 和安卓都能单独编译，不需要先取得 Beken SDK 或 BSEC。下面的 PowerShell 命令使用 PowerShell 7。
+
+### Windows
+
+需要 Go 1.27.3 或更新的兼容版本、Node.js 22.14 或更新的 22.x、npm、64 位 MinGW-w64 的 `windres.exe`、.NET Framework 4.x、Windows 10 或 11 SDK 的 `Windows.winmd`，以及 WebView2 Runtime。框架为 [MyGo](https://github.com/egoist/mygo)，依赖版本在 [go.mod](../desktop/go.mod) 中固定。
+
+```powershell
+pwsh -File desktop/build.ps1
+Expand-Archive desktop/out/InkCard-Windows-x64.zip -DestinationPath InkCard-win
+.\InkCard-win\InkCard.exe
+```
+
+脚本会编译蓝牙适配器、运行网页和 Go 测试，再用实际 WebView2 验证管理台和实验室。解压后保留 `InkBle.exe` 及许可文件。已有 npm 依赖可以加 `-Offline`，Go 依赖仍需可用。单独运行自检时使用 `desktop/out/Manager-check.exe --manager-test` 和 `--self-test`。
+
+### 原生 Android
+
+Java 与 Android SDK，最低 Android 8.0，目标 API 36。构建脚本直接调用 AAPT2、javac、D8、zipalign 和 apksigner。已在 Windows 上用 JDK 21、SDK Platform 36.1 和 Build Tools 36.0.0 构建。将 `JAVA_HOME` 和 `ANDROID_HOME` 指向各自安装目录。
+
+```powershell
+python android/tests/run.py
+pwsh -File android/build.ps1
+```
+
+输出 `android/build/InkCard-Android.apk`。默认使用本地测试签名，密钥只保存在构建工作目录。保留相同签名才能覆盖安装。正式分发应传入自己的 `-Keystore` 和 `-KeyAlias`，签名口令从本机 `INKTAP_PASS` 环境变量读取。不要提交密钥、密码或本机的构建目录。
+
+### 浏览器和 GitHub Pages
+
+```sh
+cd web
+npm ci
+npm test
+npm run build
+npm run preview
+```
+
+按终端给出的本机地址打开。调试使用 `npm run dev`。安装 Playwright 与 Chromium 后可运行 `npm run test:ui` 检查 8 个页面在 8 种宽度下的布局。可用 `PLAYWRIGHT` 指定 Playwright 包路径，`TEST_BROWSER` 指定 Chromium 可执行文件。
+
+部署只取 `web/dist`。在仓库 Settings → Pages 选择 GitHub Actions 后，[发布脚本](../.github/workflows/pages.yml) 会在相关源文件更新时重建。静态文件使用相对路径，也可以把同一目录放在自己的 HTTPS 服务上。

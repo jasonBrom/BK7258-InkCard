@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<meta name="theme-color" content="#f3f4ed">
+<title>山岚 · NFC 标签</title>
+<style>
+*{box-sizing:border-box}
+:root{--paper:#f3f4ed;--fg:#151712;--line:#aeb0a8;--hi:#e0fc44;--dim:#565951}
+body{background-color:var(--paper);color:var(--fg);margin:0;font:16px/1.55 MiSans,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,textarea{font:inherit;color:inherit;accent-color:#171a13}
+button{border:1px solid #22251e;background:transparent;cursor:pointer;padding:12px 16px;min-height:49px;font-weight:650}
+button:hover:not(:disabled){box-shadow:inset 0 0 0 2px var(--fg)}
+button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #5a7300;outline-offset:3px}
+button:disabled{opacity:.42;cursor:default}
+[hidden]{display:none!important}
+main{width:min(980px,100%);margin:auto;padding:24px 34px 54px}
+.top,.row,.status{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.top{border-bottom:1px solid var(--fg);padding:0 0 18px}
+.brand{font-weight:800;letter-spacing:.06em}
+.brand b,.num{display:inline-block;padding:5px 13px;background:var(--fg);color:white;clip-path:polygon(0 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%);margin-right:9px;font:700 15px/1.4 ui-monospace,monospace}
+.top small,.kicker,.bytes,.seq,small{font-size:12px;letter-spacing:.07em;color:var(--dim)}
+.kicker{font-weight:720}
+.hero{position:relative;padding:36px 0 32px;border-bottom:3px solid var(--fg);overflow:hidden}
+h1{font-size:clamp(40px,7vw,68px);line-height:1.1;margin:6px 0 14px;letter-spacing:-.045em;font-weight:850}
+h1 em{font-style:normal;letter-spacing:-.06em}
+h2{font-size:23px;line-height:1.3;margin:0;padding:0}
+p{margin:9px 0;color:var(--dim);font-size:15px}
+.hero p{max-width:66%}
+.hero svg{position:absolute;right:0;top:50%;transform:translateY(-50%);width:22%;max-height:150px}
+.status{border-bottom:1px solid var(--fg);padding:16px 0;font-size:14px;justify-content:flex-start}
+.status i{background:repeating-linear-gradient(-58deg,var(--fg) 0 3px,transparent 3px 7px);display:block;width:28px;height:18px;flex:none}
+.status.on i{background:var(--hi);border:2px solid var(--fg)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:40px}
+article{min-width:0;padding-top:30px}
+article>header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:18px}
+.num{color:var(--fg);background:var(--hi);font-size:16px}
+.primary,.active{color:white;background:var(--fg)}
+.primary{width:100%;display:flex;align-items:center;justify-content:space-between;text-align:left}
+.primary::after{content:"↗";font-size:20px;font-weight:400;line-height:1}
+.lime{background:var(--hi);color:var(--fg)}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
+.actions>*{flex:1 1 auto}
+pre,textarea{font:inherit;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;margin:0}
+.readout,textarea{display:block;border:1px solid var(--line);background:#fcfdf8;width:100%;padding:16px;margin:12px 0;min-height:124px}
+.readout{max-height:340px;overflow:auto;position:relative}
+.readout p{margin:0 0 7px}
+.readout pre{font-size:17px;border-bottom:1px dashed var(--line);padding-bottom:12px;margin-bottom:10px}
+.readout pre:last-child{border:none;padding-bottom:0;margin-bottom:0}
+textarea{resize:vertical;min-height:116px}
+.tabs{display:grid;grid-template-columns:1fr 1fr}
+.tabs button{min-height:42px;padding:9px;font-size:15px}
+label{display:flex;align-items:flex-start;font-size:14px;gap:7px;line-height:1.5;margin:10px 0}
+label input{width:18px;height:18px;flex:none;margin:1px 0 0}
+#state,#result{font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
+.bad{color:#912d0a}
+#editorInfo{font-size:13px;min-height:23px}
+#stop{width:100%;margin-top:8px}
+#review{margin:12px 0;background:white;border:2px solid var(--fg);padding:16px}
+#summary{max-height:200px;overflow:auto;padding:12px 0}
+details{border-top:1px solid #252820;padding:18px 0;margin-top:28px;font-size:15px}
+summary{cursor:pointer;font-weight:bold}
+li{margin:8px 0}
+footer{font-size:13px;line-height:1.7;border-top:1px solid var(--line);padding-top:14px;color:var(--dim)}
+@media(max-width:720px){
+main{padding:18px 21px 42px}.hero{padding:24px 0 20px}.grid{grid-template-columns:1fr;gap:4px}
+article{padding-top:24px}.hero p{max-width:100%;font-size:14px}.hero svg{top:28%;width:80px}
+.top small{font-size:10px}.readout{min-height:78px}h2{font-size:21px}.primary{min-height:51px}
+}
+@media(max-width:359px){main{padding:16px}.hero svg{display:none}.top small{letter-spacing:0}h1{font-size:36px}.num{padding:4px 9px}}
+</style>
+<main>
+<header class="top"><div class="brand"><b>08</b>山岚 / InkCard</div><small>LOCAL · NDEF</small></header>
+<section class="hero">
+<div class="kicker">近场通信 &nbsp; / &nbsp; 手机工具</div>
+<h1><em>NFC</em> 标签</h1>
+<p>用手机读写自己的普通标签，也可制作卡片能从 TF 卡导入的文件。</p>
+<svg viewBox="0 0 180 140" aria-hidden="true">
+<path d="M1 22V2H21 M159 2H179V22 M179 118V138H159 M21 138H1V118" fill="none" stroke="currentColor" stroke-width="2"/>
+<path d="M36 34H95L108 47V106H36Z" fill="#151712"/>
+<path d="M46 45H90L98 54V96H46Z" fill="#e0fc44"/>
+<g fill="none" stroke="#151712" stroke-width="5"><path d="M57 85V57L83 85V57"/><path d="M116 54Q132 70 116 86 M126 42Q154 70 126 98 M137 30Q176 70 137 110"/></g>
+</svg>
+</section>
+<div class="status" id="cap"><i></i><span id="capability"></span></div>
+<div class="grid">
+<article>
+<header><h2><span class="num">01</span>读卡</h2><small>READ</small></header>
+<button class="primary" id="read">开始读取</button>
+<button id="stop" hidden>停止感应</button>
+<p id="state" role="status">只读取一次，网址仅显示。</p>
+<div class="readout" id="records" aria-live="polite"><p>这里会显示标签内容。</p></div>
+<div class="actions"><button id="use" disabled>填入编辑区</button><button id="clear">清除读数</button></div>
+<div class="actions"><button id="verify" hidden>重新贴近并核对</button></div>
+</article>
+<article>
+<header><h2><span class="num">02</span>写卡</h2><small>WRITE</small></header>
+<div class="tabs" role="group" aria-label="记录类型"><button class="active" id="text" aria-pressed="true">文字</button><button id="url" aria-pressed="false">HTTPS 网址</button></div>
+<textarea id="content" aria-label="要写入的内容" placeholder="输入标签上的文字" maxlength="868" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+<div class="row"><small id="usage">0 B</small><small>UTF-8</small></div>
+<p id="editorInfo"></p>
+<div class="actions"><button id="save">下载 NFC.TXT</button></div>
+<label><input id="own" type="checkbox">我确认目标是自己的普通 NDEF 标签</label>
+<label><input id="overwrite" type="checkbox">允许覆盖已有记录，写入后原内容会丢失</label>
+<button id="write" class="primary">预览写入</button>
+<div id="review" hidden>
+<strong id="reviewTitle"></strong><pre id="summary"></pre>
+<p id="warning"></p>
+<div class="actions"><button id="cancel">取消</button><button class="lime" id="confirm">确认写入</button></div>
+</div>
+<p id="result" role="status"></p>
+</article>
+</div>
+<details>
+<summary>怎样把内容放到山岚卡片上？</summary>
+<ol>
+<li>在编辑区输入单行文字或 HTTPS 地址，下载 NFC.TXT。使用 TF 卡时，请将文件放在根目录，名称保持不变。</li>
+<li>在卡片主页长按中键约 1 秒进入目录，选择「NFC 标签」和「写入 NFC.TXT」。移开手机，确认屏上的全部内容后再按中键。</li>
+<li>卡片可直接从 NFC 菜单选择「写入伴侣入口」。标签只保存 inkcard://connect，配对仍需用户确认。</li>
+<li>安卓「山岚 NFC」应用可以离线读写。应用先读取原内容，确认后比对同一张标签。浏览器的写入操作无法锁定具体实物，贴近时请只放一张目标标签。</li>
+<li>也可以直接用安卓手机在此页写入。手机写卡无需 TF 卡，读写时请保持屏幕解锁并贴近线圈。完成后移开，再点「重新贴近并核对」。</li>
+</ol>
+<p>卡片自身只改写前 12 个用户页，支持最多 38 字节的文字或总长 48 字节的 HTTPS 地址。更长记录请通过兼容手机写入，实际上限还受目标标签容量限制。</p>
+</details>
+<footer>网页只在本机处理内容，不上传、不自动访问读到的网址。写入的内容可能被附近手机读取，请勿填写密码、密钥或其他敏感信息。刷新页面会清除本次操作状态。</footer>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), encoder=new TextEncoder();
+const available=window.top===window && window.isSecureContext && typeof NDEFReader==='function';
+let mode='text',busy=null,offer=null,last=null,preview=null;
+const invalidChars=/[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u;
+function reply(id,text,bad=false){$(id).textContent=text;$(id).classList.toggle('bad',bad)}
+reply('capability',available?'浏览器支持 Web NFC。请确认手机已开启 NFC。':'当前可制作 TF 文件。手机读写请用安卓 Chrome 在 HTTPS 或本机 localhost 打开此页。');
+$('cap').classList.toggle('on',available);
+function recipe(){
+  let value=$('content').value;
+  if(!value.trim())return {error:'请输入内容。'};
+  if(invalidChars.test(value))return {error:'请使用单行文字，移除换行和隐藏字符。'};
+  if(mode==='url'){
+    try{
+      if(!/^https:\/\//i.test(value) || /[\\\s]/.test(value))throw 0;
+      const u=new URL(value);
+      if(u.protocol!=='https:'||u.username||u.password||!u.hostname)throw 0;
+      if(u.hostname.split('.').some(part=>!part||part.startsWith('-')||part.endsWith('-')))throw 0;
+      value=u.href;
+    }catch{return {error:'使用完整 HTTPS 地址，不含账号、密码或空格。'}}
+  }
+  const n=encoder.encode(value).length;
+  if(n>840)return {error:'当前内容超过 840 字节，请缩短后再写。'};
+  const tf=mode==='text'?value!=='inkcard://connect'&&n<=38&&!/[\u{10000}-\u{10ffff}]/u.test(value)&&!/^https?:\/\//.test(value):
+      n<=48&&/^https:\/\/[a-z0-9.-]+[/?#]/i.test(value)&&!new URL(value).hostname.endsWith('.');
+  return {mode,value,n,tf,replace:$('overwrite').checked};
+}
+function render(){
+  const r=recipe(),locked=!!busy;
+  $('usage').textContent=(r.n||encoder.encode($('content').value).length)+' B';
+  reply('editorInfo',r.error||(r.tf?'可保存至 TF 卡根目录。':'该内容仅可用手机写入，请检查标签容量。'),!!r.error&&!!$('content').value);
+  $('save').disabled=locked||!r.tf;
+  $('read').disabled=locked||!available;
+  $('clear').disabled=locked;
+  $('use').disabled=locked||!offer;
+  $('verify').hidden=!last;
+  $('verify').disabled=locked||!available;
+  $('stop').hidden=!locked;
+  for(const id of ['text','url','content','own','overwrite'])$(id).disabled=locked;
+  $('write').disabled=locked||!!r.error||!available||!$('own').checked;
+  $('write').hidden=!!preview;
+  $('review').hidden=!preview;
+}
+function changed(){
+  preview=null;reply('result','');render();
+}
+function select(which){
+  mode=which;
+  for(const id of ['text','url']){
+    $(id).classList.toggle('active',which===id);
+    $(id).setAttribute('aria-pressed',String(which===id));
+  }
+  $('content').placeholder=mode==='url'?'https://example.com/':'输入标签上的文字';
+  changed();
+}
+$('content').oninput=changed;
+$('own').onchange=changed;$('overwrite').onchange=changed;
+$('text').onclick=()=>select('text');$('url').onclick=()=>select('url');
+$('save').onclick=()=>{
+  const r=recipe();if(!r.tf||busy)return;
+  const href=URL.createObjectURL(new Blob([encoder.encode(r.value)],{type:'text/plain;charset=utf-8'}));
+  const a=document.createElement('a');a.href=href;a.download='NFC.TXT';
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),2000);
+  reply('result','文件已生成。复制到 TF 卡根目录，保留文件名 NFC.TXT。');
+};
+function finish(op,id,msg,bad=false){
+  if(op!==busy)return;
+  busy=null;clearTimeout(op.timer);
+  op.abort.abort();reply(id,msg,bad);render();
+}
+function begin(id){
+  if(!available||busy)return null;
+  const op={abort:new AbortController(),id};
+  op.timer=setTimeout(()=>finish(op,id,'等待超时。请重新开始。',true),30000);
+  busy=op;render();return op;
+}
+function end(){
+  if(busy)finish(busy,busy.id,busy.id==='result'?'已请求停止。请重读确认标签状态。':'已停止读取。');
+  preview=null;$('own').checked=false;$('overwrite').checked=false;render();
+}
+$('stop').onclick=end;
+document.addEventListener('visibilitychange',()=>{if(document.hidden)end()});
+window.addEventListener('pagehide',end);
+function message(err){
+  if(err?.name==='NotAllowedError')return '没有 NFC 权限。请检查网站权限并解锁手机。';
+  if(err?.name==='NotSupportedError')return '本设备或标签不支持 Web NFC。';
+  if(err?.name==='NetworkError')return '感应中断或标签已有内容，请重新读取确认。';
+  return '操作未完成。请检查 NFC 开关、标签格式、容量和写保护。';
+}
+function clearRead(){
+  $('records').replaceChildren();offer=null;reply('state','只读取一次，网址仅显示。');render();
+}
+$('clear').onclick=()=>{clearRead();last=null;preview=null;reply('result','');render()};
+function show(value,type){
+  const el=document.createElement(type);
+  el.textContent=value;$('records').append(el);
+}
+async function read(check){
+  if(busy||!available)return;
+  const expected=check?last:null;
+  preview=null;clearRead();
+  const op=begin('state');if(!op)return;
+  reply('state','请贴近一个普通 NDEF 标签，等待 30 秒内感应。');
+  try{
+    const nfc=new NDEFReader();
+    nfc.onreadingerror=()=>finish(op,'state','读卡失败，请移开后重试。',true);
+    nfc.onreading=e=>{
+      if(op!==busy)return;
+      const list=Array.from(e.message?.records||[]);
+      let found=null;
+      for(const [index,rec] of list.slice(0,16).entries()){
+        const typ=rec.recordType;
+        const label=typ==='text'?'文字':typ==='url'?'网址':typ==='empty'?'空记录':'其他格式';
+        show(String(index+1).padStart(2,'0')+'  /  '+label,'p');
+        if(!['text','url'].includes(typ))continue;
+        try{
+          if((rec.data?.byteLength||0)>4096)throw 0;
+          const value=new TextDecoder(typ==='text'?(rec.encoding||'utf-8'):'utf-8',{fatal:true}).decode(rec.data);
+          if(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/.test(value))throw 0;
+          show(value,'pre');
+          if(list.length===1 && (typ==='text'||value.startsWith('https://')))found={mode:typ,value};
+        }catch{show('无法解码或内容超长。','pre')}
+      }
+      if(!list.length)show('没有 NDEF 记录。','p');
+      if(list.length>16)show('只预览前 16 条。','p');
+      offer=found;
+      const same=expected && found && found.mode===expected.mode && found.value===expected.value;
+      const msg=expected?(same?'回读匹配，类型和内容一致。':'回读不一致，请核对目标标签。'):'已读取 '+list.length+' 条记录。';
+      finish(op,'state',msg,!!expected&&!same);
+    };
+    await nfc.scan({signal:op.abort.signal});
+  }catch(err){finish(op,'state',message(err),true)}
+}
+$('read').onclick=()=>read(false);$('verify').onclick=()=>read(true);
+$('use').onclick=()=>{if(offer&&!busy){$('content').value=offer.value;select(offer.mode);$('content').focus()}};
+$('cancel').onclick=()=>{preview=null;render()};
+$('write').onclick=()=>{
+  const r=recipe();if(r.error||!available||busy||!$('own').checked)return;
+  preview=r;
+  $('reviewTitle').textContent=(r.mode==='url'?'网址':'文字')+' · '+r.n+' B';
+  $('summary').textContent=r.value;
+  $('warning').textContent=r.replace?'将覆盖目标标签的原内容。请移开其他标签，只保留目标标签。':'仅写入空标签。不会主动覆盖已有记录。';
+  render();$('cancel').focus();
+};
+$('confirm').onclick=async()=>{
+  const r=recipe();
+  if(!preview||!$('own').checked||JSON.stringify(r)!==JSON.stringify(preview)||busy||!available)return;
+  preview=null;last=null;clearRead();
+  $('own').checked=false;$('overwrite').checked=false;
+  const op=begin('result');if(!op)return;
+  reply('result','请贴近目标标签。写入过程中保持静止。');
+  const record=r.mode==='url'?{recordType:'url',data:r.value}:{recordType:'text',lang:'zh',data:r.value};
+  try{
+    const nfc=new NDEFReader();
+    await nfc.write({records:[record]},{overwrite:r.replace,signal:op.abort.signal});
+    if(op!==busy)return;
+    last=r;
+    finish(op,'result','手机报告写入完成。请移开标签，再点「重新贴近并核对」。');
+  }catch(err){finish(op,'result',message(err),true)}
+};
+function fromPairingPage(hash,origin){
+  if(!origin.startsWith('https://')||!hash.startsWith('#companion='))return '';
+  try{
+    const path=decodeURIComponent(hash.slice(11));
+    if(!path.startsWith('/')||path.startsWith('//')||/[?#\\\s]/.test(path)||invalidChars.test(path))return '';
+    const target=new URL(path,origin);
+    const address=target.href;
+    if(target.origin!==origin || address!==origin+path || encoder.encode(address).length>840)return '';
+    return address;
+  }catch{return ''}
+}
+const address=fromPairingPage(location.hash,location.origin);
+if(address){
+  $('content').value=address;select('url');
+  reply('result','已填入随行助手的公开地址，请逐字核对。');
+}
+render();
+</script>
+</html>

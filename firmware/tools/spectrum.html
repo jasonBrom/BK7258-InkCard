@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f3f4ed">
+<title>山岚 · 麦克风频谱</title>
+<style>
+*{box-sizing:border-box}
+:root{--paper:#f3f4ed;--ink:#151712;--line:#aeb0a8;--dim:#565951;--hi:#e0fc44;--rust:#952914;--soft:#daddd2;--white:#fffffc;--cut:polygon(0 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%)}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.6 MiSans,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+main{width:min(100% - 56px,1110px);margin:auto;padding:24px 0 max(42px,env(safe-area-inset-bottom))}
+h1,h2,p{margin:0}h1{font-size:clamp(36px,5vw,56px);line-height:1.2;letter-spacing:-.035em;font-weight:800}h2{font-size:20px;line-height:1.4}
+header,.row,.brand,nav,button,form{display:flex;align-items:center;gap:12px}
+header,.row{justify-content:space-between}header{padding:0 0 17px;border-bottom:2px solid}
+.brand{font-size:16px;font-weight:800;letter-spacing:.055em;white-space:nowrap}
+.brand b{background:var(--ink);color:white;display:inline-block;padding:5px 13px;clip-path:var(--cut);letter-spacing:.04em}
+a,button,input,select{font:inherit;color:inherit}a,summary{font-weight:620;text-underline-offset:5px}
+nav{font-size:14px;gap:24px}nav a{text-decoration:none}nav a:hover,summary:hover{text-decoration:underline}
+button,summary{cursor:pointer}button{font-size:14px;border:1px solid var(--ink);border-radius:0;background:none;justify-content:center;gap:8px;min-height:44px;padding:8px 16px;font-weight:650;white-space:nowrap}
+button:not(:disabled):hover{background:var(--hi);color:var(--ink)}button:not(:disabled):active{transform:translateY(1px)}
+button:disabled{background:var(--soft);color:var(--dim);border-color:var(--line);cursor:default}
+:is(button,a,select,input,summary):focus-visible{outline:3px solid #606600;outline-offset:3px}
+.kicker{color:var(--dim);font-size:13px;letter-spacing:.1em;font-weight:650;display:flex;align-items:center;gap:10px;margin-bottom:8px;line-height:1.4}
+.kicker:before,h2:before{content:"";display:inline-block;width:23px;height:10px;background:repeating-linear-gradient(-50deg,currentColor 0 2px,transparent 2px 5px)}
+h2:before{background:var(--ink);width:5px;height:17px;margin-right:10px;vertical-align:-1px}
+[hidden]{display:none!important}
+@media(max-width:730px){main{width:calc(100% - 32px);padding-top:16px}nav{gap:16px;font-size:13px}.brand{font-size:14px;gap:8px}.brand b{padding:4px 10px}header{padding-bottom:13px}h2{font-size:17px}.kicker{font-size:12px;margin-bottom:4px}}
+main{max-width:1000px}.heading{margin:28px 0 22px}h1{font-size:clamp(32px,4vw,46px)}h2{font-size:17px}
+#switch{min-width:132px;min-height:50px}#switch:not(:disabled){color:white;background:var(--ink)}#switch:hover:not(:disabled){color:var(--ink);background:var(--hi)}#switch.on:not(:disabled){background:var(--rust);color:white}
+#switch:before{content:"";width:0;height:0;border:6px solid transparent;border-left:10px solid currentColor;margin-right:-5px}
+#switch.on:before{background:currentColor;border:0;width:10px;height:10px;margin-right:0}
+.profile{flex-wrap:wrap;justify-content:flex-start;font-size:14px;font-weight:620;margin:0 0 15px}
+#mode{border:1px solid var(--ink);background:var(--white);border-radius:0;padding:9px 28px 9px 10px;max-width:100%;font-weight:500}
+#mode:disabled{background:var(--soft);border-color:var(--line);color:var(--dim)}
+.scope{background:var(--ink);color:white;padding:21px 26px 18px;clip-path:polygon(0 0,100% 0,100% calc(100% - 20px),calc(100% - 20px) 100%,0 100%)}
+.key{font-size:14px;display:flex;align-items:center;gap:9px}.key:before{content:"";width:8px;height:8px;border:1px solid;flex:none}.live{color:var(--hi)}.live:before{background:currentColor}
+.tech,#detail,#levels{font-size:13px;text-align:right;color:#c8cabf}.numbers{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:21px 0 16px}
+.stat{padding-left:18px;border-left:1px solid #ffffff38;white-space:nowrap}.stat:first-child{border:0;padding:0}.stat label{color:#d0d3c7;display:block;font-size:13px}
+.stat b{font-size:clamp(23px,3.4vw,35px);font-weight:620;line-height:1.35}.stat span{font-size:12px;color:#c8cabf;margin-left:6px}
+.focus{background:#ffffff0d;border-left:3px solid var(--hi);color:var(--hi);padding:7px 12px;margin:0 0 14px;font-size:14px}
+canvas{display:block;width:100%;height:clamp(200px,25vh,286px)}
+.legend{display:flex;font-size:13px;color:#d0d3c7;justify-content:center;gap:22px;margin:8px 0 0}
+.legend i{display:inline-block;background:var(--hi);width:14px;height:7px;margin-right:6px}.legend .hi{background:#ff9e6a;height:3px;vertical-align:3px}
+#levels{margin:6px auto 0;text-align:center}.graphline{margin-top:17px;padding-top:14px;border-top:1px solid #ffffff40}.graphline strong{flex:none}#water{height:122px;margin-top:8px}
+.guide{padding:21px 0;border-bottom:1px solid var(--line)}.guide .row{gap:24px}.message{font-size:17px;font-weight:650}.message.error{color:var(--rust)}
+.sub,.fine{font-size:14px;color:var(--dim);margin-top:5px}.fine{font-size:13px;margin-top:18px}.guide button{min-width:124px}
+#report:not(:empty),#testResult:not(:empty){padding:12px 14px;margin-top:13px;background:#e6e8df;color:var(--ink);font-size:14px;line-height:1.85}
+#prep{display:block;width:100%;height:9px;accent-color:var(--ink);margin-top:10px}
+#past{font-size:13px;margin:12px 0 0;padding:0;list-style:none;color:var(--dim)}
+#past:empty{display:none}#past li{border-top:1px solid var(--line);padding:10px 2px;white-space:pre-line}
+@media(max-width:760px){.heading{margin:20px 0 16px}.scope{padding:18px}.stat{padding-left:12px}.profile{margin-bottom:12px}.guide .row{gap:15px}.tech,#detail,.focus{font-size:12px}}
+@media(max-width:650px){.numbers{grid-template-columns:1fr 1fr;margin:15px 0}.stat:nth-child(3){padding-left:0;border:0}#fft{height:185px}.focus{margin-bottom:9px}.guide .row{display:block}.guide button{margin-top:11px}.guide{padding:16px 0}#switch{min-width:106px;min-height:44px;padding:8px 12px}.sub{font-size:13px}}
+@media(max-width:470px){.scope{padding:15px 13px}.profile{gap:6px}#mode{width:100%;padding-right:6px}.key,.tech,#levels,.graphline strong,#detail{font-size:12px!important}.graphline{flex-wrap:wrap;gap:3px}.scope>.row:first-child{flex-wrap:wrap;gap:5px}.stat{padding-left:11px}.stat span{font-size:11px;margin-left:4px}.stat b{font-size:23px}.stat label{font-size:12px}.heading{align-items:flex-end}.heading .kicker{font-size:11px}nav{gap:14px}}
+@media(max-width:365px){.brand{letter-spacing:0}.heading{gap:6px}h1{font-size:28px}#switch{min-width:96px;font-size:13px}.brand b{padding:4px 9px}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand"><b>06</b>山岚 / InkCard</div><nav><a href="/">← 点歌台</a><a href="/companion.html">配网</a></nav></header>
+<div class="row heading"><div><p class="kicker">MIC1　/　USB</p><h1>麦克风频谱</h1></div>
+<button id="switch">开始检测</button></div>
+<div class="row profile"><label for="mode">采集模式</label>
+<select id="mode">
+<option value="0">双通道差分 · 左声道 · 12 档</option>
+<option value="1">双通道单端 · 左声道 · 12 档</option>
+<option value="2">原 16 位读法 · 左声道 · 12 档</option>
+<option value="3">双通道差分 · 左声道 · 15 档</option>
+<option value="4">双通道差分 · 右声道 · 12 档</option>
+</select></div>
+<section class="scope">
+<div class="row"><span class="key" id="state" role="status">等待开始</span><span class="tech">16 kHz 采样 &nbsp; · &nbsp; 512 点 FFT</span></div>
+<div class="numbers">
+<div class="stat"><label>平均电平</label><b id="rms">—</b><span>dBFS</span></div>
+<div class="stat"><label>峰值电平</label><b id="peak">—</b><span>dBFS</span></div>
+<div class="stat"><label>最强频率</label><b id="freq">—</b><span>Hz</span></div>
+<div class="stat"><label>相对底噪</label><b id="delta">—</b><span>dB</span></div>
+</div>
+<div id="focus" class="focus">点击「开始检测」，保持安静，等待说话提示。</div>
+<canvas id="fft" aria-label="实时频谱图，横轴为频率，纵轴为数字信号强度"></canvas>
+<div class="legend"><span><i></i>当前频谱</span><span><i class="hi"></i>近期峰值</span></div>
+<p id="levels">双通道模式可同时比较左右声道</p>
+<div class="row graphline"><strong style="font-size:14px;font-weight:560">近 15 秒声谱</strong><span id="detail">左侧较早 · 右侧最新</span></div>
+<canvas id="water" aria-label="最近十五秒的声谱图，颜色越亮代表信号越强"></canvas>
+</section>
+<section class="guide">
+<div class="row"><div><p id="msg" role="status" class="message">先保持安静，再对着 MIC1 说话</p><p class="sub" id="hint">请先保持安静约 5 秒，等待检测页显示说话提示。</p></div><button id="base" disabled>重测底噪</button></div>
+<progress id="prep" hidden max="32" value="0"></progress>
+<p id="report"></p>
+</section>
+<section class="guide">
+<div class="row"><div><h2>电脑扬声器对照</h2><p class="sub">把卡片靠近电脑扬声器，点击后先测环境，再外放两段低音量测试音。约 14 秒自动停止。</p></div><button id="tones">双音测试</button></div>
+<p id="testResult" role="status"></p>
+<ul id="past" aria-label="本页双音记录"></ul>
+</section>
+<p class="fine">只读取板载音频输入的频谱和电平，不使用电脑麦克风，不保存录音。按卡片任意键可停止。dBFS 表示数字电平，不代表环境声压级。</p>
+</main>
+<script>
+'use strict';
+const $=s=>document.getElementById(s), N=128, span=15000;
+let sid=null,last=0,busy=false,live=false,current=null,baseline=[],floor=null,voiceFloor=null;
+// Every frame covers 3 × 512 samples. Board timestamps include USB jitter.
+const step=96,columns=Math.ceil(span/step);
+let history=[],holds=Array(N).fill(-120),observed=null,since=0,lastSeen=0,received=0;
+let pending=false,run=0,ignore=0;
+function resetStats(){
+ return {length:0,peak:-Infinity,gain:-Infinity,above:0,streak:0,longest:0,prev:0,clipped:0}
+}
+observed=resetStats();
+const focusText=text=>$('focus').textContent=text;
+const blank=v=>v==null?'—':Number(v).toFixed(1);
+const signed=v=>(v>0?'+':'')+blank(v);
+const median=a=>{let b=[...a].sort((x,y)=>x-y);return (b[(b.length-1)>>1]+b[b.length>>1])/2};
+const speech=f=>10*Math.log10(f.bands.slice(4,54).reduce((a,x)=>a+10**(-x/10),0));
+function msg(t,h,bad=false){$('msg').textContent=t;$('hint').textContent=h;$('msg').classList.toggle('error',bad)}
+function showStatus(t,ok=false){$('state').textContent=t;$('state').classList.toggle('live',ok)}
+function fit(id){
+ const c=$(id),d=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;
+ if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}
+ const ctx=c.getContext('2d');ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h);ctx.font='11px MiSans, system-ui';ctx.fillStyle='#cccfc2';ctx.textBaseline='middle';return [ctx,w,h]
+}
+function spectrum(){
+ const [g,w,h]=fit('fft'),l=36,r=w-13,top=12,bot=h-22,pw=r-l,ph=bot-top,bw=pw/N;
+ const y=v=>top+Math.min(120,Math.max(0,-v))*ph/120;
+ g.textAlign='right';
+ for(let j=0;j<=120;j+=20){
+   const p=y(-j);g.fillStyle='#c9ccbf';g.fillText(j?'-'+j:'0',l-6,p);g.fillStyle='#ffffff20';g.fillRect(l,p,pw,1)
+ }
+ g.textAlign='center';
+ for(let i=0;i<=8;i+=w<500?2:1){const x=l+pw*i/8;g.fillStyle='#c9ccbf';g.fillText(!i?'0':i+'k',x,bot+14);g.fillStyle='#ffffff0e';g.fillRect(x,top,1,ph)}
+ const f=current;if(!f){g.fillStyle='#f3f4ed';g.fillText('等待板端数据',l+pw/2,y(-50));return}
+ const grad=g.createLinearGradient(0,bot,0,top);grad.addColorStop(0,'#839341');grad.addColorStop(.65,'#dafe44');grad.addColorStop(1,'#edffb9');
+ for(let i=0;i<N;i++){
+    let x=l+i*bw,a=y(-f.bands[i]),b=y(holds[i]),width=Math.max(1,bw*.77);
+    g.fillStyle=grad;g.fillRect(x,a,width,bot-a);
+    if(holds[i]>-120){g.fillStyle='#ff9e6a';g.fillRect(x,b,width,1.7)}
+ }
+}
+// Convert one column to colors per accepted frame. Draw the whole strip
+// in a single nearest-neighbor blit, preserving dropped frames as gaps.
+const colors=new Uint8ClampedArray(4*121);
+const stops=[[38,40,33],[56,65,42],[76,112,60],[142,183,58],[224,252,68],[255,250,202]];
+for(let i=0;i<=120;i++){
+ const t=Math.max(0,Math.min(4.999,(102-i)/65*5)),k=Math.floor(t);
+ colors.set([...stops[k].map((v,j)=>Math.round(v+(stops[k+1][j]-v)*(t-k))),255],4*i);
+}
+const pal=new Uint32Array(colors.buffer);
+let strip=null,stamp=null,pixels=null,stripContext=null;
+function addColumn(f){
+ const bins=new Uint32Array(N);
+ for(let i=0;i<N;i++)bins[N-1-i]=pal[Math.min(120,f.bands[i])];
+ history.push({seq:f.seq,bins});
+ while(history.length&&f.seq-history[0].seq>=columns)history.shift();
+}
+function blit(g,x,y,w,h){
+ if(!strip){
+   strip=document.createElement('canvas');strip.width=columns;strip.height=N;
+   stripContext=strip.getContext('2d');stamp=stripContext.createImageData(columns,N);
+   pixels=new Uint32Array(stamp.data.buffer);
+ }
+ pixels.fill(0);
+ for(const c of history){
+   const col=columns-1-(last-c.seq);
+   for(let k=0;k<N;k++)pixels[col+k*columns]=c.bins[k];
+ }
+ stripContext.putImageData(stamp,0,0);
+ g.imageSmoothingEnabled=false;
+ g.drawImage(strip,columns-span/step,0,span/step,N,x,y,w,h);
+}
+function water(){
+ const [g,w,h]=fit('water'),l=36,pw=w-l-13,top=8,ph=h-25;
+ g.textAlign='right';for(let k of [0,4,8])g.fillText(k?k+'k':'0',l-6,top+ph*(1-k/8));
+ g.fillStyle='#32332e';g.fillRect(l,top,pw,ph);
+ if(current)blit(g,l,top,pw,ph);
+ g.textAlign='center';
+ for(let i=0;i<=15;i+=5){let x=l+pw*(1-i/15);g.fillStyle='#ffffff1a';g.fillRect(x,top,1,ph);g.fillStyle='#c9ccbf';g.fillText(i?'-'+i+'s':'现在',x,h-7)}
+}
+function draw(){
+ if(pending)return;
+ pending=true;
+ requestAnimationFrame(()=>{pending=false;spectrum();water()})
+}
+window.addEventListener('resize',draw);draw();
+let audio=null,osc=null,toneTest=false,toneStart=0,toneData=[],toneBase=[],volumeNode=null;
+function silence(){
+ if(osc){try{osc.stop()}catch{}osc.disconnect();osc=null}
+ if(volumeNode){volumeNode.disconnect();volumeNode=null}
+ if(audio){audio.close().catch(()=>{});audio=null}
+ toneTest=false;
+ $('tones').disabled=false;
+}
+function toneArm(){
+ if(live||busy||toneTest)return;
+ try{
+    audio=new AudioContext();audio.resume().catch(()=>{});
+    toneData=[];toneBase=[];toneStart=0;toneTest=true;
+    $('tones').disabled=true;$('testResult').textContent='先测环境底噪，随后电脑依次播放 1 kHz 和 2 kHz。';
+    toggle()
+ }catch{silence();$('testResult').textContent='此浏览器无法播放测试音。'}
+}
+function schedule(now){
+ if(!audio||audio.state!=='running'){
+   $('testResult').textContent='电脑未启动音频输出，测试已取消。';toggle();return
+ }
+ toneStart=now;
+ osc=audio.createOscillator();volumeNode=audio.createGain();osc.type='sine';
+ osc.connect(volumeNode);volumeNode.connect(audio.destination);
+ const t=audio.currentTime+.35;
+ volumeNode.gain.setValueAtTime(0,audio.currentTime);
+ for(let i=0;i<2;i++){
+   let a=t+i*3.4;
+   osc.frequency.setValueAtTime(i?2000:1000,a);
+   volumeNode.gain.setValueAtTime(0,a);
+   volumeNode.gain.linearRampToValueAtTime(.085,a+.08);
+   volumeNode.gain.setValueAtTime(.085,a+2.24);
+   volumeNode.gain.linearRampToValueAtTime(0,a+2.32);
+ }
+ osc.start(t);osc.stop(t+5.8);
+ msg('电脑双音对照中','请确认电脑确实在外放两段短音，期间保持板子静止。')
+}
+let mode=0;
+function bins(f){
+ const primary=[-f.bands[15],-f.bands[31]];
+ if(!f.other)return primary;
+ return mode===4?[...f.other,...primary]:[...primary,...f.other]
+}
+function compareTone(f){
+ if(!toneStart||busy)return;
+ let elapsed=(f.ms-toneStart)/1000;
+ const section=(elapsed>.83&&elapsed<2.46)?1:(elapsed>4.23&&elapsed<5.86)?2:0;
+ focusText(elapsed<.35?'即将开始测试音':elapsed<2.67?'电脑播放 1,000 Hz':elapsed<3.75?'间隔静音':elapsed<6.07?'电脑播放 2,000 Hz':'正在汇总结果…');
+ if(section)toneData.push({section,channels:bins(f)});
+ if(elapsed<7.2)return;
+ let text=[];
+ for(let channel=0;channel<(mode===2?1:2);channel++){
+ const scores=[];
+ for(let k=0;k<2;k++){
+    const i=k+2*channel;
+    let noise=toneBase.map(x=>x[i]);
+    let tone=toneData.filter(x=>x.section===k+1).map(x=>x.channels[i]);
+    let other=toneData.filter(x=>x.section!==k+1).map(x=>x.channels[i]);
+    if(tone.length<10||other.length<10||noise.length<20){scores.push('有效样本不足');continue}
+    const mid=median(tone);
+    scores.push((k?'2':'1')+' kHz '+signed(mid-median(noise))+' / '+signed(mid-median(other))+' dB');
+ }
+ text.push((channel?'右 ':'左 ')+scores.join('　·　'));
+ }
+ const entry=document.createElement('li');
+ entry.textContent=$('mode').selectedOptions[0].textContent+'  ·  底噪 '+blank(floor)+' dBFS\n'+text.join('\n');
+ $('past').prepend(entry);
+ while($('past').children.length>8)$('past').lastElementChild.remove();
+ $('testResult').textContent='每组数值依次为相对底噪、相对另一段的变化。请确认电脑实际外放。';
+ toggle()
+}
+$('tones').onclick=toneArm;
+
+function clearBase(wait=0){
+ ignore=typeof wait==="number"?wait:0;
+ floor=voiceFloor=null;baseline=[];observed=resetStats();
+ $('base').disabled=true;$('prep').hidden=false;$('prep').value=0;
+ $('delta').textContent='—';$('report').textContent='';
+ focusText('请保持安静，正在测量底噪…');
+ msg('请先保持安静','正在测量底噪，请不要触碰板子。');
+}
+function report(){
+ if(floor===null||observed.length===0)return;
+ const {length:count,peak,gain,above:strong,longest,clipped}=observed;
+ const interval=(count*.096).toFixed(1);
+ if(!live)focusText('本轮对照 '+interval+' 秒，语音频段最长连续升高 '+(longest*.096).toFixed(1)+' 秒。');
+ $('report').textContent='底噪 '+blank(floor)+' dBFS  ·  最高平均电平 '+blank(peak)+' dBFS  ·  语音频段最大变化 '+signed(gain)+' dB  ·  超过底噪 6 dB 共 '+(strong*.096).toFixed(1)+' 秒  ·  削波 '+clipped+' 点';
+}
+function accept(f){
+ if(f.seq<=last)return;
+ const gap=last?f.seq-last:1;
+ // Board ticks wrap at 2^32 ms. Use elapsed ticks for the two-tone windows.
+ const tick=f.ms>>>0;
+ f={...f,ms:current?current.ms+((tick-current.tick)>>>0):tick,tick};
+ if(!last)since=f.ms;
+ last=f.seq;current=f;lastSeen=performance.now();
+ addColumn(f);
+ for(let i=0;i<N;i++)holds[i]=Math.max(holds[i]-1.1*gap,-f.bands[i]);
+ const voice=speech(f);
+ if(floor===null){
+    if(ignore>0){ignore--;focusText('卡片启动中，请先保持安静…')}
+    else{if(toneTest)toneBase.push(bins(f));baseline.push({rms:f.rms,voice});focusText('请保持安静，测量底噪还需 '+Math.ceil((32-baseline.length)*.096)+' 秒。')}$('prep').value=baseline.length;
+    if(baseline.length===32){
+       floor=median(baseline.map(x=>x.rms));voiceFloor=median(baseline.map(x=>x.voice));
+       $('prep').hidden=true;$('base').disabled=false;
+       if(toneTest){$('base').disabled=true;schedule(f.ms)}else{
+       focusText('现在可以说话，请勿触碰板子。');
+       msg('现在可以对着 MIC1 说话','距麦克风约 5–10 厘米，正常音量说话，保持板子静止。')}
+    }
+ }else{
+    const o=observed,change=voice-voiceFloor;
+    o.length++;o.peak=Math.max(o.peak,f.rms);o.gain=Math.max(o.gain,change);
+    if(change>6){o.above++;o.streak=f.seq===o.prev+1?o.streak+1:1}else o.streak=0;
+    o.longest=Math.max(o.longest,o.streak);o.prev=f.seq;o.clipped+=f.clip;
+    if(toneTest)compareTone(f);else{
+    const sec=observed.length*.096;
+    const vdelta=voice-voiceFloor;
+    focusText((sec<10?'请连续说话 '+Math.ceil(10-sec)+' 秒':sec<15?'请安静 '+Math.ceil(15-sec)+' 秒':'持续检测中')+'　·　语音频段变化 '+signed(vdelta)+' dB');
+    if(observed.length===105)msg("现在请保持安静","让声音自然停止，保持板子静止。");
+    if(observed.length===157)msg("对照完成，仍在实时检测","可以继续观察、重新测量底噪，或点击停止。");
+    }
+    if(observed.length%5===1)report()
+ }
+ const left=mode===4?f.otherRms:f.rms,right=mode===4?f.rms:f.otherRms;
+ $('levels').textContent='左 '+blank(left)+' dBFS'+(right==null?'  ·  单路对照':'　 /　右 '+blank(right)+' dBFS');
+ $('rms').textContent=blank(f.rms);$('peak').textContent=blank(f.peak);
+ $('freq').textContent=f.hz?Math.round(f.hz):'—';
+ $('delta').textContent=floor===null?'—':signed(f.rms-floor);
+ const rate=received>=3?((received-1)*1000/Math.max(1,f.ms-since)).toFixed(1)+' 帧/秒':'采集中';
+ $('detail').textContent=rate+' · '+(last-received)+' 帧缺失';
+ showStatus('正在检测 · '+((f.ms-since+96)/1000).toFixed(1)+' 秒',true);
+ draw();
+}
+async function api(op,obj={},closing=false){
+ const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),4000);
+ try{
+   const res=await fetch('/api/mic/'+op,{method:'POST',headers:{'Content-Type':'application/json','X-InkCard':'1'},body:JSON.stringify(obj),keepalive:closing,signal:ctl.signal});
+   if(!res.ok)throw Error('本机服务未响应。');
+   const d=await res.json();if(d.error)throw Error(d.error);return d
+ }finally{clearTimeout(timer)}
+}
+function end(reason,bad=false){
+ if(toneTest && $('testResult').textContent.startsWith('先测'))$('testResult').textContent='双音测试未完成。';
+ silence();
+ $('mode').disabled=false;
+ run++;sid=null;live=busy=false;
+ $('switch').disabled=false;$('switch').textContent='开始检测';$('switch').classList.remove('on');
+ $('base').disabled=true;$('prep').hidden=true;
+ showStatus(last?'已停止 · 画面已冻结':'等待开始');
+ if(!observed.length)focusText('检测已结束，点击开始可重新测试。');
+ report();msg(reason,last?'保留本轮最后一帧供查看，再次开始将重新测量。':'请连接 USB 数据线，确保没有占用麦克风。',bad)
+}
+async function loop(ticket){
+ if(!live||ticket!==run)return;
+ try{
+   let d=await api('data',{sid,last});
+   if(!live||ticket!==run)return;
+   if(!d.running){end(d.reason||'检测已停止。',!last);return}
+   received=d.count-d.frames.length;
+   for(const f of d.frames){if(!live)break;received++;accept(f)}
+   if(last&&performance.now()-lastSeen>900)showStatus('等待数据…');
+   setTimeout(()=>loop(ticket),75)
+ }catch(e){if(ticket===run)end(e.message,true)}
+}
+async function toggle(){
+ if(busy)return;
+ busy=true;$('switch').disabled=true;
+ if(live){
+   live=false;run++;
+   if(osc){try{osc.stop()}catch{}}
+   try{await api('stop',{sid});end('检测已停止。')}
+   catch(e){end('连接已断开，卡片将自动停止。',true)}
+   return;
+ }
+ $('tones').disabled=true;
+ if(!toneTest)$('testResult').textContent='';
+ const ticket=++run;
+ showStatus('连接卡片…');
+ try{
+   mode=Number($('mode').value)||0;
+   $('mode').disabled=true;
+   let d=await api('start',{mode});
+   if(ticket!==run){
+     await api('stop',{sid:d.sid},true).catch(()=>{});return
+   }
+   sid=d.sid;live=true;busy=false;
+   last=since=lastSeen=received=0;history=[];current=null;holds.fill(-120);draw();
+   for(const id of ['rms','peak','freq'])$(id).textContent='—';
+   $('detail').textContent='等待数据…';$('levels').textContent='等待本轮电平';clearBase(18);
+   $('switch').disabled=false;$('switch').textContent='停止检测';$('switch').classList.add('on');
+   loop(ticket)
+ }catch(e){if(ticket===run)end(e.message,true)}
+}
+$('switch').onclick=toggle;$('base').onclick=clearBase;
+document.addEventListener?.('visibilitychange',()=>{
+ if(document.hidden&&toneTest){
+   silence();
+   $('testResult').textContent='页面已隐藏，双音测试已取消。';
+   if(live&&!busy)toggle();else if(busy&&!sid)end("双音测试已取消。")
+ }
+});
+window.addEventListener('pagehide',()=>{
+ if(sid)api('stop',{sid},true).catch(()=>{});
+ if(sid||toneTest||busy)end('已离开检测页。');
+});
+</script>
+</body>
+</html>

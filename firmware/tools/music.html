@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f3f4ed">
+<title>山岚 · 点歌台</title>
+<style>
+*{box-sizing:border-box}
+:root{--paper:#f3f4ed;--ink:#151712;--line:#aeb0a8;--dim:#565951;--hi:#e0fc44;--rust:#952914;--soft:#daddd2;--white:#fffffc;--cut:polygon(0 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%)}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.6 MiSans,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+main{width:min(100% - 56px,1110px);margin:auto;padding:24px 0 max(42px,env(safe-area-inset-bottom))}
+h1,h2,p{margin:0}h1{font-size:clamp(36px,5vw,56px);line-height:1.2;letter-spacing:-.035em;font-weight:800}h2{font-size:20px;line-height:1.4}
+header,.row,.brand,nav,button,form{display:flex;align-items:center;gap:12px}
+header,.row{justify-content:space-between}header{padding:0 0 17px;border-bottom:2px solid}
+.brand{font-size:16px;font-weight:800;letter-spacing:.055em;white-space:nowrap}
+.brand b{background:var(--ink);color:white;display:inline-block;padding:5px 13px;clip-path:var(--cut);letter-spacing:.04em}
+a,button,input,select{font:inherit;color:inherit}a,summary{font-weight:620;text-underline-offset:5px}
+nav{font-size:14px;gap:24px}nav a{text-decoration:none}nav a:hover,summary:hover{text-decoration:underline}
+button,summary{cursor:pointer}button{font-size:14px;border:1px solid var(--ink);border-radius:0;background:none;justify-content:center;gap:8px;min-height:44px;padding:8px 16px;font-weight:650;white-space:nowrap}
+button:not(:disabled):hover{background:var(--hi);color:var(--ink)}button:not(:disabled):active{transform:translateY(1px)}
+button:disabled{background:var(--soft);color:var(--dim);border-color:var(--line);cursor:default}
+:is(button,a,select,input,summary):focus-visible{outline:3px solid #606600;outline-offset:3px}
+.kicker{color:var(--dim);font-size:13px;letter-spacing:.1em;font-weight:650;display:flex;align-items:center;gap:10px;margin-bottom:8px;line-height:1.4}
+.kicker:before,h2:before{content:"";display:inline-block;width:23px;height:10px;background:repeating-linear-gradient(-50deg,currentColor 0 2px,transparent 2px 5px)}
+h2:before{background:var(--ink);width:5px;height:17px;margin-right:10px;vertical-align:-1px}
+[hidden]{display:none!important}
+@media(max-width:730px){main{width:calc(100% - 32px);padding-top:16px}nav{gap:16px;font-size:13px}.brand{font-size:14px;gap:8px}.brand b{padding:4px 10px}header{padding-bottom:13px}h2{font-size:17px}.kicker{font-size:12px;margin-bottom:4px}}
+svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle;flex:none}
+.chip{font-size:13px;min-height:36px;padding:5px 12px;gap:8px}
+.chip:before{content:"";width:8px;height:8px;border:1px solid}.chip.good:before{background:var(--hi)}.chip svg{width:15px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 335px;gap:0 56px;align-items:start;padding-top:38px}
+#search{margin-top:24px;background:var(--white);border:1px solid;padding:5px 5px 5px 17px;gap:12px}
+#search:focus-within{box-shadow:0 3px 0 var(--ink)}
+input:not([type=range]){min-width:0;flex:1;border:0;background:none;font-size:16px;padding:5px 0}#query:focus{outline:none}
+.action:not(:disabled){background:var(--ink);color:white;letter-spacing:.05em}
+#go{min-width:100px}#search .action:not(:disabled):hover,#save:not(:disabled):hover{background:var(--hi);color:var(--ink)}
+.note{color:var(--dim);font-size:13px;margin-top:12px}
+.summary{padding:31px 0 12px;border-bottom:2px solid;align-items:baseline}.summary span{font-size:13px;color:var(--dim)}
+.song{display:grid;grid-template-columns:28px minmax(0,1fr) auto 86px;align-items:center;gap:14px;min-height:79px;border-bottom:1px solid var(--line);padding:12px 4px 12px 9px}
+.song:hover{background:#00000006}.song.selected{background:#eaf39988;box-shadow:inset 3px 0 var(--ink)}
+.clip{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.name{font-size:17px;font-weight:650}
+.meta,.number,.duration{font-size:13px;color:var(--dim)}.number{letter-spacing:.07em}.meta{margin-top:3px}
+.push{height:40px;min-height:40px;padding:4px 9px}.push svg{width:14px;height:14px;fill:currentColor;stroke:none}.push.locked{background:none;border-color:transparent;font-weight:400;font-size:13px}.selected .push svg{display:none}.selected .push{background:transparent;border-color:transparent;color:var(--ink)}
+aside{position:sticky;top:17px;min-width:0}.player{background:var(--ink);clip-path:polygon(0 0,100% 0,100% calc(100% - 19px),calc(100% - 19px) 100%,0 100%);color:white;padding:20px 23px 25px}
+.topline{font-size:13px;padding-bottom:12px;border-bottom:1px solid #ffffff35;letter-spacing:.05em}.topline span{font-weight:620}.topline b{color:#c9ccbf;font-weight:500}.topline .live{color:var(--hi)}
+.vinyl{margin:26px auto;width:min(89%,219px);aspect-ratio:1;border-radius:50%;position:relative;background:repeating-radial-gradient(circle,#17181670 0 1px,#c9cbcc22 1.5px 2.5px,transparent 2.5px 4px),conic-gradient(from -30deg,#11120d,#53564f 11%,#242620 21%,#090b09 41%,#484b43 62%,#131410 73%,#0e0e0b 95%);box-shadow:0 0 0 3px #070807,inset 0 0 0 1px #797c71;overflow:hidden}
+.vinyl svg{position:absolute;inset:29%;width:42%;height:42%;border-radius:50%;stroke:none}
+@media(prefers-reduced-motion:no-preference){.spinning{animation:spin 9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}}
+#now{font-size:21px;font-weight:640}#singer{font-size:14px;margin-top:2px;color:#c5c8bb}
+progress{display:block;appearance:none;width:100%;height:5px;border:0;background:#585b51;margin-top:20px;overflow:hidden;accent-color:var(--hi)}
+progress::-webkit-progress-bar{background:#585b51}progress::-webkit-progress-value{background:var(--hi)}progress::-moz-progress-bar{background:var(--hi)}
+.clock{margin:7px 0 18px;color:#d5d8ce;font-size:13px}.level{font-size:14px;min-width:0}.level input{flex:1;min-width:0;width:100%;accent-color:var(--hi);height:30px}.level output{min-width:34px;text-align:right}
+#stop{border:1px solid #cccfc4;color:white;background:transparent;width:100%;margin-top:16px}#stop svg{width:15px}#stop:hover:not(:disabled){background:#ffffff28}#stop:disabled{color:#b4b6ae;border-color:#676860}
+#stop:focus-visible,.level input:focus-visible{outline-color:var(--hi)}
+#message{color:var(--rust);margin-top:12px;font-size:14px;overflow-wrap:anywhere}#message:empty{margin:0}#message.ok{color:var(--ink)}
+#empty{padding:20px 0;color:var(--dim);overflow-wrap:anywhere}#empty:empty{display:none}
+details{margin-top:19px;font-size:14px;border-top:1px solid var(--ink);padding:13px 0}
+details form{margin-top:11px}#ip{border:1px solid var(--line);padding:10px;background:var(--white);font-size:14px}#save{padding:9px 12px}
+@media(min-width:731px){.layout{grid-template-rows:auto 1fr}.results{grid-column:1;grid-row:2}aside{grid-column:2;grid-row:1/3}}
+@media(max-width:935px){.layout{grid-template-columns:minmax(0,1fr) 273px;column-gap:25px}.player{padding:19px}.song{gap:9px;grid-template-columns:20px minmax(0,1fr) auto 74px}}
+@media(min-width:731px) and (max-height:646px){aside{position:static}.vinyl{width:127px;margin:20px auto}}
+@media(max-width:730px){.layout{display:flex;flex-direction:column;padding-top:20px;gap:20px}.layout>*{width:100%}aside{position:static;order:2}.results{order:3}.searchBox{order:1}#search{margin-top:13px;padding:4px 4px 4px 12px;gap:8px}#go{min-width:74px}.summary{padding:0 0 10px}.player{padding:14px 17px}.vinyl{width:60px;float:left;margin:17px 17px 17px 2px}.info{padding:18px 0 11px}#now{font-size:17px}progress{clear:both;margin-top:0}.clock{margin-bottom:6px}#stop{padding:7px 12px;width:auto;margin:0;min-height:40px}.controls{display:flex;align-items:center;gap:18px}.level{flex:1}details{margin-top:12px;padding:9px 0 0}.song{min-height:69px;padding:9px 2px 9px 9px}.note{font-size:12px;margin-top:8px}.name{font-size:16px}}
+@media(max-width:565px){header{flex-wrap:wrap}.chip{position:absolute;top:14px;right:16px;font-size:12px;padding:4px 8px;min-height:32px}nav{width:100%;justify-content:flex-start;gap:25px}nav a{text-decoration:underline;text-underline-offset:4px}}
+@media(max-width:395px){.number,.duration{display:none}.song{grid-template-columns:minmax(0,1fr) 72px}.level{gap:7px}.chip svg{display:none}.topline{letter-spacing:0}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="brand"><b>06</b>山岚 / InkCard</div>
+<nav><a href="/mic" >麦克风频谱</a><a href="/companion.html">连接与配网</a><a href="/nfc.html">NFC 标签</a><button id="refresh" type="button" class="chip" title="刷新卡片状态"><span id="link">连接中</span><svg viewBox="0 0 24 24"><path d="M20 5v6h-6M20 11a8.5 8.5 0 1 0-2 7"/></svg></button></nav>
+</header>
+<div class="layout">
+<section class="searchBox">
+<p class="kicker">网易云音乐　/　Wi-Fi</p>
+<h1>点歌台</h1>
+<form id="search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>
+<input type="search" id="query" value="Pianoboy" placeholder="搜索歌曲或歌手" aria-label="歌曲或歌手" required maxlength="64" autocomplete="off">
+<button class="action" id="go">搜索</button></form>
+<p class="note">搜索网易云音乐，由卡片扬声器播放。支持公开可播、最大 6 MiB 的 MP3。</p>
+</section>
+<section class="results">
+<div class="row summary"><h2>搜索结果</h2><span id="count" role="status"></span></div>
+<p id="empty" role="status"></p><div id="list"></div>
+</section>
+<aside>
+<section class="player" aria-label="卡片播放器">
+<div class="row topline"><span>卡片扬声器</span><b id="phase" role="status">等待连接</b></div>
+<div class="vinyl" id="disk" aria-hidden="true"><svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" fill="#e0fc44"/><circle cx="64" cy="27" r="13" fill="#fffffc"/><path fill="#b6cc36" d="M0 52L32 27L71 57L100 41V100H0Z"/><path fill="#647223" d="M0 69L25 52L46 61L73 39L100 53V100H0Z"/><path fill="#292e1c" d="M0 85L30 60L58 75L90 51L100 63V100H0Z"/><circle cx="50" cy="50" r="6" fill="#151712"/></svg></div>
+<div class="info"><p id="now" class="clip">还没点歌</p><p id="singer" class="clip">选一首歌推送到卡片</p></div>
+<progress max="1" value="0" aria-label="播放进度" id="bar"></progress>
+<div class="row clock"><span id="elapsed">00:00</span><span id="total">--:--</span></div>
+<div class="controls">
+<label class="row level" title="卡片音量上限 80%"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></svg><input id="vol" type="range" aria-label="音量" min="0" max="80" value="46"><output id="value">46%</output></label>
+<button class="action" id="stop" disabled><svg viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="2" fill="currentColor"/></svg>停止</button>
+</div></section>
+<p id="message" role="status"></p><p id="hint" class="note" hidden>换歌请先点「停止」，也可以按卡片上的任意键停止。</p>
+<details id="setup"><summary>连接设置</summary>
+<p class="note">优先使用已绑定的 USB 线控制，歌曲由卡片通过 Wi-Fi 获取。无线控制需在同一局域网，地址见卡片「连接与设备 → 管理连接 → 设备状态」。</p>
+<form id="connect"><input id="ip" placeholder="卡片的局域网地址" aria-label="卡片的局域网地址" maxlength="15" required><button id="save" class="action">验证并保存</button></form>
+</details>
+</aside>
+</div>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+let state=null,busy=false,waiting=false,drag=false,searching=false,timer=0,synced=0,attempts=0;
+let songs=[];
+const active=()=>[1,2].includes(state?.phase);
+function notice(msg='',ok=false){$('message').textContent=msg;$('message').classList.toggle('ok',ok)}
+function fmt(ms){const sec=Math.floor(ms/1000);return [Math.floor(sec/60),sec%60].map(i=>String(i).padStart(2,"0")).join(':')}
+async function api(path,body={}){
+ let res;const ctl=new AbortController(),id=setTimeout(()=>ctl.abort(),70000);
+ try{
+   res=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-InkCard':'1'},body:JSON.stringify(body),signal:ctl.signal});
+   if(!res.ok)throw Error();
+ }catch{throw Error('本机点歌服务没有响应，请检查启动窗口。')}
+ finally{clearTimeout(id)}
+ let data=await res.json();if(data.error)throw Error(data.error);return data;
+}
+function line(parent,cls,text){const el=document.createElement('div');el.className=cls;el.textContent=text;parent.append(el);return el}
+function render(){
+ $('list').replaceChildren();
+ for(const [index,s] of songs.entries()){
+  const row=line($('list'),'song','');row.dataset.sid=s.id;
+  line(row,'number',String(index+1).padStart(2,'0'));
+  const desc=line(row,'','');desc.style.minWidth='0';
+  line(desc,'name clip',s.name).title=s.name;
+  const sub=s.artist+(s.album?' · '+s.album:'');
+  line(desc,'meta clip',sub).title=sub;
+  line(row,'duration',s.duration?fmt(s.duration):'—');
+  const b=document.createElement('button');row.append(b);
+  b.className='push'+(s.locked?' locked':'');
+  if(s.locked){b.disabled=true;b.textContent='需授权';continue}
+  b.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2L18 10L5 18Z"/></svg><span>推送</span>';
+  b.addEventListener('click',()=>control('play',{id:s.id,volume:+$('vol').value}));
+ }
+ buttons();
+}
+function buttons(){
+ $('stop').disabled=busy||!active();$('hint').hidden=!active();
+ $('save').disabled=busy;
+ $('vol').disabled=busy||!state;
+ for(const row of $('list').children){
+  row.classList.toggle('selected',active()&&row.dataset.sid===state.id);
+  const b=row.querySelector('.push:not(.locked)');
+  if(b){
+   b.disabled=busy||active()||!state?.online;
+   const selected=row.classList.contains('selected');
+   b.querySelector('span').textContent=selected?(state.phase===1?'缓冲中':'播放中'):'推送';
+   b.title=selected?state.state:!state?.online?'请先连接卡片和 Wi-Fi':active()?'请先停止当前音乐':'推送到卡片';
+   b.setAttribute('aria-label',b.querySelector('span').textContent+' '+row.querySelector('.name').textContent+' '+row.querySelector('.meta').textContent+' 第'+row.querySelector('.number').textContent+'首');
+  }
+ }
+}
+function clock(){
+ let s=state;if(!s)return;
+ const download=s.phase===1;
+ const duration=download?s.length:s.duration;
+ const now=download?s.received:s.ms+(s.phase===2?Math.min(5500,performance.now()-synced):0);
+ const progress=s.phase===3?1:duration?Math.min(1,now/duration):0;
+ $('bar').value=progress;
+ $('elapsed').textContent=download?'缓冲 '+Math.round(100*progress)+'%':fmt(duration?Math.min(now,duration):now);
+ $('total').textContent=download?(duration/1048576).toFixed(1)+' MiB':duration?fmt(duration):'--:--';
+}
+function update(d){
+ const prev=state;state=d;synced=performance.now();attempts=0;
+ $('link').textContent=d.transport+(d.online?' 已连接':' · 未联网');
+ $('refresh').classList.toggle('good',d.online);
+ if(document.activeElement!==$('ip'))$('ip').value=d.address;
+ $('phase').textContent=d.state;$('phase').classList.toggle('live',active());
+ $('disk').classList.toggle('spinning',d.phase===2);
+ $('now').title=$('now').textContent=d.name||'还没点歌';
+ $('singer').title=$('singer').textContent=d.artist||'选一首歌推送到卡片';
+ if(!drag){$('vol').value=d.volume;$('value').textContent=d.volume+'%'}
+ const failed=({4:'卡片剩余内存不足，请稍后重试。',6:'卡片获取或校验音源失败，请换一首歌或检查网络。',7:'卡片无法解码这首歌，请换一首 MP3。'})[d.phase];
+ if(!d.online)notice('请先给卡片配置 Wi-Fi。');
+ else if(failed)notice(failed);
+ else if(!prev||prev.phase!==d.phase)notice();
+ clock();buttons();
+}
+function later(delay){
+ clearTimeout(timer);if(document.hidden)return;
+ timer=setTimeout(refresh,delay??(active()?(state.phase===1?1700:3500):30000));
+}
+async function refresh(){
+ if(busy||waiting||drag)return later(1500);
+ waiting=true;let retry;
+ try{const d=await api('status');if(!busy){if(attempts)notice();update(d)}}
+ catch(e){if(!busy){
+  attempts++;$('link').textContent='重试连接';$('refresh').classList.remove('good');
+  if(attempts>=2||!state){if(state)state.online=false;buttons();$('phase').textContent='未连接';$('disk').classList.remove('spinning');notice(e.message)}
+  retry=attempts<3?4500:30000;
+ }}finally{waiting=false;later(retry)}
+}
+async function control(action,data={}){
+ if(busy)return;
+ busy=true;buttons();clearTimeout(timer);
+ if(action==='play')notice('正在检查公开音源和大小…',true);
+ if(action==='stop')notice('正在停止…',true);
+ try{
+  const d=await api(action,data);notice();update(d);
+  if(action==='address')notice('无线连接已验证，地址已保存。',true);
+  if(action==='stop'&&active())notice('正在停止…',true);
+ }catch(e){notice(e.message)}
+ finally{busy=false;buttons();later(950)}
+}
+async function search(){
+ const q=$('query').value.trim();if(!q||searching)return;
+ searching=true;$('go').disabled=true;$('count').textContent='正在搜索…';$('empty').textContent='';songs=[];render();
+ try{
+  songs=(await api('search',{q})).songs;
+  $('count').textContent=songs.length?'显示 '+songs.length+' 首':'';
+  $('empty').textContent=songs.length?'':'没有找到歌曲，试试歌名或歌手。';render();
+ }catch(e){$('count').textContent='';$('empty').textContent=e.message}
+ finally{searching=false;$('go').disabled=false}
+}
+$('search').onsubmit=e=>{e.preventDefault();search()};
+$('connect').onsubmit=e=>{e.preventDefault();control('address',{address:$('ip').value.trim()})};
+$('stop').onclick=()=>control('stop');
+$('vol').oninput=()=>{drag=true;$('value').textContent=$('vol').value+'%'};
+$('vol').onchange=()=>{drag=false;control('volume',{volume:+$('vol').value})};
+$('vol').onblur=()=>{drag=false};
+$('refresh').onclick=()=>{notice();refresh()};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else refresh()});
+buttons();refresh();search();setInterval(clock,500);
+</script>
+</body>
+</html>

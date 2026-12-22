@@ -1,0 +1,19 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.bin binary
+*.png binary
+*.webp binary
+*.jpg binary
+*.pdf binary
+*.ico binary
+*.apk binary
+*.woff2 binary
+*.igp binary
+*.IGP binary
+firmware/licenses/* -whitespace
+*.rbl binary
+*.svg text
+
+
+desktop/internal/hp/testdata/*.csv text eol=lf

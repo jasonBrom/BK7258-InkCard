@@ -1,0 +1,14 @@
+本软件使用 MiSans 字体。
+This software uses MiSans.
+Copyright © 2020-2025 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved.
+
+MiSans Medium / Demibold 4.009
+发布方与授权说明 https://hyperos.mi.com/font/zh/faq/
+字体下载 https://hyperos.mi.com/font/zh/download/
+授权原文见同目录 MiSans-Agreement.pdf。
+
+本项目使用官方原始字库为终端显示生成单色点阵，随产品界面及固件提供。
+安卓与网页展示由固件导出的界面预览。仓库和客户端不提供字体安装文件。MiSans 不受本项目其他源代码许可的重新授权。
+tools/assets.py 核对上游两个 TTF 的摘要，tools/misans.json 记录生成的字形范围与摘要。
+电子书按需补字支持用户本机的 MiSans L3 Regular 1.000。工具校验原文件，只导出指定文本涉及的点阵和校验信息。
+如需重建，请从官方获取对应字库并遵守其授权。

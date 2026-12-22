@@ -1,0 +1,6 @@
+本软件使用 MiSans 字体。
+This software uses MiSans.
+Copyright © 2020-2025 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved.
+软件优先使用本机的 MiSans。设备页面预览含 MiSans 单色点阵，未捆绑字体文件。
+字体的许可条款及版权声明见同目录 MiSans-Agreement.pdf。
+https://hyperos.mi.com/font/zh/download/

@@ -1,0 +1,259 @@
+import {useEffect,useRef,useState} from 'react'
+import {ArrowRight,Bluetooth,CheckCircle,Download,FileCheck2,FolderOpen,LoaderCircle,Nfc,Radio,RotateCw,ShieldCheck,Upload,Wifi} from 'lucide-react'
+import {Box,Row,Choose,HomeCheck,InfoLink} from './ui'
+import {useCard,errorText} from './session'
+import {encoder,decoder,check,crc32,fileName,u32,version} from './protocol'
+import {humanSize,validate} from './media'
+import {power} from './data'
+import {useStorage,occupied} from './storage'
+import {appJSON,invoke,save,Package} from './desktop'
+import {png} from './panel'
+
+function Switch({label,on,flip,disabled=false}:{label:string,on:boolean,flip:()=>void,disabled?:boolean}){
+  return <label className="switchLine"><span>{label}</span><input type="checkbox" className="toggle" disabled={disabled} checked={on} onChange={flip}/></label>
+}
+const trimNames=['USB 温度 / °C','电池温度 / °C','相对湿度 / %','气压 / hPa']
+const limits=[10,10,20,15]
+function Feedback(){
+  const {a}=useCard()
+  const [result,set]=useState('')
+  const prev=useRef(a.confirm)
+  useEffect(()=>{
+    if(prev.current===1&&a.confirm>1)set(['','','设备已确认，请核对读数或选项','操作已取消或确认超时','保存失败，请在卡片上检查供电和存储'][a.confirm])
+    if(!a.confirm||a.confirm===1)set('')
+    prev.current=a.confirm
+  },[a.confirm])
+  return result?<div className="soft">{result}</div>:null
+}
+export function Preferences(){
+  const {a,busy,action,consent,confirm,previewing,dev,issue}=useCard()
+  const [edits,set]=useState<number>(),[pressure,change]=useState<string>(),[adjust,trim]=useState<string[]>()
+  const voice=edits??a.voice
+  const baro=pressure??((a.reference===2?a.qnh:101325)/100).toFixed(2)
+  const values=adjust??a.trim.map(v=>(v/100).toFixed(2))
+  const disabled=!!busy||(!previewing&&(a.confirm===1||a.running||!!a.page||!!a.view))
+  const reset=(k:number,title:string,msg:string)=>confirm(title,msg+' TF 文件和模型保留。还需要在卡片上短按中键确认。',()=>consent(k),'申请操作',true)
+  return <>
+    <HomeCheck title="修改设置前，请先回到空气主页"/>
+    <Feedback/>
+    <div className="split balance">
+      <div className="stack">
+        <Box heading="小智助手" kicker="VOICE">
+          <div className="soft">唤醒只在助手页生效。遥控打开助手页需要使用按键提问。</div>
+          <div className="options">{['助手页语音唤醒','唤醒提示音','连续对话','语音播放回复'].map((label,i)=>
+            <Switch key={i} label={label} on={!(voice&(1<<i))} flip={()=>set(voice^(1<<i))}/>)}</div>
+          <label>回答时可使用的本机数据<select className="select" value={voice&48} onChange={e=>set(voice&15|Number(e.target.value))}>
+            <option value={32}>关闭共享</option><option value={0}>温湿度与 IAQ</option><option value={16}>扩展环境与气体识别结果</option>
+          </select></label>
+          <div className="actions"><button className="btn" disabled={edits==null} onClick={()=>set(undefined)}>还原</button>
+            <button className="btn btn-primary" disabled={disabled||voice===a.voice} onClick={()=>consent(1,[voice])}>申请保存</button></div>
+        </Box>
+        <Box heading="Home Assistant" kicker="BTHOME">
+          <div className="beacon"><div className={'dotLogo '+(a.beacon?'enabled':'')}><Bluetooth/></div><div>
+            <h3>{a.beacon?'广播已开启':'广播已关闭'}</h3><p>温度、湿度、气压与电池电压</p></div></div>
+          <p>开启后，Home Assistant 的蓝牙适配器或代理可发现 BTHome 设备。配对管理时广播会暂停。附近设备也能读取未加密的广播。</p>
+          <div className="actions"><button className="btn" disabled={disabled} onClick={()=>consent(2,[a.beacon?0:1])}><Radio/>{a.beacon?'申请关闭':'申请开启'}广播</button></div>
+        </Box>
+        <Box heading="设备信息">
+          <Row name="固件版本">{a.firmware} / DISPLAY</Row>
+          <Row name="卡片 Wi-Fi">{previewing?'预览':issue?'状态未知':a.direct?'临时直连':a.online?'已接入路由器':'离线'}</Row>
+          {!previewing&&(a.online||a.direct)&&!issue&&<>
+            <Row name="局域网地址">{a.ip||'等待服务就绪'}</Row>
+            <Row name="无线管理">{dev.link.name.startsWith('Wi-Fi')?'通信正常':a.ip?'可达性未验证':'尚未就绪'}</Row>
+          </>}
+          <Row name="客户端授权">{a.owners} / 4</Row>
+          <Row name="电源">{power(a)}</Row>
+          <Row name="本次运行">{Math.floor(a.uptime/3600000)} 时 {Math.floor(a.uptime/60000)%60} 分</Row>
+          <div className="actions"><button disabled={!!busy} className="btn" onClick={()=>action(5)}>查看卡片状态<ArrowRight/></button></div>
+        </Box>
+      </div>
+      <div className="stack">
+        <Box heading="海拔基准" kicker="ALTIMETER">
+          <Row name="当前基准">{a.reference===1?'本地校准 · '+a.localHeight.toFixed(1)+' m':a.reference===2?(a.qnh/100).toFixed(2)+' hPa':'标准气压'}</Row>
+          <p>{a.checkHeight?'基准需要复核。':''}手边有已知海拔时，用卡片「功能 → 海拔计」校准。这里也可以填入当地海平面气压，范围 800～1,100 hPa。</p>
+          <label>海平面气压 / hPa<input type="number" step=".01" min="800" max="1100" className="input" value={baro} onChange={e=>change(e.target.value)}/></label>
+          <div className="actions">
+            <button className="btn" disabled={disabled||a.reference===0} onClick={()=>consent(3,[0])}>恢复标准气压</button>
+            <button className="btn btn-primary" disabled={disabled||!(+baro>=800&&+baro<=1100)} onClick={()=>consent(3,[Math.round(+baro*100)])}>更新基准</button>
+          </div>
+        </Box>
+        <Box heading="读数修正" kicker="OFFSET">
+          <p>在环境稳定后，用参考仪表读数减去卡片读数。温度按 USB 和电池供电分别设置。</p>
+          <div className="formGrid">{trimNames.map((text,i)=><label key={i}>{text}
+            <input className="input" type="number" min={-limits[i]} max={limits[i]} value={values[i]} step=".01" onChange={e=>trim(values.map((x,k)=>i===k?e.target.value:x))}/></label>)}</div>
+          <small className="quiet">温度 ±10 °C · 湿度 ±20% RH · 气压 ±15 hPa</small>
+          <div className="actions"><button className="btn" onClick={()=>trim(undefined)} disabled={!adjust}>还原</button>
+            <button className="btn btn-primary" disabled={disabled||!adjust||values.some((v,i)=>!v||!Number.isFinite(+v)||Math.abs(+v)>limits[i])} onClick={()=>consent(4,values.map(v=>Math.round(+v*100)))}>申请保存</button></div>
+        </Box>
+        <Box heading="重启与重置">
+          <p>每项操作都需要在墨水屏上再次确认。重启前请连接 USB 供电。</p>
+          <div className="zone">
+            <button className="btn" disabled={disabled||!a.usb} onClick={()=>reset(5,'申请重启','运行中的页面会关闭，空气数据需要重新稳定。')}><RotateCw/>重启卡片</button>
+            <button className="btn" disabled={disabled} onClick={()=>reset(6,'恢复偏好设置','恢复语音、广播、气压基准和环境修正值，保留网络设置。')}>恢复偏好设置</button>
+            <button className="btn danger" disabled={disabled} onClick={()=>reset(7,'撤销管理授权','清除 4.x 授权槽位。客户端需要重新配对，旧电脑兼容配对不受此项影响。')}>撤销管理授权</button>
+          </div>
+        </Box>
+      </div>
+    </div>
+  </>
+}
+
+const entry='inkcard://connect'
+type NRecord={recordType:string,encoding?:string,data:DataView}
+type Ndef={
+  scan:(o:{signal:AbortSignal})=>Promise<void>
+  write:(x:unknown,o:{signal:AbortSignal,overwrite:boolean})=>Promise<void>
+  onreading:(e:{message:{records:NRecord[]}})=>void
+  onreadingerror:()=>void
+}
+const NdefReader=(window as unknown as {NDEFReader?:new()=>Ndef}).NDEFReader
+export function NFC(){
+  const {busy,dev,run,previewing,confirm}=useCard(),s=useStorage()
+  const [text,edit]=useState(entry),[read,display]=useState<string>()
+  const bytes=encoder.encode(text)
+  let reason=''
+  try{validate(5,bytes);check(!!text.trim(),'请输入标签内容')}catch(e){reason=errorText(e)}
+  const url=text.startsWith('https://')||text===entry
+  const exists=occupied(s.files,5)
+  const direct=(write:boolean)=>run(write?'请贴近要写入的标签':'请将标签靠近手机',async(signal)=>{
+    if(!NdefReader)throw Error('当前浏览器不支持 Web NFC')
+    const local=new AbortController()
+    signal.addEventListener('abort',()=>local.abort(),{once:true})
+    const reader=new NdefReader()
+    const t=setTimeout(()=>local.abort(),30000)
+    try {
+      if(write){
+        await reader.write({records:[url?{recordType:'url',data:text}:{recordType:'text',lang:'zh',data:text}]},{signal:local.signal,overwrite:true})
+        return '已写入。可重新读取核对内容'
+      }
+      const received=await new Promise<string>((resolve,reject)=>{
+        reader.onreading=e=>{
+          try {
+            const records=e.message.records.slice(0,16).map(r=>{
+              if(!['url','absolute-url','text'].includes(r.recordType)||!r.data)return '［'+r.recordType+'］'
+              return new TextDecoder(r.encoding||'utf-8').decode(r.data).slice(0,512)
+            })
+            resolve(records.join('\n')||'空标签')
+          }catch(err){reject(err)}
+        }
+        reader.onreadingerror=()=>reject(Error('无法读取该标签，请确认支持 NDEF'))
+        local.signal.addEventListener('abort',()=>reject(Error('本次读取已结束')),{once:true})
+        reader.scan({signal:local.signal}).catch(reject)
+      })
+      display(received)
+    }finally{clearTimeout(t);local.abort()}
+  },{cancel:true,refresh:false})
+  return <>
+    <HomeCheck/>
+    <div className="split">
+      <div className="stack">
+        <Box heading="卡片标签内容" kicker="NDEF" action={s.refetch}>
+          <div className="stack">
+            <div className="soft">先把内容保存到 TF 卡，随后在「功能 → NFC 标签 → 写入 NFC.TXT」核对并按中键确认。只写入文件不会改动标签。</div>
+            <div className="quick"><button className="btn btn-sm" onClick={()=>edit(entry)}>一碰连接</button>
+              <button className="btn btn-sm" onClick={()=>edit('https://jasonbrom.github.io/BK7258-InkCard/')}>项目管理页</button>
+              <button className="btn btn-sm" onClick={()=>edit('')}>清空输入</button></div>
+            <label>单行文本或 HTTPS 网址<input maxLength={90} className="input" value={text} onChange={e=>edit(e.target.value)} placeholder="标签内容"/></label>
+            <div className="flexline"><small className="quiet">{text===entry?'安卓伴侣入口':url?'HTTPS':'文本'}</small><span className="mono">{bytes.length} / {url?48:38} B</span></div>
+            {reason&&<div className="warn">{reason}</div>}
+            {s.state||exists&&<div className="stored"><button className="entry" disabled={s.blocked} onClick={()=>run('读取标签模板',async(signal,p)=>{
+              const b=await dev.transfer(5,0,null,p,signal)
+              edit(decoder.decode(b).replace(/\r?\n$/,''))
+            })}>读取 TF 模板</button>{s.tools(5)}</div>}
+          </div>
+          <div className="actions">
+            <button className="btn" disabled={!!busy||!!reason} onClick={()=>run('保存模板',async()=>save('NFC.TXT',bytes,'text/plain'),{refresh:false})}><Download/>导出 TXT</button>
+            <button className="btn btn-primary" disabled={s.blocked||!!reason||!s.home} onClick={()=>s.putFiles(async()=>[{t:5,bytes}],exists?[fileName(5)]:[])}><Upload/>{previewing?'预览写入':'写入 TF 卡'}</button>
+          </div>
+        </Box>
+        <Box heading="读写外部标签" kicker="WEB NFC">
+          <p>{NdefReader?'使用此设备的 NFC 感应区读取 NDEF，或把上方内容写入可写标签。网页不会打开读到的链接。':'当前环境不提供 Web NFC。可使用带 NFC 的安卓手机和原生客户端，在手机上读写 NDEF 标签。'}</p>
+          {read&&<pre className="soft wrap">{read}</pre>}
+          {NdefReader&&<div className="actions"><button disabled={!!busy} className="btn" onClick={()=>direct(false)}><Nfc/>读取标签</button>
+            <button className="btn btn-neutral" disabled={!!busy||!!reason} onClick={()=>confirm('覆盖外部 NFC 标签','接下来触碰的可写 NDEF 标签将被覆盖。请移开其他卡片，并核对内容。\n'+text,()=>direct(true),'确认写入',true)}>写入外部标签</button></div>}
+        </Box>
+      </div>
+      <Box heading="一碰连接" kicker="ANDROID" className="tagFrame">
+        <img src={png('tag_connect')} alt="卡片上的伴侣入口写入确认界面"/>
+        <p>卡片也能直接选择「写入伴侣入口」。安装安卓客户端后，用手机贴近卡片天线，打开连接页。首次配对仍需核对两端的六位数字。</p>
+        <p>入口没有 Wi-Fi 密码或设备密钥。只对自己的可写 NDEF 标签操作。</p>
+      </Box>
+    </div>
+  </>
+}
+import {inspectOTA,Receipt} from './ota'
+export function Upgrade(){
+  const {a,dev,busy,previewing,isNative,confirm,run,setConnection}=useCard()
+  const [pkg,show]=useState<Package|null>(null),[checked,verify]=useState(''),[phase,set]=useState('')
+  const input=useRef<HTMLInputElement>(null)
+  const wlan=isNative&&!previewing&&dev.link.name.startsWith('Wi-Fi')
+  const active=a.firmware.split('.').reduce((x,n)=>x*256+(+n),0)
+  const prepared=!!pkg&&!busy&&wlan&&!a.page&&!a.view&&!a.running&&a.usb
+  async function pick(files?:File[]){
+    await run('校验本地升级包',async()=>{
+      show(null);set('');verify('')
+      const pack=isNative?await appJSON<Package|null>('PickOTA'):await inspectOTA(files||[])
+      show(pack);if(pack)return '本地格式与完整性校验通过'
+    },{refresh:false})
+  }
+  function update(install:boolean){
+    if(!pkg||!prepared)return
+    run(install?'安装并等待卡片重启':'发送测试包，卡片只做校验',async(_,p)=>{
+      set('');verify('')
+      const timer=setInterval(()=>invoke('Progress').then(n=>p(n,pkg.Bytes)).catch(()=>{}),450)
+      try {
+        const r=await appJSON<Receipt>('Update',pkg.SHA256,install)
+        if(install){
+          if(r.Rebooting && !r.Running && a.direct){
+            const msg='卡片已回读升级包，重启后直连会关闭。请用 USB 或重新连接后核对版本，勿重复安装。'
+            set(msg);return msg
+          }
+          check(r.Running&&r.Version===pkg.Version,'尚未确认新固件，请查看卡片版本，勿重复提交')
+          set('已重新连接，正在运行 '+version(r.Version))
+        }else{
+          check(r.Bytes===pkg.Bytes,'设备返回的校验字节数不符')
+          verify(pkg.SHA256)
+          set('设备已校验 '+humanSize(r.Bytes)+'，没有写入固件分区')
+        }
+      }finally{clearInterval(timer)}
+    },{refresh:!install||!a.direct})
+  }
+  return <>
+    <HomeCheck/>
+    <div className="split">
+      <Box heading={isNative?'无线升级':'升级包检查'} kicker="OTA / RBL">
+        <div className="stack">
+          {!wlan&&<div className="soft">{isNative?'安装需要先通过 Wi-Fi 连接卡片，USB 线保持供电。':'浏览器可在本地检查升级包。要上传和重启，请使用 Windows 或安卓客户端的 Wi-Fi 连接。'}</div>}
+          <input type="file" hidden multiple accept=".json,.rbl" ref={input} onChange={e=>{
+            const files=Array.from(e.target.files||[]);e.target.value=''
+            if(files.length)pick(files)
+          }}/>
+          <button className="drop" disabled={!!busy} onClick={()=>isNative?pick():input.current?.click()}>
+            <FolderOpen/><span>选择升级包<small>{isNative?'选择与 app_pack.rbl 同目录的 ota.json':'同时选中 ota.json 和 app_pack.rbl'}</small></span>
+          </button>
+          {pkg&&<div>
+            <Row name="目标版本">{version(pkg.Version)} {active>=pkg.Version?'· 非更新版本':''}</Row>
+            <Row name="设备">{pkg.Target}</Row><Row name="升级镜像">{pkg.File} · {humanSize(pkg.Bytes)}</Row>
+            <Row name="SHA-256"><code className="wrap">{pkg.SHA256}</code></Row>
+            <p><FileCheck2/> 本地校验通过。请另行核对发布者与哈希值。</p>
+          </div>}
+          {phase&&<div className="soft"><CheckCircle/> {phase}</div>}
+          {isNative&&<div className="actions">
+            {!wlan&&<button className="btn" disabled={!!busy} onClick={()=>setConnection(true)}>管理连接</button>}
+            <button className="btn" disabled={!prepared} onClick={()=>update(false)}><Wifi/>仅在卡片校验</button>
+            <button className="btn btn-primary" disabled={!prepared||!pkg||pkg.Version<=active||pkg.SHA256!==checked} onClick={()=>confirm('安装固件 '+version(pkg!.Version),'即将写入更新并重启卡片。请保持 USB 供电，勿取出 TF 卡。更新期间会暂停空气采样。',()=>update(true),'核对并安装',true)}>安装并重启</button>
+          </div>}
+        </div>
+      </Box>
+      <Box heading="更新条件" kicker="BK7258">
+        <Row name={previewing?'模拟固件':'当前固件'}>{a.firmware}</Row>
+        <Row name="卡片电源">{previewing?'需实机':power(a)}</Row>
+        <Row name="管理通道">{dev.link.name}</Row>
+        <Row name="设备状态">{previewing?'未连接':a.running?'采集中':a.page||a.view?'请回空气主页':'主页空闲'}</Row>
+        <p>先在设备上校验完整升级包，再安装更高版本。{a.direct?'重启会关闭临时热点。稍后用 USB 或重新连接，核对新版本。':'卡片会回读暂存分区，重启后客户端重新核对运行版本。'}</p>
+        <p>首次刷写或 3.x 迁移请用有线工具。请勿把 all-app.bin 当作 RBL 使用。</p>
+        <InfoLink path="/blob/main/docs/firmware.md">固件构建与升级说明</InfoLink>
+      </Box>
+    </div>
+  </>
+}

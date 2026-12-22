@@ -1,0 +1,209 @@
+package dev.inkcard.link;
+
+import java.io.*;
+import java.net.*;
+import java.nio.file.*;
+import java.security.*;
+import java.security.interfaces.ECPublicKey;
+import java.util.*;
+import java.util.concurrent.*;
+import javax.crypto.*;
+import javax.crypto.spec.SecretKeySpec;
+import static dev.inkcard.link.Card.*;
+import static dev.inkcard.link.Channel.*;
+
+public final class CardTest {
+    interface Attempt{void run()throws Exception;}
+    static void block(Attempt fn)throws Exception{
+        try{fn.run();throw new AssertionError("accepted invalid data");}
+        catch(IOException|GeneralSecurityException expected){}
+    }
+    static final Progress bar=(a,b)->{assert a>=0&&a<=b;};
+    static void files(Path path)throws Exception{
+        require(Media.validate(GAME,Files.readAllBytes(path)).contains("6 关"),"game module");
+        byte[] game=Files.readAllBytes(path);game[147]=7;put(game,4,crc(game,8,248));
+        block(()->Media.validate(GAME,game));
+        byte[] p=Media.bits(new int[]{0,0xffffff,0},3,1,true);
+        assert p.length==1&&u(p,0)==0x5f;
+        byte[] photo=Media.photo(new byte[48000]);
+        Media.validate(PHOTO,photo);photo[11]++;block(()->Media.validate(PHOTO,photo));
+        Media.validate(COVER,Media.jacket(utf("一页"),"书名","作者",new byte[3],7,3));
+        block(()->Media.validate(BOOK,new byte[]{-1,0,99}));
+        block(()->Media.validate(NFC,utf("http://example.com")));
+        block(()->Media.validate(NFC,utf("https://example.com:8080/")));
+        Media.validate(NFC,utf("inkcard://connect"));
+        Media.validate(NFC,utf("https://example.com/a"));
+        byte[] model=new byte[356];copy(model,0,utf("ICL1"));model[4]=2;model[5]=10;put(model,6,354);
+        copy(model,8,utf("air"));copy(model,40,utf("mint"));put(model,352,crc(model,0,352));
+        assert Media.validate(MODEL,model).contains("mint");
+        model[42]=0;block(()->Media.validate(MODEL,model));
+        byte[] reply=new byte[192];put(reply,4,0x40000);put(reply,16,63);
+        put(reply,28,-375);put(reply,44,703);put(reply,56,-38);
+        Air air=new Air(reply);
+        assert air.metric(0).equals("70")&&air.metric(1).equals("-3.8")&&air.metric(4).equals("-38");
+        put(reply,12,20000);assert new Air(reply).metric(0).equals("—");
+        for(String addr:new String[]{"example.com","127.0.0.1","0.0.0.0","::1","10.1.1.1000","10.1.1.000","224.1.2.3","8.8.8.8"})
+            block(()->Channel.local(addr));
+        require(Channel.local("192.168.3.101").isSiteLocalAddress(),"private address");
+    }
+    static final class Disk implements Link {
+        int closes,commits;boolean error;
+        byte[] data,tmp;
+        public void close(){}
+        public byte[] exchange(byte[] q){
+            int op=q[1],p=get(q,4);byte[] a=packet(0,op,1);
+            switch(op){
+                case 4:tmp=new byte[get(q,8)];break;
+                case 5:
+                    int n=Math.min(tmp.length-p,176);System.arraycopy(q,16,tmp,p,n);put(a,4,p+n);break;
+                case 6:data=tmp;tmp=null;commits++;return a;
+                case 7:put(a,8,data.length);put(a,12,crc(data));return a;
+                case 8:
+                    System.arraycopy(data,p,a,16,Math.min(data.length-p,176));put(a,4,p);
+                    if(error)a[21]++;break;
+                case 10:closes++;tmp=null;return a;
+                default:throw new AssertionError();
+            }
+            System.arraycopy(q,8,a,8,8);return a;
+        }
+    }
+    static void transfer()throws Exception{
+        Disk disk=new Disk();Card c=new Card(disk);
+        byte[] book=utf("样章 开始。\n".repeat(40));
+        c.transfer(BOOK,0,book,false,true,bar);
+        assert Arrays.equals(c.transfer(BOOK,0,null,false,false,bar),book);
+        block(()->c.transfer(BOOK,0,utf("未完成".repeat(100)),false,true,(p,n)->{if(p>0)throw new IOException("cancel");}));
+        disk.error=true;
+        block(()->c.transfer(BOOK,0,null,false,false,bar));
+        block(()->c.transfer(MODEL,0,null,true,false,bar));
+        block(()->c.transfer(AIR,0,book,false,false,bar));
+        assert disk.closes==3&&disk.commits==1&&Arrays.equals(disk.data,book)&&disk.tmp==null;
+    }
+    static final class Job implements Link{
+        boolean bad;
+        public void close(){}
+        public byte[] exchange(byte[] q){
+            int segment=u(q,12),row=u(q,13),part=u(q,14);
+            byte[] a=Capture.request(0,19);a[2]=3;a[184]=17;
+            System.arraycopy(q,12,a,32,3);
+            if(segment==0){
+                copy(a,40,utf("J017"));put(a,44,19);put(a,48,71);a[52]=1;a[53]=2;a[54]=1;a[55]=1;
+                put(a,56,crc(a,40,16));return a;
+            }
+            a[35]=2;
+            if(row==0){a[36]=1;a[37]=1;return a;}
+            byte[] raw=new byte[200];int ticks=(row-1)*77;
+            int[] durations={5,2,10,30,5,5,5,5,5,5};
+            for(int j=0;j<10;j++){
+                ticks+=durations[j];int i=j*20;
+                put(raw,i,row);put(raw,i+2,ticks*140);put(raw,i+6,2400);put(raw,i+8,5000);put(raw,i+10,101200);
+                put(raw,i+13,3400000);raw[i+17]=(byte)j;raw[i+18]=(byte)ticks;raw[i+19]=1;
+                if(bad&&row==2&&j==4)raw[i+18]++;
+            }
+            put(a,36,crc(raw));System.arraycopy(raw,part*100,a,40,100);return a;
+        }
+    }
+    static void capture()throws Exception{
+        Job j=new Job();Capture controller=new Capture(new Card(j));
+        Capture.Batch b=controller.fetch(19,1,bar);
+        assert b.count==2&&!b.partial&&b.hp==1&&strict(b.csv,0,b.csv.length).split("\n").length==20;
+        j.bad=true;block(()->controller.fetch(19,1,bar));
+        block(()->controller.start(19,0,10,1,0));block(()->controller.fetch(19,2,bar));
+    }
+    static byte[] read(DataInputStream in,int n)throws IOException{byte[] b=new byte[n];in.readFully(b);return b;}
+    static Upgrade.Image firmware()throws Exception{
+        byte[] image=new byte[8521];
+        copy(image,0,new byte[]{'R','B','L',0,2,1});copy(image,12,utf("app"));
+        put(image,84,2340567);put(image,88,image.length-96);
+        put(image,76,crc(image,96,image.length-96));put(image,92,crc(image,0,92));
+        String sum=Upgrade.hex(hash(image));image[100]=1;
+        block(()->new Upgrade.Image(Upgrade.TARGET,"app_pack.rbl",0x40001,image.length,sum,image));image[100]=0;
+        return new Upgrade.Image(Upgrade.TARGET,"app_pack.rbl",0x40001,image.length,sum,image);
+    }
+    static void receive(Socket socket,KeyPair phone,int op,String[] code,Upgrade.Image image)throws Exception{
+        try(Socket peer=socket){
+            peer.setSoTimeout(3500);
+            DataInputStream in=new DataInputStream(peer.getInputStream());OutputStream out=peer.getOutputStream();
+            byte[] hello=read(in,4);
+            require(new String(hello).equals(op==0?"IC2P":"IC22"),"channel");
+            byte[] pub=point(phone.getPublic());
+            if(op==0)require(Arrays.equals(read(in,65),pub),"pairing public key");
+            KeyPair board=create();byte[] remote=point(board.getPublic());out.write(hello);out.write(remote);
+            KeyAgreement agree=KeyAgreement.getInstance("ECDH");agree.init(board.getPrivate());agree.doPhase(phone.getPublic(),true);
+            byte[] seed=new byte[163];copy(seed,1,agree.generateSecret());copy(seed,33,pub);copy(seed,98,remote);
+            if(op==0){seed[0]=1;code[0]=fmt("%06d",unsigned(big(hash(seed),0))%1000000);}
+            seed[0]=2;
+            Mac mac=Mac.getInstance("HmacSHA256");mac.init(new SecretKeySpec(hash(seed),"HmacSHA256"));
+            SecretKey key=new SecretKeySpec(mac.doFinal(utf("InkCard/Music/1")),"AES");
+            for(int seq=0;seq<(op==2?3:1);seq++){
+                byte[] q=crypt(key,false,'C',0,seq,read(in,208)),a=new byte[192];
+                if(op==0){
+                    require("PAIR-LINK-2".equals(string(q,0,192)),"enroll");a[0]='P';a[2]=2;
+                }else if(op==1){
+                    require(q[0]=='D'&&q[1]==0,"D0");a[0]='D';a[3]=1;put(a,4,0x40000);
+                }else if(op==2){
+                    require(q[0]=='X'&&q[1]==5&&get(q,4)==seq*176,"stream");a[0]='D';a[2]=5;a[3]=1;
+                }else{
+                    require(q[0]=='U'&&q[1]==1&&big(q,4)==image.data.length&&big(q,8)==image.version&&
+                        Arrays.equals(Arrays.copyOfRange(q,40,72),image.sha),"OTA command");
+                    byte[] report=new byte[32];copy(report,0,utf("IKU1"));report[6]=1;report[7]=1;be(report,8,0x40000);
+                    be(report,12,image.data.length);be(report,16,Upgrade.MAX);
+                    out.write(crypt(key,true,'R',0,0,report));
+                    for(int p=0;p<image.data.length;p+=4096){
+                        int n=Math.min(4096,image.data.length-p);
+                        require(Arrays.equals(crypt(key,false,'D',0,p,read(in,n+16)),Arrays.copyOfRange(image.data,p,p+n)),"OTA payload");
+                    }
+                    report[4]=1;out.write(crypt(key,true,'R',1,0,report));
+                    require(in.read()==-1,"rehearsal must not commit");return;
+                }
+                out.write(crypt(key,true,'S',0,seq,a));
+            }
+        }
+    }
+    static void protocol()throws Exception{
+        KeyPair phone=create();String[] digits=new String[2];Upgrade.Image update=firmware();
+        try(ServerSocket server=new ServerSocket(0,4,InetAddress.getLoopbackAddress())){
+            server.setSoTimeout(9500);
+            FutureTask<Void> device=new FutureTask<>(()->{
+                for(int i=0;i<4;i++)receive(server.accept(),phone,i,digits,update);
+                return null;
+            });
+            Thread worker=new Thread(device);worker.setDaemon(true);worker.start();
+            Channel link=new Channel(phone,-1,null,()->new Lan(server.getInetAddress(),server.getLocalPort()));
+            try{
+                require(link.pair(v->digits[1]=v)==2&&digits[1].length()==6,"slot");
+                require(new Card(link).air().firmware==0x40000,"version");
+                for(int j=0;j<3;j++){
+                    byte[] q=packet(5,2,0);put(q,4,j*176);put(q,8,470);
+                    new Card(link).send(q);
+                }
+                require(Upgrade.run(link,update,false,bar).version==0x40000,"OTA version");
+            }finally{link.close();device.get(10,TimeUnit.SECONDS);}
+            require(digits[0].equals(digits[1]),"pair digits");
+        }
+    }
+    private static void shortFrameTest()throws Exception{
+        for(int i=0;i<256;i++){
+            byte[] q=packet(i,0,0);
+            require(canReplay(q)==(i==0||i==3||i==5||i==8),"D retry");
+            q[0]='J';require(canReplay(q)==(i==0||i==3),"J retry");
+        }
+        int[] calls={0};
+        Card c=new Card(new Card.Link(){
+            public byte[] exchange(byte[] q)throws Exception{
+                if(++calls[0]!=2)throw new ShortUsbFrame();
+                byte[] a=packet(0,0,1);a[181]=1;a[65]=37;put(a,4,0x40001);return a;
+            }
+            public void close(){}
+        });
+        require(c.air().mayLeavePairing()&&calls[0]==2,"USB D0 query");
+        try{c.action(0,0);throw new AssertionError("unconfirmed action");}
+        catch(ShortUsbFrame e){require(calls[0]==3,"action must never replay");}
+    }
+    public static void main(String[] args)throws Exception{
+        shortFrameTest();
+        if(!CardTest.class.desiredAssertionStatus())throw new AssertionError("run with -ea");
+        files(Paths.get(args[0]));transfer();capture();protocol();
+        System.out.println("PASS native controller / media / TF abort and CRC / HP-354 / pairing / LAN stream / OTA rehearsal");
+    }
+}

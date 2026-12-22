@@ -1,0 +1,43 @@
+#pragma once
+#include "terminal.h"
+void board_output(unsigned pin, bool high);
+void board_input(unsigned pin);
+bool board_level(unsigned pin);
+bool card_present(void);
+uint32_t card_change_count(void);
+bool card_start(void);
+bool card_sync(void);
+void card_stop(void);
+void board_beep(void);
+void board_light_test(void);
+void sensors_start(void);
+reading_t sensors_sample(void);
+uint16_t battery_read(void);
+void battery_report(void);
+bool imu_read(int16_t axes[6]);
+bool imu_stream_begin(void);
+bool imu_stream_end(void);
+int imu_stream_next(int16_t axes[6]);
+bool nfc_uid(uint8_t uid[7]);
+int storage_append(const char *line);
+int storage_air2(const char *line);
+bool storage_image(uint8_t *pixels);
+enum {EPD_BURST=1u, EPD_RAPID=2u, EPD_PLAY=4u, EPD_CLEAN=8u, EPD_SPRITES=16u, EPD_GEAR_SHIFT=5u, EPD_STREAM=256u, EPD_USB_CACHE=512u, EPD_USB_READ=1024u, EPD_LIGHT=2048u,
+      EPD_AWAKE_READ=4096u, EPD_AWAKE_CHAT=8192u, EPD_DEPTH=16384u, EPD_PHASE=32768u,
+      EPD_PHOTO_INDEX=65536u, EPD_PHOTO_FULL=131072u, EPD_RETURN=262144u, EPD_BASE_PASS=524288u};
+bool epd_last_full(void);
+bool epd_last_rapid(void);
+bool epd_motion_pending(void);
+bool epd_last_continuation(void);
+uint32_t epd_clean_wait(uint32_t now);
+uint32_t epd_air_wait(uint32_t now);
+bool epd_air_care(uint32_t now);
+bool epd_present(const uint8_t *pixels,unsigned policy);
+/* Optional same-task poll during factory BUSY. Never draw from the poll. */
+typedef void (*epd_idle_fn)(uint32_t now,bool driving);
+uint32_t epd_base_wait(uint32_t now);
+bool epd_base_poll(uint32_t now,bool allow,epd_idle_fn poll);
+bool epd_present_poll(const uint8_t *pixels,unsigned policy,epd_idle_fn poll);
+uint32_t epd_service(uint32_t now,bool stop);
+uint32_t epd_before_wait(uint32_t now,bool allow_awake_cache);
+bool epd_update(const uint8_t *pixels);

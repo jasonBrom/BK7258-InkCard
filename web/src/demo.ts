@@ -1,0 +1,94 @@
+// Isolated preview. No serial, network, persistence or access to user history.
+import {check,crc32,delay,encoder,Link,packet,put,u32} from './protocol'
+import {Type} from './protocol'
+import {validate} from './media'
+export function sample(i:number){
+  const t=i/27
+  return {iaq:Math.round(62+6*Math.sin(t)+3*Math.cos(t*2)+.6*Math.sin(i/3)),
+    temp:23.6+.9*Math.sin(t*.36)+.08*Math.sin(i/6),
+    rh:51.8-1.5*Math.cos(t)+.3*Math.sin(i/7),
+    gas:126+8*Math.sin(t*.8)+3*Math.sin(i/6),pressure:1012.3+.3*Math.sin(t*.3)}
+}
+export function simulated(i:number) {
+  const r=packet(0);r[3]=1
+  const d=sample(i)
+  const values=[0x40002,i+1,1220,319,1,3945,Math.round(d.temp*100),Math.round(d.rh*100),Math.round(d.pressure*100),Math.round(d.gas*1000),d.iaq*10,143,716,10,3600000+i*3000]
+  values.forEach((x,k)=>put(r,4+k*4,x))
+  r[67]=3;r[69]=1+8;r[71]=1;put(r,72,101325);r[77]=2;r[78]=1
+  return r
+}
+export class Demo implements Link {
+  name='样机预览'
+  private i=155
+  private page=0
+  private view=0
+  private picture=0
+  private files=new Map<number,Uint8Array>()
+  private temp?:{k:number,b:Uint8Array,pos:number,crc:number,read:boolean}
+  private photoIDs(){return [...this.files.keys()].filter(k=>k>>8===1).map(k=>k&255).sort((a,b)=>a-b)}
+  async close(){this.files.clear()}
+  async exchange(q:Uint8Array){
+    await delay(4)
+    const op=q[1],type=q[2],slot=q[3],k=type*256+slot
+    const r=packet(0,op,1)
+    if(q[0]===74){
+      if(op>0)throw new Error('此项需要实机，预览不会启动采集')
+      r[0]=74;r[3]=0;r[15]=r[26]=r[27]=1;r.set(encoder.encode('INKJOB01'),176);r[184]=17
+      return r
+    }
+    if(op===0){
+      const a=simulated(this.i++);a[64]=this.page;a[65]=this.view;a[76]=this.picture
+      a[77]=2+[...this.files.keys()].filter(k=>k>>8===1).length
+      return a
+    }
+    if(op===1){
+      if([0,1,2,3,4,5,6,7,10,11,15,16].includes(type)){
+        this.page=type===16||type===10?0:type===11?1:type===15?3:type;this.view=type===16?25:type===10?1:0
+        if(type===11){
+          const index=this.photoIDs().indexOf(slot)
+          if(index<0){r[1]=4;return r}
+          this.view=2;this.picture=index+2
+        }
+        if(type===15)this.view=3
+      }else if(type===12||type===13){
+        if(this.page===1){
+          this.view=2
+          const count=2+this.photoIDs().length
+          this.picture=(this.picture+(type===12?-1:1)+count)%count
+        }else if(this.view!==1&&this.view!==3)r[1]=2
+      }
+      else if(type===17)throw new Error('气体扫描需要实机')
+      return r
+    }
+    if(op===2||op===11)throw new Error('预览不会修改卡片设置')
+    if(op===3){
+      for(const [key,v] of this.files){
+        const t=key>>8,n=key&255
+        if(t===1||t===4){r[(t===1?16:30)+(n>>3)]|=1<<(n%8);r[t===1?4:5]++}
+        else put(r,32+t*4,v.length)
+      }
+      return r
+    }
+    if(op===10){this.temp=undefined;return r}
+    if(op===4||op===7){
+      if(op===4&&this.files.has(k)&&!q[4]){r[1]=15;return r}
+      const b=op===4?new Uint8Array(u32(q,8)):this.files.get(k)
+      if(!b){r[1]=4;return r}
+      this.temp={k,b,pos:0,read:op===7,crc:op===7?crc32(b):u32(q,12)}
+    }
+    const x=this.temp
+    check(x&&x.k===k,'预览传输未初始化')
+    put(r,8,x.b.length);put(r,12,x.crc)
+    const pos=u32(q,4)
+    if(op===5){
+      check(x.pos===pos&&!x.read,'偏移错误')
+      x.b.set(q.subarray(16,16+Math.min(x.b.length-pos,176)),pos)
+      x.pos=Math.min(x.b.length,pos+176);put(r,4,x.pos)
+    }else if(op===8){r.set(x.b.subarray(pos,pos+176),16);put(r,4,pos)}
+    else if(op===6){
+      check(crc32(x.b)===x.crc,'校验失败')
+      this.files.set(k,validate(type as Type,x.b));this.temp=undefined
+    }else if(op===9){this.files.delete(k);this.temp=undefined;if(type===1)this.picture=0}
+    return r
+  }
+}

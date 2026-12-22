@@ -1,0 +1,107 @@
+#pragma once
+#include "input_power.h"
+#include "direct.h"
+#include "mic_meter.h"
+#include "module.h"
+#include "monitor.h"
+#include "elevation.h"
+#include "tag.h"
+#include "inference.h"
+
+#define HISTORY_POINTS 288u
+typedef enum { ROOT, TREND, ALBUM, READING, BOOK_MENU, SMELL_MENU, SMELL_RESULT,
+               SETTINGS, PAIR, TAG, DEVICE, AXES, FORGET, FORGET_RESULT, MIC_CHECK, TRANSCRIBE, HP_RESULT, PLAY, SPEED_PROMPT, DIRECTORY, DISPLAY_OPTIONS, KEY_GUIDE, TRIM_LIST, TRIM_EDIT, TRIM_CONFIRM, ALT_VIEW, ALT_MENU, ALT_EDIT, TAG_DETAIL, TAG_WRITE, TAG_RESULT, BOOK_CONTENTS, BOOK_SEEK, TRIM_COMPARE, ASSIST_PREFS, MODULE_PLAY, HA_OPTIONS, OWNER_REQUEST, REMOTE_CONFIRM, DIRECT_OPTIONS } view_t;
+enum { ENV_STRATEGY=TRIM_COUNT, ENV_COMPARE, ENV_SAVE, ENV_RESET, ENV_OPTIONS };
+enum { PREF_WAKE, PREF_LIGHT, PREF_FOLLOW, PREF_VOICE, PREF_DATA, PREF_SAVE, PREF_COUNT };
+enum { BOOK_TOC_ROWS=6 };
+enum { QUICK_BALANCED, QUICK_LIGHT, QUICK_DEEP, QUICK_PROFILES };
+enum { DISPLAY_STANDARD, DISPLAY_TRIAL, DISPLAY_CLEAR, DISPLAY_KEYS, DISPLAY_CHAT, DISPLAY_COUNT };
+enum { DIR_NFC=7, DIR_TRIM, DIR_HEIGHT, DIR_DISPLAY, DIR_ASSISTANT, DIR_HA, DIR_OWNER, DIR_DIRECT, DIRECTORY_COUNT };
+static inline bool setting_entry(unsigned id){
+    return id==STATUS_PAGE || id==DIR_TRIM || id==DIR_DISPLAY || id>=DIR_ASSISTANT;
+}
+static inline unsigned menu_entry(bool settings,unsigned k){
+    static const uint8_t functions[]={NOSE_PAGE,DIR_HEIGHT,DIR_NFC,GAME_PAGE,ENV_PAGE,CARD_PAGE,VOICE_PAGE,BOOK_PAGE};
+    static const uint8_t options[]={STATUS_PAGE,DIR_OWNER,DIR_DIRECT,DIR_DISPLAY,DIR_ASSISTANT,DIR_TRIM,DIR_HA};
+    return settings?options[k%sizeof options]:functions[k%sizeof functions];
+}
+static inline unsigned menu_size(bool settings){return settings?7u:8u;}
+static inline unsigned menu_position(unsigned id){
+    bool settings=setting_entry(id);
+    for(unsigned n=0;n<menu_size(settings);n++)if(menu_entry(settings,n)==id)return n;
+    return 0;
+}
+typedef struct {
+    page_t page;
+    view_t view;
+    unsigned reply_page,voice_draft;
+    bool beacon, beacon_change, beacon_error, height_write_failed, restored_height;
+    bool manage_open,owner_accept,owner_deny;
+    direct_state_t direct;
+    bool via_direct,direct_begin,direct_end,can_join;
+    direct_label_t hotspot;
+    unsigned owner_code,owner_count,remote_action,remote_value;
+    bool remote_accept;
+    air_trim_t remote_trim;
+    game_library_t games;
+    bool reply_pinned;
+    tag_ui_t tag;
+    elevation_t height;
+    air_trim_t trim_draft,trim_saved;
+    reference_t comparison;
+    uint32_t compare_due;
+    bool compare_edit;
+    int16_t trim_before;
+    bool trim_ready,air_only;
+    uint32_t book_save_at;
+    unsigned page_pick,place;
+    uint32_t trial_until;
+    unsigned quick_pages,quick_profile;
+    bool clean_request;
+    bool tag_from_index,pair_from_tag,speed_from_options,book_speed_cover;
+    unsigned focus, photo, photo_count;
+    uint8_t ids[100];
+    bool auto_photo, sample_request, bridge, uid_ok, imu_ok, csv_failed;
+    uint8_t uid[7];
+    int16_t imu[6];
+    uint16_t mv;
+    unsigned status, code;
+    int tf, net, voice, nose, forgot;
+    const char *note;
+    reading_t env;
+    env_report_t air, previous_air;
+    bool hold_air, hold_gas;
+    inference_t hp;
+    bool sulfur_auto, sulfur_valid, sulfur_attempt;
+    uint16_t sulfur_score;
+    uint32_t sulfur_at;
+    bool hp_pending, air_tflog_failed, sensor_owned;
+    uint32_t air_wait_since;
+    bool air_waiting;
+    bool air_phased, probe_active, probe_usb;
+    uint32_t probe_time, phase_time;
+    struct { uint32_t time; reading_t r; uint32_t tvoc, static10, eco2; uint16_t iaq10; uint8_t valid; } history[HISTORY_POINTS];
+    unsigned used, next;
+    uint32_t now, slide_due, last_air;
+    unsigned music;
+    char now_playing[144], player_ip[16];
+    bool mic_request;
+    mic_meter_t meter;
+} model_t;
+
+#include "air_view.inc"
+
+bool ui_ahead_step(void);
+void ui_reader_measure(uint8_t *frame,uint32_t (*us)(void),uint32_t out[7]);
+void ui_ahead_stop(void);
+void ui_boot(uint8_t *frame,const model_t *m,bool reveal);
+void ui_render(uint8_t *frame,const model_t *m);
+bool app_tag_expire(model_t *m);
+bool app_compare_tick(model_t *m);
+bool app_trial_ok(const model_t *m);
+bool app_trial_status(model_t *m);
+void app_open_page(model_t *m,page_t page);
+void app_input(model_t *m,button_t key,bool can_confirm);
+void app_sample(model_t *m,uint32_t now,reading_t env,bool periodic);
+void app_media(model_t *m);
+bool app_voice_active(int state);
