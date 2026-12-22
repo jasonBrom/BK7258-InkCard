@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
-    "build": "node scripts/licenses.mjs && tsc --noEmit && vite build",
+    "dev": "node scripts/meter.mjs && vite --host 127.0.0.1",
+    "build": "node scripts/meter.mjs && node scripts/licenses.mjs && tsc --noEmit && vite build",
     "desktop": "npm run build && node scripts/embed.mjs",
     "test": "tsx --test tests/*.test.ts",
     "test:ui": "node tests/console.mjs",

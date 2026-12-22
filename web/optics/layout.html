@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; img-src blob: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>山岚 · IAQ 旧字测量</title>
+<style>
+:root{--ink:#17191d;--paper:#eff1f3;--steel:#b8bec6;--slate:#505964;--y:#fff100;--ok:#066845;--info:#003d85;--warning:#8f3b16;--steel2:#dde2e6}
+*{box-sizing:border-box}body{background:var(--paper);color:var(--ink);margin:0;font:16px/1.68 MiSans,"Microsoft YaHei",sans-serif}a{color:inherit;text-underline-offset:4px}header{background:var(--ink);color:white;border-top:4px solid var(--y)}header>div,main{width:min(1230px,94%);margin:auto}header>div,.flex,.buttons,.edge,.head,.steps,.summary{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}.buttons{justify-content:start;gap:9px}header>div{padding:12px 0}header strong{display:flex;gap:12px;align-items:center;font-size:18px}header a,header small{color:white;font-size:14px}svg{display:block}h1,h2,h3,p{margin:0}h1{font-size:clamp(28px,4vw,45px);letter-spacing:-.04em;line-height:1.2}h2{font-size:22px;display:flex;align-items:center;gap:12px}h2 span{background:var(--ink);color:var(--y);font:bold 15px Consolas,monospace;padding:5px 10px;clip-path:polygon(0 0,100% 0,100% 75%,75% 100%,0 100%)}h3{font-size:17px}strong,b{font-weight:700}small,.sub,.detail,p{color:var(--slate)}small,.sub,.detail{font-size:14px}p{margin:8px 0}main{padding:24px 0}.head{margin:10px 0 22px}.tag{display:inline-flex;gap:7px;align-items:center;font-size:14px;color:#505964}.tag:before{content:'';display:inline-block;width:25px;height:11px;background:repeating-linear-gradient(-50deg,#17191d 0 3px,transparent 3px 5px)}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) min(365px,36%);gap:18px;align-items:start}section{border-top:3px solid var(--ink);background:white;padding:clamp(15px,2.5vw,25px)}.params{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:12px;margin:14px 0}label{font-size:14px;font-weight:600;display:block;min-width:0}button,.file,select{font:600 15px/1.35 MiSans,"Microsoft YaHei",sans-serif;color:var(--ink);background:#fff;padding:10px 14px;border:1px solid #939ba6;border-radius:1px;cursor:pointer;min-height:44px;max-width:100%}button[aria-pressed=true]{color:white;background:var(--ink);border-color:var(--ink)}select{display:block;width:100%;margin:4px 0;padding:8px;font-weight:500;text-overflow:ellipsis}button.primary,.file{background:var(--y);border-color:var(--ink);color:var(--ink);box-shadow:inset 0 -2px var(--ink)}button:hover,select:hover{outline:2px solid var(--steel)}:focus-visible{outline:3px solid #006ade!important;outline-offset:2px}button:disabled{cursor:default;opacity:.5}#image{display:none}.ref{margin:15px 0;display:grid;grid-template-columns:1fr 1fr;gap:8px}.ref div{display:flex;flex-direction:column;gap:6px}.ref canvas{display:block;width:100%;height:auto;background:#f9fafb;border:1px solid var(--steel2);image-rendering:pixelated}.ref b{font-size:14px}.ref b::before{content:'';display:inline-block;width:5px;height:12px;background:#afb5bf;margin-right:7px}.ref div:last-child b::before{background:var(--y)}
+#stage{background:var(--ink);position:relative;margin:15px 0 0;color:white}#stage .summary{padding:10px 14px;font-size:14px}.summary b{color:var(--y)}#work{max-height:min(63vh,785px);overflow:auto;overscroll-behavior:contain;background:repeating-linear-gradient(-45deg,#e4e8ec 0 10px,#dfe3e6 10px 11px)}#field{display:block;cursor:crosshair;height:auto;margin:auto;width:100%;outline:0;touch-action:pan-x pan-y pinch-zoom}#work.demo{padding:22px 18px}#work.demo #field{cursor:default}#nojs,#alert{color:var(--warning)}#instruction{margin:9px 0 0;font-size:15px;font-weight:550;color:var(--ink)}#alert:not(:empty){padding:11px 14px;background:#fff1e4;border-left:4px solid var(--warning);margin-top:11px}.nums{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--steel2);margin:14px 0;border:1px solid var(--steel2)}.nums>div{background:white;padding:14px 12px}.nums>div:first-child{grid-column:span 2;background:var(--ink);color:white}.nums strong{display:block;font:700 29px/1.25 "Segoe UI",system-ui,sans-serif;letter-spacing:-.03em;overflow-wrap:anywhere}.nums>div:first-child small{color:#d6dbe0}.nums>div:first-child strong{color:var(--y);font-size:48px}.nums small{display:block;font-size:13px}#report{border-left:4px solid #aab6c5;background:#f0f2f5;padding:12px 14px;font-size:15px}.note{margin:12px 0;padding:12px 14px;font-size:14px;background:#f4f6f8}.rule{border-top:1px solid var(--steel2);padding-top:14px;margin-top:14px}.steps{margin-top:12px;gap:6px;justify-content:start}.steps button{padding:8px 11px;font-size:14px;min-height:39px}#pixels{display:block;width:100%;height:auto;image-rendering:pixelated;background:#f2f4f6}.legend{font-size:13px;display:flex;gap:15px;margin:4px 0;flex-wrap:wrap}.legend span::before{content:'';background:#acb5c1;display:inline-block;width:10px;height:10px;margin-right:6px}.legend span+span::before{background:#0a629c}.foot{margin-top:17px}summary{cursor:pointer;font-size:17px;font-weight:650}#tiny{font-size:13px}aside{margin-top:17px}
+@media(max-width:940px){.layout{grid-template-columns:1fr}.params{gap:9px}.layout>section{min-width:0}.nums{grid-template-columns:1.3fr 1fr 1fr}.nums>div:first-child{grid-column:auto}.nums>div:first-child strong{font-size:32px}#pixels{max-width:350px}}
+@media(max-width:620px){.params{grid-template-columns:1fr 1fr}.params label:first-child{grid-column:span 2}h2{font-size:20px}.buttons button,select,.file{padding:8px;font-size:14px}header>div{gap:5px}.head{margin:0 0 16px}.nums{grid-template-columns:1fr 1fr}.nums>div:first-child{grid-column:span 2}.nums>div:first-child strong{font-size:38px}.nums strong{font-size:24px}body{font-size:15px}small,.sub{font-size:13px}.ref{grid-template-columns:1fr}.ref div:first-child{display:none}#work.demo{padding:12px 6px}.steps button{padding:7px}section{padding:14px}#stage .summary{padding:8px 10px}select{font-size:14px}.head p{margin:6px 0}header a{font-size:13px}.layout{gap:12px}}
+@media(max-width:359px){
+ .params{grid-template-columns:1fr;gap:6px}
+ .buttons{gap:6px}
+ .steps{gap:5px}
+ #stage .summary{font-size:13px}
+ .nums>div{padding:10px}
+}
+.embedded header strong,.embedded .tag,.embedded h1{display:none}
+.embedded header>div{padding:5px 0}
+.embedded main{padding-top:10px}
+.embedded .head{margin:0 0 10px}
+.embedded .head p{margin:2px 0;font-size:14px}
+.embedded section{padding:14px}
+@media(max-width:940px){.embedded #instruction{scroll-margin:10px}}
+</style></head>
+<body>
+<header><div><strong><svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true"><path fill="#fff100" d="M0 0H40V32L32 40H0Z"/><path d="M5 29 16 7 22 19 17 29ZM19 29 27 12 36 29ZM5 31h31v2H5Z" fill="#17191d"/></svg>山岚 / InkCard</strong><small>离线测量　·　照片留在本机</small></div></header>
+<main>
+<span class="tag">EPD0426A02　/　空气首页</span>
+<div class="head"><div><h1>旧字还剩多少？</h1><p>选出两次等级，打开换档后拍的照片。点击等级标签上边线的左端、右端，工具会对齐边线并比较旧笔画与底色。</p></div></div>
+<noscript id="nojs">请在启用 JavaScript 的浏览器打开此离线文件。</noscript>
+<div class="layout">
+<section><div class="edge"><h2><span>01</span>定位等级标签</h2><small id="mode">模拟演示</small></div>
+<div class="params">
+<label>对应布局<select id="version"><option value="1">4.0.6 · 白底黑字</option><option value="0">4.0.4 · 黑底白字</option></select></label>
+<label>上一次等级<select id="prev"></select></label>
+<label>照片中的等级<select id="now"></select></label>
+</div>
+<div class="ref"><div><b>上一次</b><canvas id="old" aria-label="旧等级字模"></canvas></div><div><b>照片中，按黄点顺序选取</b><canvas id="cur" aria-label="先左后右，两端点击示意"></canvas></div></div>
+<div class="buttons"><input type="file" id="image" accept="image/jpeg,image/png,image/webp"><button class="primary" id="choose">打开本机照片</button><button id="example">看模拟图</button><button id="clear">清除照片</button></div>
+<div id="stage"><div class="summary"><b id="source">模拟图</b><span id="size"></span></div><div id="work"><canvas id="field" aria-label="照片定位区。按顺序在等级上边线的左端和右端点击"></canvas></div></div>
+<div class="steps"><button id="undo">退一步</button><button id="reset">重新定位</button><button id="zoom">放大照片</button><button id="zero">模拟无残留</button></div>
+<p id="instruction"></p><div id="alert" role="alert"></div>
+<p id="tiny">用 JPEG、PNG 或 WebP 正面近照。标签宽度至少 265 像素，四边要完整。只拍停稳的画面，避开反光。点错可以重选，不必重新打开照片。</p>
+</section>
+<section><h2><span>02</span>读数对照</h2>
+<div id="result" aria-live="polite"><div class="nums">
+<div><small>邻近底色减旧笔画 · 灰度值</small><strong id="delta">—</strong></div>
+<div><small>错开 7 像素</small><strong id="control">—</strong></div>
+<div><small>有效比较点</small><strong id="count">—</strong></div>
+</div><div id="report">等待测量</div></div>
+<div class="rule"><h3>量的是哪些点</h3>
+<div class="legend"><span>当前字</span><span>旧字取样点</span></div>
+<canvas id="pixels" aria-label="等级标签中真实选取的像素，蓝色表示取样点"></canvas>
+<p class="detail" id="detail"></p>
+</div>
+<div class="rule"><h3>怎样看结果</h3><p class="sub">正数表示原来的笔画比附近底色暗，负数表示更亮。越接近零，局部差异越小。看错位对照可以检查光照起伏和纹理。灰度不是残影百分比。</p>
+<p class="sub">最好在同一位置锁定曝光，另拍一张清屏后等级相同的照片。同一对等级、同一布局、相近曝光才适合比较。新版与旧版的底色相反，请分开观察。</p></div>
+</section></div>
+<section class="foot"><details><summary>定位方法与局限</summary>
+<p>两版的七种等级字形取自固件实际输出。根据点击位置寻找上、下和左边线。旧版再取右边线，新版用中间的竖线。用四条直线的交点校正透视，再核对当前等级的笔画。对齐时不使用旧字残留的深浅。</p>
+<p>工具按照片的 RGB 值计算加权灰度，范围 0 至 255。它在旧字有笔画、当前字已移开的地方取样。先避开当前笔画周围两格，空白不够时放宽为一格并提示。每个旧笔画点与半径 3 至 7 个屏幕像素内的同底色点比较，最后取差值的中位数。错位对照保留同一组位置关系，向八个方向各错开 7 个像素，取八次结果的中位数。像素距离均按 480 × 800 点阵计。</p>
+<p>同字、重叠字形、对焦不足、曝光过暗、边线缺失或照片过斜时可能无法给出结果。选错上一次等级会令比较失效。此工具不会猜测上一档。它只检查旧等级字形处的亮度差，不能诊断排线、屏幕老化或整块屏的光学性能。</p>
+<p>模拟图由固件点阵和已知灰度差构成。载入照片后可按「清除照片」释放本页副本。页面不保存照片、文件名或测量结果，关闭页面后无法恢复。</p>
+</details></section>
+<aside class="sub">InkCard · 本机光学对照　/　EPD0426A02</aside>
+</main>
+<script>
+// InkCard · MIT. Local-only diagnostic for the EPD0426A02 air page.
+'use strict'
+@@LIBRARY@@
+const sourceFrames=Meter.masks(@@MASKS@@)
+@@EVENTS@@
+</script>
+</body></html>

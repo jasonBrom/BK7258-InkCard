@@ -64,7 +64,7 @@ function JobPanel(){
       const name=find+'-B'+String(seg).padStart(3,'0')+'-'+hpNames[data.profile]+(data.partial?'-partial':'')+'.csv'
       await save(name,data.bytes,'text/csv')
       return (data.partial?'只导出了已完成的周期 · ':'')+data.count+' 个周期校验通过'
-    },{cancel:true,refresh:false})
+    },{cancel:true,refresh:false,cycles:true})
   }
   const disabled=!previewing&&(!task?.tf||!task.ready||!!error||!!a.page||!!a.view||active)
   const unavailable=error||!task?'暂未取得采集状态':!task.tf?'未检测到 TF 卡':a.page||a.view?'请回到空气主页':!task.ready?'传感器或卡片尚未就绪，请等待冷却后再试':''

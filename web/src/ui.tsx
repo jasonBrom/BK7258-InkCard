@@ -138,8 +138,11 @@ export function Overlays(){
       <button className="btn" onClick={()=>setModal(undefined)}>取消</button>
       <button className={'btn '+(modal.risky?'warnBtn':'btn-primary')} onClick={()=>{setModal(undefined);modal.run()}}>{modal.ok}</button>
     </div></Popup>}
-    {busy&&<div role="status" className="work"><LoaderCircle className="rot"/><span>{busy}</span>
-      {meter!=null&&<><progress className="progress progress-primary" value={meter} max="100"/>{meter}%</>}
+    {busy&&<div role="status" className="work"><LoaderCircle className="rot"/>
+      <div className="workInfo"><span>{busy}</span>
+        {meter&&<><div className="transferBar"><progress aria-label="传输进度" className="progress progress-primary" value={meter.percent} max="100"/><strong>{meter.percent}%</strong></div>
+          <div className="transferMeta"><span>{meter.position}</span>{meter.estimate&&<span>{meter.estimate}</span>}</div></>}
+      </div>
       {abort&&<button className="btn btn-sm" onClick={()=>abort.abort()}>取消</button>}</div>}
     {note?.message&&!connection&&<div role="status" className={'msg '+note.kind}>
       {note.kind==='ok'?<Check/>:note.kind==='err'?<CircleAlert/>:<Info/>}<span>{note.message}</span>

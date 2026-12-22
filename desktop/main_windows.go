@@ -29,7 +29,7 @@ import (
 
 // Embed the public entry points, not the build helper files next to them.
 //
-//go:embed frontend/index.html frontend/logo.png frontend/mark.svg frontend/MiSans-Agreement.pdf frontend/WEB_LICENSES.txt
+//go:embed frontend/index.html frontend/meter.html frontend/logo.png frontend/mark.svg frontend/MiSans-Agreement.pdf frontend/WEB_LICENSES.txt
 //go:embed frontend/assets frontend/lab
 var frontend embed.FS
 

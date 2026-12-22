@@ -67,5 +67,6 @@ release/
 
 
 # Generated license bundles for the public site and embedded WebView.
+web/public/meter.html
 web/public/WEB_LICENSES.txt
 web/public/MiSans-Agreement.pdf

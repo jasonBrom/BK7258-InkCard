@@ -9,15 +9,20 @@ export type Bitmap={w:number,h:number,pixels:Uint8Array,tones?:Uint8Array,method
 const matrix=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5]
 export const PACKED=192016
 
+function adjust(v:number,percent:number){
+  // Work in percentage points. Binary 1.10 × -115 can land just below
+  // a half-step. Integer percentages agree with the phone and CLI.
+  return Math.max(0,Math.min(255,128+Math.round((v-128)*percent/100)))
+}
 // Flatten transparent pixels against paper. Integer Rec.709 weights and
 // rounding are also used by the Android photo editor.
 export function luminance(rgba:Uint8ClampedArray,contrast=1){
   check(rgba.length%4===0&&Number.isFinite(contrast)&&contrast>=0&&contrast<=4,'无效的相片或对比度')
-  const v=new Uint8Array(rgba.length/4)
+  const v=new Uint8Array(rgba.length/4),percent=Math.round(contrast*100)
   for(let i=0,j=0;i<rgba.length;i+=4,j++){
     const y=(54*rgba[i]+183*rgba[i+1]+19*rgba[i+2]+128)>>>8
     const l=255-Math.floor(((255-y)*rgba[i+3]+127)/255)
-    v[j]=Math.max(0,Math.min(255,Math.round((l-128)*contrast+128)))
+    v[j]=adjust(l,percent)
   }
   return v
 }
@@ -75,7 +80,8 @@ export function makePrint(luma:Uint8Array,method:Method){
 export function reprint(source:Bitmap,contrast:number,method:Method,packed:boolean):Bitmap{
   if(!source.tones)return source
   check(Number.isFinite(contrast)&&contrast>=.5&&contrast<=2,'对比度范围为 50% 至 200%')
-  const tones=contrast===1?source.tones:source.tones.map(v=>Math.max(0,Math.min(255,Math.round((v-128)*contrast+128))))
+  const percent=Math.round(contrast*100)
+  const tones=percent===100?source.tones:source.tones.map(v=>adjust(v,percent))
   if(packed)return readPrint(makePrint(tones,method))
   return {w:480,h:800,pixels:raster(tones,480,800,method),tones}
 }

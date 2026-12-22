@@ -22,6 +22,17 @@ x.dataset.test="checking"
   el.click()
   await pause()
   if(document.querySelector('h1')?.textContent!==names[i])throw Error('未进入 '+names[i])
+  if(i===6){
+   const open=[...document.querySelectorAll('button')].find(b=>b.textContent==='测量旧字残影')
+   if(!open)throw Error('缺少测量入口')
+   open.click();await pause()
+   const frame=document.querySelector('dialog[open] iframe.badgeMeter')
+   if(!frame||frame.getAttribute('sandbox')!=='allow-scripts')throw Error('缺少隔离测量页')
+   const html=await (await fetch(frame.src)).text()
+   if(!html.includes('定位等级标签')||!html.includes("connect-src 'none'"))throw Error('测量资源不完整')
+   document.querySelector('dialog[open] [aria-label="关闭"]').click();await pause()
+   if(document.querySelector('iframe.badgeMeter'))throw Error('测量结束后窗口未清除')
+  }
   if(i===3){
    const load=[...document.querySelectorAll('button')].find(b=>b.textContent.includes('试玩'))
    load.click()

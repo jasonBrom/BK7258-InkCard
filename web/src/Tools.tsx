@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {ArrowRight,Bluetooth,CheckCircle,Download,FileCheck2,FolderOpen,LoaderCircle,Nfc,Radio,RotateCw,ShieldCheck,Upload,Wifi} from 'lucide-react'
-import {Box,Row,Choose,HomeCheck,InfoLink} from './ui'
+import {Box,Row,Choose,HomeCheck,InfoLink,Popup} from './ui'
 import {useCard,errorText} from './session'
 import {encoder,decoder,check,crc32,fileName,u32,version} from './protocol'
 import {humanSize,validate} from './media'
@@ -28,6 +28,7 @@ function Feedback(){
 export function Preferences(){
   const {a,busy,action,consent,confirm,previewing,dev,issue}=useCard()
   const [edits,set]=useState<number>(),[pressure,change]=useState<string>(),[adjust,trim]=useState<string[]>()
+  const [showMeter,setMeter]=useState(false)
   const voice=edits??a.voice
   const baro=pressure??((a.reference===2?a.qnh:101325)/100).toFixed(2)
   const values=adjust??a.trim.map(v=>(v/100).toFixed(2))
@@ -86,6 +87,13 @@ export function Preferences(){
           <div className="actions"><button className="btn" onClick={()=>trim(undefined)} disabled={!adjust}>还原</button>
             <button className="btn btn-primary" disabled={disabled||!adjust||values.some((v,i)=>!v||!Number.isFinite(+v)||Math.abs(+v)>limits[i])} onClick={()=>consent(4,values.map(v=>Math.round(+v*100)))}>申请保存</button></div>
         </Box>
+        <Box heading="屏幕检查" kicker="EPD0426A02">
+          <p>空气页换档后还能看到旧字？用正面照片比较旧笔画和附近底色。照片在本机处理，关掉窗口即清除。</p>
+          <div className="actions"><button className="btn" onClick={()=>setMeter(true)}>测量旧字残影<ArrowRight/></button></div>
+        </Box>
+        {showMeter&&<Popup title="旧字测量" close={()=>setMeter(false)} wide>
+          <iframe className="badgeMeter" sandbox="allow-scripts" title="等级标签测量" src="./meter.html" referrerPolicy="no-referrer"/>
+        </Popup>}
         <Box heading="重启与重置">
           <p>每项操作都需要在墨水屏上再次确认。重启前请连接 USB 供电。</p>
           <div className="zone">

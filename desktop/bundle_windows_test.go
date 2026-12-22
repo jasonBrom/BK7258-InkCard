@@ -23,7 +23,7 @@ func TestEmbeddedFrontendInventory(t *testing.T) {
 		t.Fatalf("invalid asset inventory: %v", err)
 	}
 	want := map[string]bool{}
-	for _, file := range []string{"index.html", "logo.png", "mark.svg", "WEB_LICENSES.txt", "MiSans-Agreement.pdf"} {
+	for _, file := range []string{"index.html", "meter.html", "logo.png", "mark.svg", "WEB_LICENSES.txt", "MiSans-Agreement.pdf"} {
 		want["frontend/"+file] = true
 	}
 	for _, file := range assets {

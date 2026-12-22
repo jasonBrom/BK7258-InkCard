@@ -1,5 +1,6 @@
 import {createContext,useCallback,useContext,useEffect,useRef,useState,ReactNode} from 'react'
 import {Air,Controller,Link,Progress,Type,fileName} from './protocol'
+import {trackTransfer,TransferInfo} from './progress'
 import {Demo,simulated} from './demo'
 import {parseSnapshot} from './protocol'
 import {appendHistory,stale} from './data'
@@ -25,7 +26,7 @@ function useCardState(){
   const [issue,setIssue]=useState('')
   const [note,tell]=useState<Alert>()
   const [busy,setBusy]=useState('')
-  const [meter,setMeter]=useState<number>()
+  const [meter,setMeter]=useState<TransferInfo>()
   const [picking,setPicking]=useState(false)
   const [modal,setModal]=useState<{title:string,detail:string,ok:string,risky:boolean,run:()=>void}>()
   const [connection,setConnection]=useState(false)
@@ -88,20 +89,27 @@ function useCardState(){
     if(locked.current)return
     setModal({title,detail,ok,risky,run})
   }
-  async function run(title:string,fn:Work,o:{cancel?:boolean,refresh?:boolean}={}) {
+  async function run(title:string,fn:Work,o:{cancel?:boolean,refresh?:boolean,cycles?:boolean}={}) {
     if(locked.current){notice('请等待当前操作完成');return false}
     locked.current=true;setBusy(title);setMeter(undefined)
-    const abort=new AbortController()
+    const abort=new AbortController(),track=trackTransfer(o.cycles)
+    let accepting=true
     task.current=o.cancel?abort:undefined
     try{
-      const result=await fn(abort.signal,(n,len)=>setMeter(Math.min(100,Math.floor(n*100/Math.max(1,len)))))
+      const result=await fn(abort.signal,(n,len)=>{
+        if(!accepting||abort.signal.aborted)return
+        const info=track(Number(n),len,performance.now())
+        if(info)setMeter(info)
+      })
+      accepting=false
+      setMeter(undefined)
       if(result)notice(result,'ok')
       if(o.refresh!==false && current.current===dev){
         await refresh(dev).catch(e=>setIssue(errorText(e)))
       }
       return true
     }catch(err){notice(errorText(err),'err');return false}
-    finally{locked.current=false;task.current=undefined;setMeter(undefined);setBusy('')}
+    finally{accepting=false;locked.current=false;task.current=undefined;setMeter(undefined);setBusy('')}
   }
   function action(id:number,i=0){
     return run(id===14?'正在清屏':'切换卡片页面',async()=>{

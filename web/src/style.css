@@ -1,4 +1,7 @@
 @import "tailwindcss";
+/* The standalone optical tool has its own inline CSS. */
+@source not "../optics";
+@source not "../public";
 
 @plugin "daisyui" {
   themes: false;
