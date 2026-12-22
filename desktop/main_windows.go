@@ -27,7 +27,10 @@ import (
 	"inkcard.local/studio/internal/model"
 )
 
-//go:embed frontend/*
+// Embed the public entry points, not the build helper files next to them.
+//
+//go:embed frontend/index.html frontend/logo.png frontend/mark.svg frontend/MiSans-Agreement.pdf frontend/WEB_LICENSES.txt
+//go:embed frontend/assets frontend/lab
 var frontend embed.FS
 
 const Version = "4.0.2"

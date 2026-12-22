@@ -42,7 +42,9 @@ try {
   }
   if (!(Test-Path -LiteralPath 'frontend/index.html')) {throw 'Missing embedded frontend.'}
   if (!$SkipTests) {
-    & go test -timeout 12m ./...
+    # The lab exercises many tiny files. Re-running the tests takes less
+    # time here than recording and hashing their inputs for go test's cache.
+    & go test -count=1 -timeout 12m ./...
     & go build -trimpath -buildvcs=false -ldflags '-s -w' -o out/Manager-check.exe .
     & ./out/Manager-check.exe --manager-test
     & ./out/Manager-check.exe --self-test
