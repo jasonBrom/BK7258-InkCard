@@ -3,6 +3,7 @@
 #include <driver/gpio.h>
 #include <driver/pwm.h>
 #include <driver/sd_card.h>
+#include <driver/sdio_host_types.h>
 #include "gpio_driver.h"
 
 void board_output(unsigned pin, bool high)
@@ -25,26 +26,7 @@ void board_input(unsigned pin)
 bool board_level(unsigned pin) { return bk_gpio_get_input(pin) != 0; }
 bool card_present(void) { return !board_level(PIN_TF_CD); }
 
-bool card_start(void)
-{
-    if (!card_present()) return false;
-    board_output(PIN_TF_EN, true);
-    rtos_delay_milliseconds(20);
-    if (card_present() && gpio_sdio_one_line_sel(GPIO_SDIO_MAP_MODE1) == BK_OK) return true;
-    card_stop();
-    return false;
-}
-
-bool card_sync(void) { return card_present() && bk_sd_card_rw_sync() == BK_OK; }
-
-void card_stop(void)
-{
-    bk_sd_card_deinit();
-    board_input(PIN_SD_CLK);
-    board_input(PIN_SD_CMD);
-    board_input(PIN_SD_D0);
-    board_output(PIN_TF_EN, false);
-}
+#include "tf_power.inc"
 
 void board_light_test(void)
 {

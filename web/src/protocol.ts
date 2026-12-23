@@ -22,7 +22,7 @@ export const pageFor = (page:number,view:number) =>
   view===40?'书架':view===25?'海拔计':view===1?'空气趋势':view===36?'Home Assistant':view===37?'设备管理':view===38?'等待确认':view===7?'设置':labels[page]||'未知页面'
 export const errors = [
   '', '设备正忙，请退出当前操作并回到空气主页', '参数与固件不匹配', '没有检测到 TF 卡',
-  '指定文件不存在', '内容、长度或 CRC 校验未通过', 'TF 卡读写失败，检查空间与文件系统',
+  '指定文件不存在', '内容、长度或 CRC 校验未通过', 'TF 卡读写失败，请检查卡片连接和文件系统',
   '卡片或传输已变化，请重新读取文件列表', '供电不足，请接入 USB 并重试',
   '需要在卡片上确认，或先把小智切换到按键模式', '卡片暂存空间不足', '参数超出范围',
   '设备操作超时，请先核对结果', '已授权 4 个客户端，请在卡片上管理授权',
@@ -200,6 +200,10 @@ export class Controller {
     check(a.length===192 && a[0]===q[0] && a[2]===q[1],'设备应答与请求不符')
     if(q[0]===68)check(a[3]===1,'管理协议版本不匹配')
     if(q[0]===74)check(str(a.subarray(176,184))==='INKJOB01'&&a[184]===17,'采集协议版本不匹配')
+    // D3 retains error 6 for older clients. Only its reserved TF extension
+    // distinguishes an initialization timeout from a later filesystem error.
+    if(q[0]===68 && q[1]===3 && a[1]===6 && a[88]===84 && a[89]===70 && a[90]===1)
+      throw new DeviceError(6,'卡槽已检测到 TF 卡，但卡片没有响应。请将设备完全断电后重新插卡，再读取目录。')
     if(a[1])throw new DeviceError(a[1],q[0]===74?jobReasons[a[1]]:undefined)
     return a
   }

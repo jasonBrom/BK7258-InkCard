@@ -58,16 +58,20 @@ static unsigned control_list(uint8_t *a)
     for(unsigned k=0;!err && k<IGP_SLOTS;k++){
         char name[16];control_path(name,GAME,k);
         int n=storage_size(name);
+        if(n==-2){err=C_IO;break;}
         if(n>0){a[30+k/8]|=1u<<(k%8);a[5]++;}
     }
     for(unsigned k=TXT;!err && k<=CLIMATE_LOG;k++){
         if(k==GAME)continue;
         char name[16];control_path(name,k,0);
         int n=storage_size(name);
+        if(n==-2){err=C_IO;break;}
         if(n>0)set32(a+32+k*4,n);
     }
     storage_read_end();
     if(!card_present() || epoch!=card_change_count())return C_CHANGED;
+    /* Keep C_IO for old clients. Only LIST owns this reserved tail. */
+    if(err==C_IO && card_no_reply()){a[88]='T';a[89]='F';a[90]=1;}
     set32(a+8,epoch);
     a[68]=1; /* Direct book transfer protocol revision. */
     for(unsigned type=ORIGINAL;type<ORIGINAL_END;type++)

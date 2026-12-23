@@ -218,6 +218,22 @@ public final class CardTest {
         }
     }
     private static void shortFrameTest()throws Exception{
+        for(int i=0;i<3;i++){
+            final int test=i;
+            Card t=new Card(new Card.Link(){
+                public byte[] exchange(byte[] q){
+                    byte[] a=new byte[192];
+                    a[0]='D';a[1]=6;a[2]=q[1];a[3]=1;
+                    a[88]='T';a[89]='F';a[90]=(byte)(test==1?0:1);
+                    return a;
+                }
+                public void close(){}
+            });
+            try{t.send(packet(test==2?7:3,0,0));throw new AssertionError("expected I/O failure");}
+            catch(java.io.IOException e){
+                require(e.getMessage().contains(test==0?"卡片没有响应":"读写失败"),"SD timeout scope");
+            }
+        }
         for(int i=0;i<256;i++){
             byte[] q=packet(i,0,0);
             require(canReplay(q)==(i==0||i==3||i==5||i==8||i==12),"D retry");

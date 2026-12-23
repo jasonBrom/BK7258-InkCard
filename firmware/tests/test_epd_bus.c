@@ -242,6 +242,40 @@ static void idle_stripes(void)
     epd_service(tick,true);
     puts("PASS 26 idle-stripe interruptions, 3840-byte cap, RAM swap, CRC, SPI failure, battery and USB expiry");
 }
+/* Do not drive the glass or start background stripes while a user
+ * looks at a USB-powered cover. Release on expiry or a supply edge. */
+static void shelf_lease(void)
+{
+    enum { LEASE=EPD_BURST|EPD_USB_CACHE, READ=LEASE|EPD_USB_READ };
+    for(unsigned pattern=0;pattern<4;pattern++)for(unsigned t=0;t<5;t++){
+        static const uint32_t waits[]={4100,6799,6800,2101,4100};
+        epd_service(tick,true);
+        tick=UINT32_MAX-3200u;
+        swap=pattern&1;delayed=pattern&2;
+        memset(fb,255,sizeof fb);
+        assert(epd_present(fb,LEASE|EPD_CLEAN));
+        fb[201]=0x22;
+        bool battery=t==3,unplug=t==4,warm=t<2;
+        assert(epd_present(fb,battery?EPD_BURST:LEASE));
+        unsigned n=activations,b=payload;
+        assert(epd_service(tick,false)==(battery?2100u:6800u));
+        tick+=210;
+        assert(epd_idle_sync(tick)==UINT32_MAX && activations==n && payload==b);
+        tick+=waits[t]-210u;
+        assert((epd_service(tick,unplug)!=UINT32_MAX)==warm);
+        assert(power==warm && activations==n && payload==b);
+        fb[2031]^=77;
+        assert(epd_present(fb,(unplug || battery)?EPD_BURST:READ));
+        assert(activations==n+1 && !epd_last_full());
+        assert(warm?payload-b<1024u:payload-b==2u*BADGE_FB_SIZE);
+        compare();
+        assert(epd_service(tick,false)==((unplug || battery)?2100u:45000u));
+    }
+    epd_service(tick,true);
+    delayed=swap=false;
+    puts("PASS shelf to text, expiry, power edge, no extra drive or stripe, rollover");
+}
+
 /* Interleaved columns with holes frequently make a saved partial
  * plane narrower than the next page. Interrupting an arbitrary stripe
  * must retain all debt outside that stripe without forcing a clear. */
@@ -387,7 +421,7 @@ int main(int argc,char **argv)
     fb[41]^=2;
     assert(epd_present(fb,sensor) && mode==0xf7);compare();
     epd_service(tick,true);
-    split_columns();preview();idle_stripes();sparse_interrupts();
+    split_columns();preview();idle_stripes();sparse_interrupts();shelf_lease();
     assert(!busy_bytes && !wrong_origin && !no_arm);
     puts("PASS stock display range, re-arm, delayed rise, one-tick low glitches, idle BUSY, clock wrap and recovery");
     return 0;

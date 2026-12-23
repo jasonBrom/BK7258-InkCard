@@ -140,6 +140,10 @@ static void file_test(void){
     const char msg[]="https://example.org/ink";
     const unsigned n=sizeof msg-1;uint32_t crc=badge_crc32(msg,n);
     start(LIST,0,0);tf=false;ask(0,C_TF);tf=true;ask(0,0);
+    fixture_tf_timeout=true;
+    ask(0,C_IO);assert(a[88]=='T' && a[89]=='F' && a[90]==1);
+    fixture_tf_timeout=false;
+    ask(0,0);assert(!a[88] && !a[89] && !a[90]);
     start(PUT,TXT,1);ask(0,C_INPUT);
     start(PUT,AIR_LOG,0);ask(0,C_UNSUPPORTED);
     start(PUT,NFC_FILE,0);set32(q+8,n);set32(q+12,crc);ask(0,0);

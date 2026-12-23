@@ -6,7 +6,7 @@ import "fmt"
 // Older layouts have different offsets. Reject untested versions here.
 func SupportsConditioning(version string) bool {
 	switch version {
-	case "3.0.13", "4.0.0", "4.0.1", "4.0.2", "4.0.3", "4.0.4", "4.0.5", "4.0.6", "4.0.7", "4.0.8":
+	case "3.0.13", "4.0.0", "4.0.1", "4.0.2", "4.0.3", "4.0.4", "4.0.5", "4.0.6", "4.0.7", "4.0.8", "4.0.9":
 		return true
 	}
 	return false

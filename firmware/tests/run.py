@@ -26,6 +26,7 @@ cases["air_readout"]=["elevation.c"]
 cases["epd_care"]=["display.c"]
 cases["epd_bus"]=["display.c"]
 cases["epd_power"]=[]
+cases["tf_power"]=[]
 with tempfile.TemporaryDirectory() as temp:
     sub=Path(temp)/"regions"
     subprocess.run(common+["-DBOOK_HOST_TEST","-DBADGE_EPD_ENABLE=1","-ffunction-sections","-fdata-sections",

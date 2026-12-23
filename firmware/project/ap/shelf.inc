@@ -87,9 +87,11 @@ static void shelf(void)
             for(int i=0;i<4;i++)box(x+14,272+13*i,44-8*(i==3),3);
         }
         box(236,342,8,8);
-        center(407,(b->invalid || book_count())?"文件无法读取":s->tf<0?"请插入 TF 卡":"未找到书籍",36);
-        center(464,book_error()?book_error():"将书放在根目录或 BOOKS",24);
-        center(513,"EPUB   MOBI   AZW3   TXT",24);
+        bool timeout=card_no_reply() && (s->status&8u);
+        center(407,timeout?"TF 卡未响应":(b->invalid || book_count())?"文件无法读取":
+               !(s->status&8u)?"请插入 TF 卡":"未找到书籍",36);
+        center(464,timeout?"请断电后重新插卡":book_error()?book_error():"将书放在根目录或 BOOKS",24);
+        center(513,timeout?"按中键重试":"EPUB   MOBI   AZW3   TXT",24);
         footer(book_count()>1?"选择书籍":"重新读取");return;
     }
     if(b->bytes<1024u)snprintf(id,sizeof id,"%u B",b->bytes);

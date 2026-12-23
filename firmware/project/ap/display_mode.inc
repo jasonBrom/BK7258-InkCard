@@ -77,8 +77,13 @@ static unsigned paint_mode(bool interactive)
             app.view==SMELL_RESULT || app.view==AXES || app.view==HP_RESULT ||
             app.view==FORGET_RESULT)return quick_mode(text)|cache;
     }
+    /* Allow time to inspect a cover or pick a title before opening it.
+     * The short USB lease holds digital RAM only. No idle stripe writes
+     * or long reading lease on the shelf. Leave trials unchanged. */
+    bool shelf=!app.quick_pages && (app.status&8u) && app.page==BOOK_PAGE &&
+        (app.view==ROOT || app.view==BOOK_LIST);
     if((app.status&1u) &&
-       (photo_role() || (app.page==ENV_PAGE && (app.view==ROOT || app.view==TREND || app.view==TRIM_COMPARE)) ||
+       (shelf || photo_role() || (app.page==ENV_PAGE && (app.view==ROOT || app.view==TREND || app.view==TRIM_COMPARE)) ||
         (app.page==NOSE_PAGE && app.view==ROOT) || app.view==ALT_VIEW))
         return EPD_BURST|EPD_USB_CACHE;
     return interactive?EPD_BURST:0;

@@ -107,6 +107,9 @@ class Radio:
                 if seq==1 and offset and not self.dropped:
                     self.dropped=True
                     return
+                if self.mode=='drop_data' and seq==3 and offset==0:
+                    self.dll.radio_write(b'',0)
+                    raise OSError('lost link before final acknowledgement')
                 if self.mode=='corrupt' and seq==3 and offset==0:
                     packet=packet[:-1]+bytes([packet[-1]^1])
                 if offset==0:self.dll.radio_write(packet,len(packet))
@@ -169,6 +172,7 @@ async def radio_test(dll,mode):
         assert mode in ('dry','apply') and info['bytes']==len(payload)
     except pc.Problem as exc:
         if mode=='disconnect':assert '勿重复' in str(exc)
+        elif mode=='drop_data':assert '未发送安装确认' in str(exc) and f'{3*bt.BLOCK}/' in str(exc)
         elif mode=='corrupt':assert '校验未通过' in str(exc)
         else:raise
     finally:
@@ -186,7 +190,7 @@ with tempfile.TemporaryDirectory() as tmp:
         test(dll,2,v+1,allow=0,refusal='空闲')
         test(dll,2,v+1,cut=True,refusal='中断')
         test(dll,2,v+1)
-        for mode in ["corrupt","disconnect","dry","apply"]:asyncio.run(radio_test(dll,mode))
+        for mode in ["corrupt","drop_data","disconnect","dry","apply"]:asyncio.run(radio_test(dll,mode))
         print('PASS host only: status, full RAM transfer, reject equal, busy refusal, interrupted final ack, byte-identical simulated commit and reboot',len(payload))
     finally:
         if os.name=='nt':

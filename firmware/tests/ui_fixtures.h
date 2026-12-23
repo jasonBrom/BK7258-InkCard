@@ -96,6 +96,8 @@ bool tag_write_page(unsigned reg,const uint8_t*src,uint32_t expected){if(expecte
 bool nfc_uid(uint8_t uid[7]){memset(uid,5,7);return true;}
 static uint32_t fixture_epoch;
 uint32_t card_change_count(void){return fixture_epoch;}
+static bool fixture_tf_timeout;
+bool card_no_reply(void){return fixture_tf_timeout;}
 void storage_read_begin(void){}
 void storage_read_end(void){}
 static const char *nfc_text,*book_text;
@@ -103,6 +105,7 @@ static const uint8_t *test_cover;
 static unsigned test_cover_len;
 static const uint8_t *game_test_blob;
 int storage_head(const char *name,void *dst,unsigned cap){
+    if(fixture_tf_timeout)return -2;
     if(game_test_blob && !strcmp(name,"G00.IGP") && cap>=IGP_BYTES){
         memcpy(dst,game_test_blob,IGP_BYTES);return IGP_BYTES;
     }
@@ -110,7 +113,7 @@ int storage_head(const char *name,void *dst,unsigned cap){
     unsigned n=strlen(book_text);memcpy(dst,book_text,n<cap?n:cap);return (int)n;
 }
 static const uint8_t *fixture_photo;
-int storage_size(const char *name){if(fixture_photo && !strcmp(name,"IMG001.BIN"))return PHOTO_PACKED;if(test_cover && !strcmp(name,"BOOK.ICV"))return (int)test_cover_len;if(book_text && !strcmp(name,"BOOK.TXT"))return (int)strlen(book_text);if(!strcmp(name,"NFC.TXT") && nfc_text)return (int)strlen(nfc_text);return -1;}
+int storage_size(const char *name){if(fixture_tf_timeout)return -2;if(fixture_photo && !strcmp(name,"IMG001.BIN"))return PHOTO_PACKED;if(test_cover && !strcmp(name,"BOOK.ICV"))return (int)test_cover_len;if(book_text && !strcmp(name,"BOOK.TXT"))return (int)strlen(book_text);if(!strcmp(name,"NFC.TXT") && nfc_text)return (int)strlen(nfc_text);return -1;}
 bool storage_read(const char *file,void *dst,unsigned len){if(fixture_photo && !strcmp(file,"IMG001.BIN") && len==PHOTO_PACKED){memcpy(dst,fixture_photo,len);return true;}if(test_cover && !strcmp(file,"BOOK.ICV") && len==test_cover_len){memcpy(dst,test_cover,len);return true;}if(book_text && !strcmp(file,"BOOK.TXT") && strlen(book_text)==len){memcpy(dst,book_text,len);return true;}if(!strcmp(file,"NFC.TXT") && nfc_text && len==strlen(nfc_text)){memcpy(dst,nfc_text,len);return true;}return false;}
 bool storage_write(const char *file,const void *p,unsigned len){(void)file;(void)p;(void)len;return false;}
 unsigned photo_index(uint8_t *ids,unsigned n){assert(n);ids[0]=1;return 1;}

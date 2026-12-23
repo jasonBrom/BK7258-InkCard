@@ -68,7 +68,7 @@ func TestTimedWire(t *testing.T) {
 		c.CRC = crc32.ChecksumIEEE(w[:])
 		cs[i] = c
 	}
-	for k, version := range []string{"", "", "", "3.0.13", "4.0.0", "4.0.1", "4.0.2", "4.0.3", "4.0.4", "4.0.5", "4.0.6", "4.0.7", "4.0.8"} {
+	for k, version := range []string{"", "", "", "3.0.13", "4.0.0", "4.0.1", "4.0.2", "4.0.3", "4.0.4", "4.0.5", "4.0.6", "4.0.7", "4.0.8", "4.0.9"} {
 		if k >= 3 && !SupportsConditioning(version) {
 			t.Fatalf("expected T01 negotiation for %s", version)
 		}

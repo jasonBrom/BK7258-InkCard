@@ -74,7 +74,7 @@ final class Tools {
         });
         a.row(reset,"恢复默认设置","保留 TF",()->a.setting(6,"恢复设备默认设置"));
         a.row(reset,"撤销全部管理授权","所有客户端",()->a.setting(7,"撤销全部客户端授权并断开"));
-        a.put("山岚随行   /   4.0.6    ·    BK7258 InkCard\n本软件使用 MiSans 字体。",12,DIM,18);
+        a.put("山岚随行   /   4.0.9    ·    BK7258 InkCard\n本软件使用 MiSans 字体。",12,DIM,18);
         a.refresh(()->{
             Air s=a.state;byte[] b=s.raw;
             info.setText(a.simulated?"当前为模拟预览。所有设备写入操作均需连接。":

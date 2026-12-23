@@ -547,7 +547,12 @@ int main(void)
     key(KEY_NEXT);assert(m.page==VOICE_PAGE);
     m.bridge=false;snap("03voice");m.bridge=true;key(KEY_OK);assert(voice==VOICE_LISTENING);
     voice=VOICE_DONE;snap("11reply");key(KEY_NEXT);
-    snap("04shelf");key(KEY_OK);assert(m.view==ROOT && book_error());snap("book_absent");
+    snap("04shelf");
+    unsigned supply=m.status;m.status|=8;fixture_tf_timeout=true;
+    key(KEY_OK);assert(m.view==ROOT && !book_count() && !book_total());
+    snap("tf_no_reply");
+    fixture_tf_timeout=false;m.status=supply;
+    key(KEY_OK);assert(m.view==ROOT && book_error());snap("book_absent");
     book_text="第一章 天光\n\n山岚\n";book_close();app_media(&m);
     jacket_vectors();key(KEY_OK);snap("12book");
     key(KEY_NEXT);snap("book_second");key(KEY_PREV);key(KEY_OK);snap("13tool");key(KEY_OK);snap("14large");

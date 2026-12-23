@@ -78,6 +78,22 @@ test('queued file protocol, rollback on cancellation and conflict protection',as
   for(const t of [6,7,8] as Type[])await assert.rejects(d.transfer(t,0,'remove',ignore))
   await assert.rejects(d.transfer(4,16,lights(),ignore))
 })
+test('D3 identifies an SD timeout without guessing from an old I/O error or another command',async()=>{
+  let reason=1
+  class SilentCard extends Demo{
+    async exchange(q:Uint8Array){
+      const reply=new Uint8Array(192)
+      reply.set([68,6,q[1],1])
+      reply.set([84,70,reason],88)
+      return reply
+    }
+  }
+  const c=new Controller(new SilentCard())
+  await assert.rejects(c.list(),/卡片没有响应/)
+  await assert.rejects(c.send(packet(7)),/读写失败/)
+  reason=0
+  await assert.rejects(c.list(),/读写失败/)
+})
 test('reordered response aborts without committing an incomplete upload',async()=>{
   class Disordered extends Demo{
     ops:number[]=[]

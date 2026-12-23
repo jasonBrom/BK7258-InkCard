@@ -16,7 +16,11 @@
 /* EPD0426A02. Only the UI task owns SPI and panel power. Analog rails
  * are disabled after standard pages. Only bounded trials hold them. */
 static beken_semaphore_t sent;
-static uint8_t tx[1600];
+/* The largest idle slice is 4 native bytes x 480 rows. Retain
+ * that much, but keep the original 1,600-byte submission limit. */
+enum { TX_LIMIT=1600u, STRIPE_WIDTH=4u, PAIR_SIZE=STRIPE_WIDTH*BADGE_W, LUT_BYTES=105u };
+static uint8_t tx[PAIR_SIZE];
+static uint8_t ctl_tx[LUT_BYTES];
 static uint8_t *shown;
 static uint32_t shown_crc, idle_at, cache_until, factory_lut_at;
 static bool synced, powered, bus, hot, custom, primed, blocked, online_lut;
@@ -123,10 +127,9 @@ static bool send(const uint8_t *data,unsigned n)
     /* BUSY is normally low for the entire transaction. Abort also on
      * an unexpected assertion between chunks. Never try to send sleep
      * into an active controller, or reuse its RAM after a failed write. */
-    if(n>sizeof tx)return false;
+    if(!n || n>TX_LIMIT)return false;
     if(board_level(PIN_EPD_BUSY)){busy_rejects++;return false;}
-    if(data!=tx)memcpy(tx,data,n);
-    return bk_spi_write_bytes_async(SPI_ID_1,tx,n)==BK_OK &&
+    return bk_spi_write_bytes_async(SPI_ID_1,data,n)==BK_OK &&
            rtos_get_semaphore(&sent,SPI_WAIT_MS)==BK_OK;
 }
 /* Configure the pins once per power-up. Do not disconnect and remap
@@ -141,12 +144,17 @@ static void set_pin(unsigned pin,bool value)
 }
 static bool command(uint8_t cmd,const uint8_t *data,unsigned size)
 {
+    if(size>sizeof ctl_tx || (size && !data))return false;
     set_pin(PIN_EPD_DC,false);
     set_pin(PIN_EPD_CS,false);
-    bool ok=send(&cmd,1);
+    /* Keep command storage separate. Address changes between
+     * two matching writes must never alter their packed pixels. */
+    ctl_tx[0]=cmd;
+    bool ok=send(ctl_tx,1);
     if(size && ok){
         set_pin(PIN_EPD_DC,true);
-        ok=send(data,size);
+        memcpy(ctl_tx,data,size);
+        ok=send(ctl_tx,size);
     }
     set_pin(PIN_EPD_CS,true);
     return ok;
@@ -657,12 +665,21 @@ static uint64_t tile(const uint8_t *p)
     x=(z^(z>>28))&UINT64_C(0x00000000f0f0f0f0);
     return z^x^(x<<28);
 }
-static bool write_plane(uint8_t cmd,const uint8_t *pixels,area_t a)
+/* Only mirror() may borrow the preceding native bytes. The two
+ * transfers are adjacent and use an identical window; their only
+ * intervening writes are the cursor and command registers. */
+static bool transfer_plane(uint8_t cmd,const uint8_t *pixels,area_t a,bool repeat)
 {
     if(!origin(a) || !command(cmd,NULL,0))return false;
     set_pin(PIN_EPD_DC,true);
     set_pin(PIN_EPD_CS,false);
     unsigned pitch=a.w/8,used=0;
+    bool fits=pitch*a.h<=sizeof tx;
+    uint8_t *chunk=tx;
+    /* Recompute the same SPI boundaries on both passes. In particular,
+     * a short last group can spill into a second transaction even for
+     * rectangles smaller than TX_LIMIT. Large planes stream as before. */
+    unsigned columns=repeat && fits?0u:pitch;
     bool ok=true;
     unsigned end=a.y+a.h;
     for(unsigned y=a.y;y<end;){
@@ -670,9 +687,9 @@ static bool write_plane(uint8_t cmd,const uint8_t *pixels,area_t a)
         unsigned skip=y&7u;
         unsigned n=8u-skip;
         if(n>end-y)n=end-y;
-        for(unsigned x=0;x<pitch;x++){
+        for(unsigned x=0;x<columns;x++){
             uint64_t z=tile(pixels+base-x*480);
-            uint8_t *q=tx+used+x;
+            uint8_t *q=chunk+used+x;
             /* Interior tiles need neither variable shifts nor a byte loop. */
             if(n==8u){
                 q[0]=(uint8_t)z;
@@ -693,13 +710,23 @@ static bool write_plane(uint8_t cmd,const uint8_t *pixels,area_t a)
         }
         used+=pitch*n;
         y+=n;
-        if(used+pitch*8>sizeof tx || y==end){
-            if(!send(tx,used)){ok=false;break;}
+        if(used+pitch*8>TX_LIMIT || y==end){
+            if(!send(chunk,used)){ok=false;break;}
+            if(fits)chunk+=used;
             used=0;
         }
     }
     set_pin(PIN_EPD_CS,true);
     return ok;
+}
+
+static bool write_plane(uint8_t cmd,const uint8_t *pixels,area_t a)
+{
+    return transfer_plane(cmd,pixels,a,false);
+}
+static bool mirror(const uint8_t *pixels,area_t a)
+{
+    return transfer_plane(0x26,pixels,a,false) && transfer_plane(0x24,pixels,a,true);
 }
 
 /* Short room-temperature experiment. Volatile waveform RAM ONLY.
@@ -709,7 +736,7 @@ static bool write_plane(uint8_t cmd,const uint8_t *pixels,area_t a)
 static bool load_motion(unsigned length,bool conditioned)
 {
     if(!length || (conditioned && length!=16u))return false;
-    uint8_t pulse[105]={0};
+    uint8_t pulse[LUT_BYTES]={0};
     pulse[10]=0x80; /* black -> white */
     pulse[20]=0x40; /* white -> black */
     pulse[50]=(uint8_t)length;
@@ -738,7 +765,7 @@ static bool load_motion(unsigned length,bool conditioned)
  * No SPI or framebuffer ownership outside the UI task. */
 uint32_t epd_idle_sync(uint32_t now)
 {
-    enum { ROWS=4u, REST=28u };
+    enum { REST=28u };
     if(!repair.armed)return UINT32_MAX;
     if(!primed || !powered || !bus || !synced || !shown || hot || custom ||
        base_pending || remaining_ms(now,idle_at)<16u){
@@ -755,7 +782,7 @@ uint32_t epd_idle_sync(uint32_t now)
         BK_LOGI("ink","EPFIX=%u,0,0,0,0,0\r\n",(unsigned)now);
         return UINT32_MAX;
     }
-    unsigned lo=480,hi=0,last=i+ROWS;
+    unsigned lo=480,hi=0,last=i+STRIPE_WIDTH;
     if(last>BANDS)last=BANDS;
     for(unsigned j=i;j<last;j++)if(previous[j].hi){
         if(previous[j].lo<lo)lo=previous[j].lo;
@@ -763,7 +790,7 @@ uint32_t epd_idle_sync(uint32_t now)
     }
     while(!previous[last-1u].hi)last--;
     area_t a={800-last*8u,480-hi,(last-i)*8u,hi-lo};
-    bool ok=window(a,NULL) && write_plane(0x26,shown,a) && write_plane(0x24,shown,a);
+    bool ok=window(a,NULL) && mirror(shown,a);
     if(ok){
         memset(previous+i,0,(last-i)*sizeof *previous);
         repair.stripes++;
@@ -984,7 +1011,7 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
         bool sent_all=true;
         for(unsigned i=0;i<count && sent_all;i++){
             area_t a=areas[i];
-            sent_all=window(a,NULL) && write_plane(0x26,pixels,a) && write_plane(0x24,pixels,a);
+            sent_all=window(a,NULL) && mirror(pixels,a);
         }
         mirrored=sent_all && position(screen);
         if(!mirrored)shutdown_panel(false);

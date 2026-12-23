@@ -193,6 +193,9 @@ static void open_root(model_t *m)
         break;
     case BOOK_PAGE: {
         book_scan();
+        /* A failed scan already tried both power intervals. Do not
+         * immediately probe the legacy text file a second time. */
+        if(!book_count() && card_no_reply())break;
         if(book_count()>1){m->focus=book_choice();m->view=BOOK_LIST;break;}
         book_open();
         if(book_external() && book_total())m->view=READING;

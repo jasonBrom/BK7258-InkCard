@@ -248,6 +248,55 @@ static void delayed_rise(void)
     cut=0;
     epd_service(tick,true);
 }
+/* A pair can straddle TX_LIMIT, or end part-way through an 8x8
+ * tile. Build a per-bit reference independent of the packer. Both
+ * planes must change inside the rectangle and nowhere else. */
+static void mirror_edges(void)
+{
+    static uint8_t expected[480][100],packed[480][100];
+    /* Exact byte counts near 1,600 and 1,920 and a full-screen fallback. */
+    static const unsigned sizes[][2]={
+        {1,1},{1,478},{4,480},{41,39},{100,16},{89,18},{19,101},
+        {80,24},{17,113},{100,480},{5,400},{100,19},{96,20},{3,479}
+    };
+    reset_case();
+    allow_narrow=true;no_cache=false;simulate_busy=823;
+    assert(epd_present(fb,HOME|EPD_CLEAN));
+    unsigned n=activations,p=packets,checks=0;
+    assert(!command(0x44,NULL,4) && !command(0x32,fb,LUT_BYTES+1u));
+    assert(!selected && !in_flight && packets==p);
+    uint32_t mix=42;
+    for(unsigned i=0;i<sizeof fb;i++){
+        mix=1664525u*mix+1013904223u;
+        fb[i]=(uint8_t)(mix>>24);
+    }
+    for(unsigned y=0;y<480;y++)for(unsigned x=0;x<800;x++){
+        unsigned bit=(fb[(799u-x)*60u+(479u-y)/8u]>>y%8u)&1u;
+        packed[y][x/8u]|=(uint8_t)(bit<<(7u-x%8u));
+    }
+    for(unsigned j=0;j<sizeof sizes/sizeof sizes[0];j++){
+        unsigned w=sizes[j][0],h=sizes[j][1];
+        for(unsigned k=0;k<10;k++){
+            unsigned x=k%2?100u-w:0,y=k==9?480u-h:k%(481u-h);
+            area_t a={8u*x,y,8u*w,h};
+            memset(ram,0xa5,sizeof ram);
+            memset(expected,0xa5,sizeof expected);
+            for(unsigned row=y;row<y+h;row++)memcpy(expected[row]+x,packed[row]+x,w);
+            delayed=(k&1u)!=0;
+            unsigned sent_bytes=payload;
+            assert(window(a,NULL) && mirror(fb,a));
+            assert(payload-sent_bytes==2u*w*h && !selected && !in_flight);
+            assert(!memcmp(expected,ram[0],sizeof expected));
+            assert(!memcmp(expected,ram[1],sizeof expected));
+            assert(n==activations && !busy_bytes);
+            checks++;
+        }
+    }
+    delayed=false;
+    epd_service(tick,true);
+    assert(!power && !in_flight);
+    printf("PASS %u native mirror rectangles against per-bit reference, delayed IRQs and exact boundaries\n",checks);
+}
 int main(void)
 {
     unsigned runs=0;
@@ -261,7 +310,7 @@ int main(void)
         }
         printf("PASS %-9s %u SPI calls x 4\n",label[which],slots);
     }
-    cold_guards();delayed_rise();
+    cold_guards();delayed_rise();mirror_edges();
     printf("PASS %u SPI failures, delayed BUSY, stuck line, glitches, wrap, next-frame recovery\n",runs);
     return 0;
 }

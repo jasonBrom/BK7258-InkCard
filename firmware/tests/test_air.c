@@ -204,6 +204,24 @@ int main(void)
     puts("PASS extended altitude requires matching filtered pressure, two fresh samples, no spike, hold or long gap");
     app=(model_t){0};mock_report=(env_report_t){0};memset(&fixture,0,sizeof fixture);voice=0;
     puts("PASS live text, pinned pages, throttle rollover, final flush, page-scoped snapshot");
+    for(unsigned list=0;list<2;list++){
+        app=(model_t){.view=list?BOOK_LIST:ROOT,.page=BOOK_PAGE,.status=9,.mv=3900};
+        assert(paint_mode(true)==(EPD_BURST|EPD_USB_CACHE));
+        assert(paint_mode(false)==(EPD_BURST|EPD_USB_CACHE));
+        app.status=8; /* TF present, no USB */
+        assert(!awake_mode(true) && !paint_mode(false) && paint_mode(true)==EPD_BURST);
+        app.status=1; /* USB, no TF */
+        assert(!paint_mode(false) && paint_mode(true)==EPD_BURST);
+        app.status=9;app.music=true;assert(!paint_mode(true));app.music=false;
+        app.hp_pending=true;assert(!paint_mode(true));app.hp_pending=false;
+        app.sulfur_auto=true;assert(!paint_mode(true));app.sulfur_auto=false;
+        app.sensor_owned=true;assert(!paint_mode(true));app.sensor_owned=false;
+        app.clean_request=true;assert(paint_mode(true)==EPD_CLEAN);app.clean_request=false;
+        app.quick_pages=2;
+        if(list)assert(paint_mode(true)==EPD_BURST);
+        else assert(paint_mode(true)==(EPD_USB_CACHE|quick_mode(false)));
+    }
+    puts("PASS cover and book list use a short USB lease only with TF, no trial change");
     app=(model_t){.view=READING,.page=BOOK_PAGE,.status=1};
     assert(paint_mode(false)==(EPD_BURST|EPD_USB_CACHE|EPD_USB_READ));
     app.quick_pages=2;

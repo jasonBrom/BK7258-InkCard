@@ -132,7 +132,15 @@ class Transport:
             part = image[at:at+BLOCK]
             end = at + len(part)
             data = cipher.encrypt(b"D"+bytes(7)+struct.pack("!I", at), part, None)
-            early = await self.block(at//BLOCK, data, end == len(image))
+            try:
+                early = await self.block(at//BLOCK, data, end == len(image))
+            except Problem:
+                raise
+            except Exception as exc:
+                # The installation acknowledgement is a separate message
+                # below. A dropped data block cannot have sent it.
+                raise Problem(f"蓝牙分块传输中断，已确认 {at}/{len(image)} 字节。"
+                              "未发送安装确认。请检查供电与蓝牙连接后重新传包。") from exc
             if early:
                 info = await stage(1)
                 need(end == len(image), "蓝牙传输提前结束")
@@ -200,7 +208,7 @@ def main():
     parser.add_argument("--device", help="仅选择指定的 InkCard 蓝牙地址或系统设备 ID")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--status", action="store_true")
-    group.add_argument("--install", metavar="版本号", help="明确安装新版本，例如 4.0.8")
+    group.add_argument("--install", metavar="版本号", help="明确安装新版本，例如 4.0.9")
     try:
         asyncio.run(run(parser.parse_args()))
     except (Failure, Problem, OSError, ValueError, KeyError, TypeError, InvalidTag) as exc:

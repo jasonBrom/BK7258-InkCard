@@ -760,10 +760,10 @@ static void connection(void)
         row(205,"USB",s->status&1?"已接入":"未接入");
         row(281,"充电",s->status&2?"充电中":"未充电");
         row(357,"3.3 V 电源",s->status&4?"正常":"未就绪");
-        row(433,"TF 卡",!(s->status&8)?"未插卡":s->tf==0?"日志正常":s->tf<0?"待写入":"写入异常");
+        row(433,"TF 卡",!(s->status&8)?"未插卡":card_no_reply()?"卡未响应":s->tf==0?"日志正常":s->tf<0?"待写入":"写入异常");
         row(509,"小智助手",s->bridge?"语音桥":"官网直连");
         row(585,s->player_ip[0]?"点歌地址":"无线网络",s->player_ip[0]?s->player_ip:wifi_name());
-        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.8",24,true);
+        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.9",24,true);
         hints("按下查看六轴","下拨测麦克风");
     } else if(s->view==MIC_CHECK){
         const mic_meter_t *m=&s->meter;
