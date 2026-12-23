@@ -59,7 +59,25 @@ void book_lines(void (*emit)(unsigned row, const char *utf8));
 
 /* Read-only cursor for one neighbouring page. Invalidated by repagination,
  * reopening or card detachment. Never changes the bookmark or current page. */
-enum { BOOK_LINE_CAP=69 };
+enum { BOOK_LINE_CAP=89, BOOK_SIZES=9 };
+typedef struct { uint8_t size,space,margin; } book_style_t;
+book_style_t book_style(void);
+unsigned book_pitch(book_style_t style);
+unsigned book_columns(book_style_t style);
+unsigned book_rows(book_style_t style);
+bool book_apply_style(book_style_t style);
+void book_preview_lines(book_style_t style,void (*emit)(unsigned,const char *));
+bool book_running_title(char out[BOOK_LINE_CAP]);
+bool book_marked_here(void);
+bool book_has_mark(void);
+unsigned book_progress(void);
+unsigned book_links(void);
+bool book_links_cut(void);
+bool book_from_publisher(void);
+unsigned book_link(unsigned index,char title[BOOK_LINE_CAP]);
+unsigned book_link_focus(void);
+bool book_follow(unsigned index);
+bool book_near_link(int direction);
 unsigned book_sections(void);
 bool book_partial_index(void);
 unsigned book_section(unsigned index,char title[BOOK_LINE_CAP]);

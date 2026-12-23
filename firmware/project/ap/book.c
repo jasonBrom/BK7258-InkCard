@@ -15,7 +15,7 @@
 #include <os/mem.h>
 #endif
 
-enum { MAX_FILE = 2 * 1024 * 1024, SMALL_ROWS = 16, BIG_ROWS = 13, KEEP_ROWS = 2, LINE_BYTES = BOOK_LINE_CAP };
+enum { MAX_FILE = 2 * 1024 * 1024, MIN_ROWS = 12, KEEP_ROWS = 2, LINE_BYTES = BOOK_LINE_CAP };
 static const char *const slots[] = {"BOOK0.BIN", "BOOK1.BIN"};
 #define BOOK_MAGIC UINT32_C(0x314b4d42)
 
@@ -40,7 +40,10 @@ static struct {
     char paths[2][13],name[COVER_TITLE+1];
     book_item_t item;
     doc_window_t window;
-    unsigned marked_part;
+    unsigned marked_part,columns,rows;
+    doc_link_t *links;
+    unsigned link_count;
+    bool link_cut;
     unsigned owned;
     record_t pos, saved;
     const char *error;
@@ -102,14 +105,36 @@ static bool valid_text(const uint8_t *data,unsigned length,unsigned *breaks)
 #include "book_card.inc"
 #include "book_library.inc"
 
+/* Keep the original 32-byte progress record. 0 and 1 are the historical
+ * 24 and 32 px layouts. Each part index needs 12 bits (max 4096 parts).
+ * The high six bits carry the rest of the typesetting choice. */
+book_style_t book_style(void)
+{
+    unsigned c=reader.pos.large;
+    if(c<2)return (book_style_t){c?32:24,16,32};
+    c-=2;
+    return (book_style_t){20+2*(c%9),8+4*(c/9%3),16+16*(c/27)};
+}
+unsigned book_pitch(book_style_t s){return s.size+s.space;}
+unsigned book_columns(book_style_t s){return (480u-2u*s.margin)*2u/s.size;}
+unsigned book_rows(book_style_t s){return (624u-s.size)/book_pitch(s)+1u;}
+static unsigned style_code(book_style_t s)
+{
+    if(s.margin==32 && s.space==16 && (s.size==24 || s.size==32))return s.size==32;
+    return 2+(s.size-20)/2+9*((s.space-8)/4)+27*((s.margin-16)/16);
+}
 /* Use the same wrapping code for measurement and emission. A newline exactly
  * after a full row belongs to that row; a second newline creates a blank row. */
 static unsigned line_end(unsigned at, char *line)
 {
     const uint8_t *text = reader.data;
-    unsigned limit = reader.pos.large ? 26 : 34;
-    if(reader.original && (at==reader.first || text[at-1]=='\n') &&
-       at+2<reader.pos.size && text[at]=='#' && text[at+1]==' ')at+=2;
+    unsigned limit = reader.columns;
+    if(reader.original && reader.item.kind!=DOC_TXT && (at==reader.first || text[at-1]=='\n') &&
+       at+2<reader.pos.size && text[at]=='#'){
+        unsigned p=at+1;
+        if(reader.item.kind==DOC_MD)while(p<reader.pos.size && p-at<6 && text[p]=='#')p++;
+        if(p+1<reader.pos.size && (text[p]==' ' || text[p]=='\t'))at=p+1;
+    }
     unsigned used = 0, bytes = 0, begin = at;
     while (at < reader.pos.size) {
         uint8_t c = text[at];
@@ -197,7 +222,9 @@ uint32_t book_generation(void){return layout_generation;}
 static void paginate(void)
 {
     ++layout_generation;
-    unsigned rows = reader.pos.large ? BIG_ROWS : SMALL_ROWS;
+    book_style_t style=book_style();
+    reader.columns=book_columns(style);
+    unsigned rows=reader.rows=book_rows(style);
     unsigned at = reader.first;
     reader.total = 0;
     while (at < reader.pos.size) {
@@ -236,7 +263,8 @@ static unsigned record_size(void)
 {
     return reader.window.count>1?reader.item.size:reader.pos.size;
 }
-static bool switch_part(unsigned index,int dir);
+static bool switch_to(unsigned index,int dir,const doc_link_t *expect);
+static bool switch_part(unsigned index,int dir){return switch_to(index,dir,NULL);}
 static void restore(void)
 {
     record_t record;
@@ -260,15 +288,19 @@ static void restore(void)
     const record_t *a = &reader.saved;
     reader.pos.generation = a->generation;
     if(a->size!=record_size() || a->fingerprint!=reader.pos.fingerprint)return;
+    unsigned code=(a->large&1u)|((a->large>>26)<<1);
+    if(code>82u)return;
     if(reader.window.count>1){
-        unsigned index=(a->large>>1)&8191u,marked=a->large>>14;
+        unsigned index=(a->large>>1)&8191u,marked=(a->large>>14)&4095u;
         if(index>=reader.window.count || marked>=reader.window.count)return;
         if(index!=reader.window.index && !switch_part(index,0))return;
         if(!usable_offset(a->position))return;
-        reader.pos.position=a->position;reader.pos.large=a->large&1u;
+        reader.pos.position=a->position;reader.pos.large=code;
         reader.pos.bookmark=a->bookmark;reader.marked_part=marked;
-    }else if(a->large<=1 && usable_offset(a->position) &&
-           (a->bookmark==UINT32_MAX || usable_offset(a->bookmark)))reader.pos=*a;
+    }else if(!(a->large&0x03fffffeu) && usable_offset(a->position) &&
+           (a->bookmark==UINT32_MAX || usable_offset(a->bookmark))){
+        reader.pos=*a;reader.pos.large=code;
+    }
 }
 
 static bool save(void)
@@ -280,6 +312,7 @@ static bool save(void)
     if(reader.detached || (!reader.allocation && reader.source_size != -1))return false;
     int next = reader.slot == 0 ? 1 : 0;
     record_t record = reader.pos, check;
+    record.large=(reader.pos.large&1u)|((reader.pos.large>>1)<<26);
     if(reader.window.count>1){
         /* The old binary record has spare bits in its boolean field.
          * Keep local byte offsets and pack the two window numbers here. */
@@ -341,17 +374,13 @@ static const char *prepare_text(char *allocation,unsigned bytes)
         psram_free(allocation);
         return text_encoding_error;
     }
-    /* A wrapped row consumed >=25 cells before carrying <=8 to the
-     * next line. Each source byte accounts for at most two cells (tab).
-     * Eight bytes is a conservative lower bound per non-break full row.
-     * An explicit break can be one byte; count each individually. */
-    unsigned max_rows=breaks+(bytes-breaks)/8u+1u;
+    /* Narrowest grid is 21 half-cells. A wrap may carry eight cells;
+     * one source byte can occupy two cells. Explicit breaks cost one. */
+    unsigned max_rows=breaks+(bytes-breaks)/6u+1u;
     if(max_rows>bytes)max_rows=bytes;
-    /* A non-final page consumes at least BIG_ROWS - KEEP_ROWS.
-     * Each early break also needs a non-break byte in its heading. */
-    unsigned pages=(max_rows+BIG_ROWS-KEEP_ROWS-1u)/(BIG_ROWS-KEEP_ROWS);
+    unsigned pages=(max_rows+MIN_ROWS-KEEP_ROWS-1u)/(MIN_ROWS-KEEP_ROWS);
     unsigned slack=KEEP_ROWS*(bytes-breaks);
-    unsigned possible=(max_rows+slack+BIG_ROWS-1u)/BIG_ROWS;
+    unsigned possible=(max_rows+slack+MIN_ROWS-1u)/MIN_ROWS;
     reader.capacity=pages<possible?pages:possible;
     reader.pages=psram_malloc(reader.capacity*sizeof(uint32_t));
     if(!reader.pages){psram_free(allocation);return "阅读内存不足";}
@@ -364,7 +393,7 @@ static const char *prepare_text(char *allocation,unsigned bytes)
 
 /* Only replace the live layout after the next window has been checked.
  * Retain the previous page on card removal, OOM, or a corrupt chapter. */
-static bool switch_part(unsigned index,int dir)
+static bool switch_to(unsigned index,int dir,const doc_link_t *expect)
 {
     if(reader.detached || reader.media_epoch!=card_change_count())return false;
     document_t doc={0};
@@ -382,16 +411,34 @@ static bool switch_part(unsigned index,int dir)
         reader.error=result==DOC_OK?"换卡后请重开":doc_message(result);
         doc_release(&doc);return false;
     }
+    if(expect){
+        bool found=false;
+        for(unsigned i=0;i<doc.link_count;i++){
+            const doc_link_t *v=doc.links+i;
+            if(v->part==index && v->member==expect->member &&
+               !strcmp(v->fragment,expect->fragment) && v->offset<doc.length){
+                unsigned at=v->offset;
+                while(at<doc.length && (doc.text[at]=='\r' || doc.text[at]=='\n'))at++;
+                if(at<doc.length && (doc.text[at]&0xc0)!=0x80){found=true;break;}
+            }
+        }
+        if(!found){doc_release(&doc);return false;}
+    }
     char *prev=reader.allocation;
     uint32_t *old_pages=reader.pages;
     unsigned old_capacity=reader.capacity;
     const char *error=prepare_text((char*)doc.text,doc.length);
-    doc.text=NULL;doc_release(&doc);
+    doc.text=NULL;
     if(error){
+        doc_release(&doc);
         reader.error=error;reader.pages=old_pages;reader.capacity=old_capacity;
         return false;
     }
     psram_free(old_pages);psram_free(prev);
+    if(reader.links)psram_free(reader.links);
+    reader.links=doc.links;doc.links=NULL;
+    reader.link_count=doc.link_count;reader.link_cut=doc.link_cut;
+    doc_release(&doc);
     reader.window=next;
     reader.no_index=reader.indexed=false;
     reader.sections=reader.toc=0;
@@ -408,6 +455,7 @@ bool book_seek_part(unsigned part)
     reader.dirty=true;
     return reader.total!=0;
 }
+#include "book_links.inc"
 unsigned book_part(void){return reader.window.index+1u;}
 unsigned book_parts(void){return reader.window.count;}
 
@@ -468,6 +516,7 @@ void book_close(void)
 {
     remember_volume();
     (void)book_flush();
+    if(reader.links)psram_free(reader.links);
     if(reader.extra)psram_free(reader.extra);
     if(reader.headings)psram_free(reader.headings);
     if(reader.allocation){
@@ -510,12 +559,51 @@ void book_turn(int delta)
     (void)book_flush();
 }
 
-void book_resize_deferred(void)
+bool book_apply_style(book_style_t s)
 {
-    if (!reader.total) return;
-    reader.pos.large = !reader.pos.large;
+    if(!reader.total || s.size<20 || s.size>36 || (s.size&1) ||
+       s.space<8 || s.space>16 || s.space%4 ||
+       s.margin<16 || s.margin>48 || s.margin%16)return false;
+    if(reader.pos.large==style_code(s))return true;
+    reader.pos.large=style_code(s);
     paginate();
     reader.dirty=!reader.detached && (reader.allocation || reader.source_size==-1);
+    return true;
+}
+void book_preview_lines(book_style_t style,void (*emit)(unsigned,const char *))
+{
+    if(!reader.total || !emit || style.size<20 || style.size>36 || style.margin>48)return;
+    unsigned old=reader.columns,at=reader.pages[reader.page];
+    reader.columns=book_columns(style);
+    for(unsigned i=0;i<3 && at<reader.pos.size;i++){
+        char line[BOOK_LINE_CAP];
+        at=line_end(at,line);
+        emit(i,line);
+    }
+    reader.columns=old;
+}
+bool book_running_title(char out[BOOK_LINE_CAP])
+{
+    out[0]=0;
+    if(!reader.total)return false;
+    unsigned pos=reader.pages[reader.page],heading=book_first_section(book_page());
+    if(heading<reader.sections && reader.headings[heading]==pos)heading++;
+    if(heading)book_section(heading-1,out);
+    if(book_from_publisher() && reader.link_count){
+        unsigned at=0;
+        for(unsigned i=0;i<reader.link_count;i++){
+            const doc_link_t *v=reader.links+i;
+            unsigned p=link_offset(v);
+            if(p<=pos && p+1>at && (!heading || p>=reader.headings[heading-1])){
+                strcpy(out,v->label);at=p+1;
+            }
+        }
+    }
+    return out[0]!=0;
+}
+void book_resize_deferred(void)
+{
+    (void)book_apply_style((book_style_t){book_large()?24:32,16,32});
 }
 void book_resize(void)
 {
@@ -562,7 +650,18 @@ bool book_jump(void)
 uint32_t book_text_crc(void){return reader.total?reader.pos.fingerprint:0;}
 unsigned book_page(void) { return reader.total ? reader.page + 1 : 0; }
 unsigned book_total(void) { return reader.total; }
-bool book_large(void) { return reader.pos.large != 0; }
+bool book_large(void) { return book_style().size>=32; }
+bool book_has_mark(void){return reader.total && reader.pos.bookmark!=UINT32_MAX;}
+bool book_marked_here(void)
+{
+    return book_has_mark() && reader.marked_part==reader.window.index &&
+           usable_offset(reader.pos.bookmark) && page_at(reader.pos.bookmark)==reader.page;
+}
+unsigned book_progress(void)
+{
+    /* Per-part page progress, never pretend that EPUB spine items are equal. */
+    return reader.total?(unsigned)((uint64_t)(reader.page+1)*100u/reader.total):0;
+}
 bool book_external(void) { return reader.allocation != NULL; }
 const char *book_error(void) { return reader.error; }
 
@@ -570,7 +669,7 @@ void book_lines(void (*emit)(unsigned row, const char *utf8))
 {
     if (!reader.total || !emit) return;
     unsigned at = reader.pages[reader.page];
-    unsigned rows = reader.pos.large ? BIG_ROWS : SMALL_ROWS;
+    unsigned rows=reader.rows;
     unsigned end=reader.page+1<reader.total?reader.pages[reader.page+1]:reader.pos.size;
     char line[LINE_BYTES];
     for (unsigned row = 0; row < rows && at < end; row++) {
@@ -598,7 +697,7 @@ bool book_plan_line(book_plan_t *next,char text[BOOK_LINE_CAP])
 {
     if(!next || !text || next->generation!=layout_generation ||
        !next->target || next->target>reader.total || next->at>=next->end ||
-       next->end>reader.pos.size || next->row>=(reader.pos.large?BIG_ROWS:SMALL_ROWS) ||
+       next->end>reader.pos.size || next->row>=reader.rows ||
        !usable_offset(next->at))return false;
     unsigned off=line_end(next->at,text);
     if(off<=next->at || off>next->end)return false;

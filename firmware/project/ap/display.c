@@ -109,8 +109,14 @@ static band_t previous[DIRTY_BANDS];
 typedef struct {
     uint32_t at,due,slowest;
     unsigned first,bytes,stripes;
-    bool armed;
+    bool armed,prose;
 } repair_t;
+/* Separate reader budget. A repeated page, menu or changing footer must
+ * not spend it. Count successful, substantial transitions and choose at
+ * most one factory drive for the destination. No timer-driven flash. */
+enum { PROSE_MIN_FLIPS=INK_DOTS/40u, PROSE_BUDGET=INK_DOTS*2u,
+       PROSE_TURNS=12, PROSE_REST_MS=60000u };
+static unsigned prose_flips,prose_turns;
 static repair_t repair;
 enum { MAX_WINDOWS=18, IDLE_MS=2100, USB_CACHE_MS=6800, USB_READ_MS=45000, PLAY_IDLE_MS=180, BROWSE_IDLE_MS=800,
        AWAKE_READ_MS=30000, AWAKE_CHAT_MS=6800 };
@@ -765,7 +771,7 @@ static bool load_motion(unsigned length,bool conditioned)
  * No SPI or framebuffer ownership outside the UI task. */
 uint32_t epd_idle_sync(uint32_t now)
 {
-    enum { REST=28u };
+    const unsigned rest=repair.prose?10u:28u;
     if(!repair.armed)return UINT32_MAX;
     if(!primed || !powered || !bus || !synced || !shown || hot || custom ||
        base_pending || remaining_ms(now,idle_at)<16u){
@@ -784,6 +790,9 @@ uint32_t epd_idle_sync(uint32_t now)
     }
     unsigned lo=480,hi=0,last=i+STRIPE_WIDTH;
     if(last>BANDS)last=BANDS;
+    /* Prose has regular blank leading. Splitting at the first empty
+     * eight-row band avoids mirroring the leading between two lines. */
+    if(repair.prose)for(unsigned j=i+1;j<last;j++)if(!previous[j].hi){last=j;break;}
     for(unsigned j=i;j<last;j++)if(previous[j].hi){
         if(previous[j].lo<lo)lo=previous[j].lo;
         if(previous[j].hi>hi)hi=previous[j].hi;
@@ -815,8 +824,8 @@ uint32_t epd_idle_sync(uint32_t now)
         }
         return UINT32_MAX;
     }
-    repair.due=end+REST;
-    return REST;
+    repair.due=end+rest;
+    return rest;
 }
 
 bool epd_present(const uint8_t *pixels,unsigned policy)
@@ -838,6 +847,8 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
     unsigned photo=policy&(EPD_PHOTO_INDEX|EPD_PHOTO_FULL);
     bool trace_return=(policy&EPD_RETURN)!=0;
     const bool sample=(policy&EPD_SENSOR) && !photo && !(policy&(EPD_PLAY|EPD_RAPID));
+    const bool prose=(policy&EPD_PROSE) && !sample && !photo &&
+        !(policy&(EPD_RAPID|EPD_PLAY|EPD_CLEAN));
     const bool passive=sample && (policy&EPD_PASSIVE) && !glass_photo;
     policy&=~(EPD_SENSOR|EPD_PASSIVE);
     policy&=~EPD_RETURN;
@@ -896,6 +907,9 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
         ink=ink_delta(shown,pixels);
     unsigned projected=(!full && passive)?crosses_budget(start,ink,pixels):0;
     if(projected)full=true;
+    bool turn=prose && !full && ink.flips>=PROSE_MIN_FLIPS;
+    if(turn && prose_turns+1u>=PROSE_TURNS && prose_flips+ink.flips>=PROSE_BUDGET &&
+       start-stock_full_at>=PROSE_REST_MS)full=true;
     ink_work_t work={0};
     if(!full && want){
         if(!phase_n)memset(phase,0,sizeof *phase);
@@ -970,7 +984,12 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
         }
         if(!window(areas[i],cursor) || !write_plane(0x24,pixels,areas[i]))goto done;
     }
-    area_t active=(sample && !full)?sample_range(changed):screen;
+    /* On a newly loaded differential waveform bound the RAM range
+     * to actual changes, including page counters and running title.
+     * Cached CF and cold plane seeding keep their whole-screen range. */
+    bool prose_range=prose && warm && (!online_lut ||
+        (uint32_t)(rtos_get_time()-factory_lut_at)>=45000u);
+    area_t active=((sample || prose_range) && !full)?sample_range(changed):screen;
     bool restricted=active.w!=screen.w || active.h!=screen.h;
     if(!rapid){
         if(!stock_range(active,full))goto done;
@@ -995,7 +1014,7 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
      * Both factory sequences disable the analog rails and oscillator.
      * Re-read the panel temperature even if the user never leaves the
      * page. This only reloads the standard differential waveform. */
-    bool fresh=!sample && online_lut && (uint32_t)(drive-factory_lut_at)<45000u;
+    bool fresh=!sample && !prose_range && online_lut && (uint32_t)(drive-factory_lut_at)<45000u;
     uint8_t mode=full?0xF7:!rapid?(fresh?0xCF:0xFF):keep?(hot?0x0C:0xCC):0xCF;
     ok=activate(mode,true);
     finish=panel_us();elapsed=rtos_get_time()-drive;
@@ -1044,7 +1063,14 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
     }
     uint32_t painted=rtos_get_time();
     if(usb && (photo || reading) && !full && !rapid && !mirrored && primed && synced)
-        repair=(repair_t){.at=painted,.due=painted+210u,.armed=true};
+        repair=(repair_t){.at=painted,.due=painted+(prose?60u:210u),.armed=true,.prose=prose};
+    if(full)prose_flips=prose_turns=0;
+    else if(turn){
+        if(prose_turns<PROSE_TURNS)prose_turns++;
+        if(prose_flips<PROSE_BUDGET)prose_flips+=ink.flips;
+    }
+    if(prose)BK_LOGI("ink","EPREAD=%u,%u,%u,%u,%u,%u\r\n",
+        ink.flips,prose_turns,prose_flips,old_bytes,bytes,(unsigned)full);
     if(photo_edge || photo)
         BK_LOGI("ink","EPART=%u,%u,%u,%u\r\n",glass_photo,photo,(unsigned)full,(unsigned)mode);
     glass_photo=photo;

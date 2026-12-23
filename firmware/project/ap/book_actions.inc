@@ -22,6 +22,31 @@ static void reading_input(model_t *m,button_t key)
     int dir=key==KEY_PREV || key==KEY_SOUND?-1:key==KEY_NEXT || key==KEY_AUTO?1:0;
     if(key!=KEY_OK && !dir)return;
     bool held=key==KEY_SOUND || key==KEY_AUTO;
+    if(m->view==BOOK_STYLE){
+        if(dir){
+            if(m->focus==0){
+                int px=m->type_size+dir*(held?4:2);
+                m->type_size=px<20?20:px>36?36:px;
+            }else if(m->focus==1)m->type_space=8+4*cycle((m->type_space-8)/4,dir,3);
+            else m->type_margin=16+16*cycle((m->type_margin-16)/16,dir,3);
+        }else if(m->focus<2)m->focus++;
+        else if(book_apply_style((book_style_t){m->type_size,m->type_space,m->type_margin})){
+            m->view=READING;m->focus=0;m->book_save_at=m->now+1600u;
+        }
+        return;
+    }
+    if(m->view==BOOK_INFO){m->view=READING;m->focus=0;return;}
+    if(m->view==BOOK_LINKS){
+        unsigned n=book_links();
+        if(!n){m->focus=0;m->view=BOOK_MENU;return;}
+        if(!dir){
+            if(book_follow(m->focus)){m->view=READING;m->focus=0;m->book_save_at=m->now+1600u;}
+            else m->note=book_error()?book_error():"无法定位原书条目";
+        }else if(!held)m->focus=cycle(m->focus,dir,n);
+        else if(dir<0)m->focus=m->focus>BOOK_TOC_ROWS?m->focus-BOOK_TOC_ROWS:0;
+        else m->focus=m->focus+BOOK_TOC_ROWS>=n?n-1:m->focus+BOOK_TOC_ROWS;
+        return;
+    }
     if(m->view==BOOK_LIST){
         unsigned n=book_count();
         if(!n){leave(m);return;}
@@ -36,6 +61,13 @@ static void reading_input(model_t *m,button_t key)
     }
     if(m->view==READING){
         if(!dir){m->view=BOOK_MENU;m->focus=0;return;}
+        if(held && book_near_link(dir)){
+            m->book_save_at=m->now+1600u;return;
+        }
+        if(held && book_parts()>1 && book_sections() &&
+           (dir>0?book_page()==book_total():book_page()==1)){
+            book_turn_deferred(dir);m->book_save_at=m->now+1600u;return;
+        }
         if(held && book_sections() && !(book_partial_index() &&
             (book_page()>book_section(book_sections()-1,NULL) ||
              (dir>0 && book_page()==book_section(book_sections()-1,NULL))))){
@@ -77,10 +109,18 @@ static void reading_input(model_t *m,button_t key)
         else m->focus=m->focus+BOOK_TOC_ROWS>n?n:m->focus+BOOK_TOC_ROWS;
         return;
     }
-    unsigned extra=book_sections()?1u:0u;
-    if(dir)m->focus=cycle(m->focus,dir,6u+extra);
-    else switch(m->focus+(!extra && m->focus>=3u)){
-    case 0:book_resize_deferred();m->book_save_at=m->now+1600u;m->view=READING;break;
+    unsigned extra=book_sections()?1u:0u,native=book_links()?1u:0u;
+    if(dir){m->focus=cycle(m->focus,dir,7u+extra+native);return;}
+    if(native && m->focus==3){
+        m->view=BOOK_LINKS;m->focus=book_link_focus();return;
+    }
+    unsigned id=m->focus>=3?m->focus-native+!extra:m->focus;
+    switch(id){
+    case 0:{
+        book_style_t style=book_style();
+        m->type_size=style.size;m->type_space=style.space;m->type_margin=style.margin;
+        m->focus=0;m->view=BOOK_STYLE;break;
+    }
     case 1:m->note=book_mark()?"书签已保存":"无法写入书签";break;
     case 2:if(book_jump_deferred()){m->view=READING;m->book_save_at=m->now+1600u;}else m->note="暂无可用书签";break;
     case 3:
@@ -90,6 +130,10 @@ static void reading_input(model_t *m,button_t key)
         if(m->quick_pages){m->quick_pages=0;m->view=READING;}
         else{m->view=SPEED_PROMPT;m->quick_profile=QUICK_BALANCED;}
         break;
-    default:leave(m);break;
+    case 7:m->view=BOOK_INFO;m->focus=0;break;
+    default:
+        if(book_count()>1){book_close();m->focus=book_choice();m->view=BOOK_LIST;}
+        else leave(m);
+        break;
     }
 }

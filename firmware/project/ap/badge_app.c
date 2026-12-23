@@ -312,7 +312,7 @@ static void task(void *arg)
     /* Silent boot. Status LEDs are driven only by explicit operations. */
     if (!controls_start()) {BK_LOGE("ink","GPIO/input failed\r\n"); return;}
     sensors_start();
-    BK_LOGI("ink","INKCARD-BK7258 4.0.15 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
+    BK_LOGI("ink","INKCARD-BK7258 4.0.16 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
     net_init();
     if(!monitor_start())BK_LOGW("ink","BSEC unavailable, raw mode only\r\n");
     air_trim_t settings={.air_only=1u};
@@ -467,7 +467,8 @@ static void task(void *arg)
              * that CPU work as well. The standard vote is released on
              * BUSY or at the idle path, including a failed file load. */
             if(k==KEY_OK && app.page==BOOK_PAGE && (app.view==ROOT ||
-                (app.view==BOOK_MENU && app.focus==0)) && scan_power_ok(app.status&1u,app.mv))
+                app.view==BOOK_LIST || app.view==BOOK_LINKS || app.view==BOOK_SEEK ||
+                (app.view==BOOK_STYLE && app.focus==2)) && scan_power_ok(app.status&1u,app.mv))
                 render_clock(true);
             if(k==KEY_AUTO && app.page==STATUS_PAGE && app.view==ROOT &&
                scan_power_ok(app.status&1,app.mv) && !app.quick_pages && net_lab_open()) k=KEY_HOME;
@@ -850,6 +851,8 @@ static void task(void *arg)
                 }
                 if(!cable && (mode&EPD_BURST))mode|=awake_mode(online);
                 mode|=photo_role();
+                if(app.page==BOOK_PAGE && app.view==READING && !app.music &&
+                   !(mode&(EPD_CLEAN|EPD_RAPID)))mode|=EPD_PROSE;
                 if(app.page==ENV_PAGE && app.view==ROOT && !(mode&EPD_RAPID))
                     mode|=EPD_SENSOR;
                 if(maintenance_slot && eligible && base_ok && ((app.status&1u)!=0)==cable){

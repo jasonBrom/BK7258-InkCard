@@ -106,7 +106,7 @@ static void jacket_vectors(void)
 static void read_controls(void)
 {
     key(KEY_OK);assert(m.view==BOOK_MENU && book_sections());
-    key(KEY_PREV);key(KEY_PREV);key(KEY_OK);assert(m.view==SPEED_PROMPT);
+    key(KEY_PREV);key(KEY_PREV);key(KEY_PREV);key(KEY_OK);assert(m.view==SPEED_PROMPT);
     key(KEY_OK);assert(m.view==SPEED_PROMPT && !m.quick_pages);snap("book_prompt");
     key(KEY_BACK);assert(m.view==BOOK_MENU && m.focus==5);
     key(KEY_NEXT);key(KEY_OK);assert(m.view==ROOT && !book_total());
@@ -115,9 +115,15 @@ static void read_controls(void)
     for(int i=1;i<=17;i++){
         p+=sprintf(p,i==4?"## 标点与长篇「最特别的地方」，在哪里？%d\n":
                    i==5?"Chapter %d  A story of winter in the woods\n":"第%d章　雪中的脚印\n",i);
-        for(unsigned j=0;j<23;j++)p+=sprintf(p,"一条通往远山的路。%u\n",j);
+        if(i==1)p+=sprintf(p,"\n　　天刚亮，村口的石桥上就有了两行脚印。一行往东，另一行踩着它的边缘，转向河谷。\n"
+            "　　我站在桥头往下看。昨夜的雪把两岸铺得很平，只剩水中央露出一块青石。\n"
+            "　　风顺着河面吹过来，带着松木的气味。远处有人推开窗子，积雪簌簌地落在屋檐下。\n"
+            "　　我把围巾往上拉了拉，循着那行更浅的脚印，沿河向山里走去。\n　　过了第一道弯，树枝间响起几声短促的鸟鸣。一阵风吹来，细小的雪粒落在我的袖口。\n");
+        else for(unsigned j=0;j<23;j++)p+=sprintf(p,"一条通往远山的路。%u\n",j);
     }
     book_text=text;key(KEY_OK);assert(book_page()==1 && book_sections()==17);
+    snap("prose_default");key(KEY_OK);key(KEY_OK);key(KEY_NEXT);snap("prose_layout");
+    key(KEY_BACK);key(KEY_BACK);assert(m.view==READING && book_style().size==24);
     key(KEY_AUTO);assert(book_page()==2 && book_pending());
     key(KEY_SOUND);assert(book_page()==1);
     key(KEY_OK);for(int i=0;i<3;i++)key(KEY_NEXT);snap("book_tools");
@@ -184,6 +190,19 @@ static void read_controls(void)
     unsigned recent=0;
     assert(book_recent_page(7,&recent)==1 && recent>=1 && !book_recent_page(0,NULL));
     snap("books_resume");
+    extern unsigned fixture_windows,fixture_links;
+    fixture_windows=3;fixture_links=1;
+    key(KEY_OK);assert(m.view==READING && book_parts()==3 && book_links()==5 && book_sections());
+    key(KEY_AUTO);assert(book_part()==1 && book_page()>1);
+    unsigned held=book_page();
+    key(KEY_OK);for(int i=0;i<3;i++)key(KEY_NEXT);snap("publisher_tools");key(KEY_OK);
+    assert(m.view==BOOK_LINKS && m.focus==1);snap("publisher_toc");
+    key(KEY_NEXT);key(KEY_OK);assert(m.view==BOOK_LINKS && m.note && book_page()==held && book_part()==1);
+    key(KEY_NEXT);key(KEY_OK);assert(m.view==READING && book_part()==2 && book_page()==1);
+    key(KEY_AUTO);assert(book_part()==3 && book_page()==1);
+    key(KEY_SOUND);assert(book_part()==2 && book_page()==1);
+    key(KEY_BACK);assert(m.view==BOOK_LIST);
+    fixture_windows=fixture_links=0;
     key(KEY_BACK);assert(m.view==ROOT);
     fixture_books=0;
     app_media(&m);assert(!book_count());
@@ -555,7 +574,13 @@ int main(void)
     key(KEY_OK);assert(m.view==ROOT && book_error());snap("book_absent");
     book_text="第一章 天光\n\n山岚\n";book_close();app_media(&m);
     jacket_vectors();key(KEY_OK);snap("12book");
-    key(KEY_NEXT);snap("book_second");key(KEY_PREV);key(KEY_OK);snap("13tool");key(KEY_OK);snap("14large");
+    key(KEY_NEXT);snap("book_second");key(KEY_PREV);key(KEY_OK);snap("13tool");key(KEY_OK);
+    assert(m.view==BOOK_STYLE && m.type_size==24);
+    key(KEY_NEXT);snap("book_style");key(KEY_BACK);assert(m.view==BOOK_MENU && book_style().size==24);
+    key(KEY_PREV);key(KEY_OK);assert(m.view==BOOK_INFO);snap("book_info");key(KEY_OK);
+    key(KEY_OK);key(KEY_OK);key(KEY_AUTO);key(KEY_AUTO);
+    assert(m.type_size==32 && !book_large());key(KEY_OK);key(KEY_OK);key(KEY_OK);
+    assert(m.view==READING && book_large());snap("14large");
     key(KEY_NEXT);snap("large_second");key(KEY_NEXT);snap("large_last");
     read_controls();key(KEY_NEXT);assert(m.page==HUB_PAGE);key(KEY_OK);key(KEY_OK);assert(m.page==NOSE_PAGE);m.air.odor=(odor_view_t){.state=ODOR_DROP,.delta=-91,.limit=71,.events=2};
     {bool saved=m.air_only;m.air_only=true;snap("05nose");m.air_only=saved;}key(KEY_OK);snap("15menu");assert(m.focus==4);key(KEY_OK);

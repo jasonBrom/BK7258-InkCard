@@ -18,6 +18,8 @@
 
 打开[网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)，试试拖动卡片、切换相框、[打开书架](https://jasonbrom.github.io/BK7258-InkCard/#reader)或[玩一局熄灯时刻](https://jasonbrom.github.io/BK7258-InkCard/#games)。模拟预览使用示例读数。不登录账号、不接硬件也能用这些功能。
 
+**4.0.16** 可以在正文里连按两次中键，拿正在读的这页试字号、行距和边距。EPUB 支持跨段跳原书目录，带分页标记的 Word 和 Kindle 文字书可以跳到分页处。[看排版预览和按键说明](docs/reader.md#按自己的习惯排版)
+
 **4.0.15** 在安卓相册里加了[临时投屏](docs/frame.md#临时投屏)，不插 TF 卡也能发照片。传文件时可以留在相框或书架。新版 Windows 管理台和网页连接蓝牙后，选「快传到书架」即可分块传书。大部头建议用[分章 EPUB 或 UTF-8 文本](docs/reader.md#长篇怎么读)，读到哪一段就加载哪一段。
 
 **4.0.14** 在「功能」里加了[电脑副屏](docs/pc-monitor.md)。运行 Windows 小程序 InkMeter，就能在卡片上看 CPU、显卡、内存、磁盘和网络。安卓端可[按已知高度或手机卫星定位校准海拔](docs/altitude.md)。

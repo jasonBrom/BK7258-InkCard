@@ -150,29 +150,127 @@ static void book_seek_view(void)
     row(642,"向下长拨",s->part_pick?"选中末段":"选中末页");
     hints(s->place==1?"中键确认":"中键下一位","长按取消");
 }
+static void book_running_head(void)
+{
+    char title[BOOK_LINE_CAP];
+    bool chapter=book_running_title(title);
+    box(28,26,4,22);
+    text_box(46,37,chapter?title:book_name(),22,0,true,364);
+    if(book_marked_here()){
+        box(427,20,20,23);
+        for(int i=0;i<10;i++){box(427,43+i,10-i,1);box(437+i,43+i,10-i,1);}
+    }else{
+        box(429,23,16,2);box(429,25,2,21);box(443,25,2,21);
+        for(int i=0;i<7;i++){box(429+i,45-i,2,2);box(443-i,45-i,2,2);}
+    }
+    box(28,65,424,1);
+}
+static void book_running_foot(const char *pages)
+{
+    char label[44];
+    unsigned progress=book_progress();
+    box(28,736,424,1);
+    int done=(int)(424ull*book_page()/(book_total()?book_total():1));
+    if(done)box(28,734,done,4);
+    if(book_error()){text_box(28,766,book_error(),22,0,true,424);return;}
+    if(book_parts()>1)snprintf(label,sizeof label,"本段 %u%%",progress);
+    else if(book_page()==book_total() && book_total())strcpy(label,"全书完");
+    else snprintf(label,sizeof label,"%s   %u%%",book_list_kind(book_choice()),progress);
+    pair_text(28,452,766,label,22,pages,22,true);
+}
+static book_style_t draft_style(void)
+{
+    return (book_style_t){s->type_size,s->type_space,s->type_margin};
+}
+static void sample_line(unsigned i,const char *line)
+{
+    book_style_t style=draft_style();
+    prose_row(235+((int)i-1)*(int)book_pitch(style),line,style);
+}
+static void book_style_view(void)
+{
+    book_style_t st=draft_style();
+    if(st.size<20 || st.size>36 || st.margin>48 || st.space>16){header("阅读排版");return;}
+    char t[48];
+    header("阅读排版");
+    snprintf(t,sizeof t,"每页 %u 行",book_rows(st));
+    eyebrow(116,"正文预览",t);
+    book_preview_lines(st,sample_line);
+    box(24,334,432,2);
+    snprintf(t,sizeof t,"%u px",st.size);field_choice(391,62,0,"字号",t);
+    snprintf(t,sizeof t,"%u px",st.space);field_choice(480,62,1,"行间留白",t);
+    snprintf(t,sizeof t,"%u px",st.margin);field_choice(569,62,2,"左右边距",t);
+    center(673,s->focus==2?"按下应用，按书保存":"上下调整，按下进入下一项",24);
+    hints(s->focus==2?"中键应用":"中键下一项","长按取消");
+}
+static void book_info_view(void)
+{
+    const book_card_t *b=book_card();
+    char t[48];
+    header("书籍信息");
+    eyebrow(116,book_list_kind(book_choice()),book_has_mark()?"已存书签":"尚无书签");
+    book_miniature(240,287,282,260,b,book_choice());
+    shelf_caption(book_name(),470);
+    text_box(240,534,*b->author?b->author:"作者未标注",24,1,true,420);
+    box(24,573,432,1);
+    snprintf(t,sizeof t,"%u / %u",book_page(),book_total());
+    pair_text(28,452,614,book_parts()>1?"本段页码":"页码",24,t,24,true);
+    if(book_parts()>1)snprintf(t,sizeof t,"%u / %u",book_part(),book_parts());
+    else snprintf(t,sizeof t,"%u KiB",(b->bytes+1023u)/1024u);
+    pair_text(28,452,680,book_parts()>1?"文件分段":"文件大小",24,t,24,true);
+    hints("按下继续阅读","长按返回");
+}
+static void book_links_view(void)
+{
+    unsigned n=book_links(),first=s->focus/BOOK_TOC_ROWS*BOOK_TOC_ROWS;
+    char t[40],name[BOOK_LINE_CAP];
+    header(book_from_publisher()?"原书目录":"原书分页");
+    snprintf(t,sizeof t,book_links_cut()?"前 %u 项":"共 %u 项",n);
+    eyebrow(116,book_list_kind(book_choice()),t);
+    for(unsigned i=first;i<n && i<first+BOOK_TOC_ROWS;i++){
+        int y=181+(int)(i-first)*80;
+        unsigned part=book_link(i,name);
+        bool hi=i==s->focus;
+        snprintf(t,sizeof t,"%02u",i+1);
+        if(hi)tab(24,y-22,66,46,9);
+        put(56,y,t,24,1,!hi);
+        text_box(104,y,name,24,0,true,book_parts()>1?262:346);
+        if(book_parts()>1){snprintf(t,sizeof t,"%u",part);put(452,y,t,22,2,true);}
+    }
+    box(24,633,432,1);book_link(s->focus,name);
+    text_box(28,680,s->note?s->note:name,24,0,true,424);
+    hints("长拨跨六项  按下定位","长按返回");
+}
 static void book_options_view(const char *pages)
 {
-    char info[60];
+    char info[60];unsigned i=0;
     header("阅读工具");
-    eyebrow(117,book_name(),pages);
-    unsigned extra=book_sections()?1u:0u;
-    int step=extra?69:80,ht=extra?62:72,y=184;
-    field_choice(y,ht,0,book_large()?"切换标准字":"切换大字","字号");
-    field_choice(y+step,ht,1,"保存书签","此页");
-    field_choice(y+2*step,ht,2,"跳转书签","定位");
-    if(extra){
-        snprintf(info,sizeof info,book_partial_index()?"前 %u 项":"%u 项",book_sections());
-        field_choice(y+3*step,ht,3,"章节目录",info);
+    eyebrow(114,book_name(),pages);
+    unsigned count=7u+!!book_sections()+!!book_links();
+    int step=500/(int)count;
+#define OPTION(name,detail) do {field_choice(162+(int)i*step,step-6,i,name,detail);++i;}while(0)
+    snprintf(info,sizeof info,"%u px",book_style().size);
+    OPTION("字号与排版",info);
+    OPTION("保存书签",book_marked_here()?"已标记":"此页");
+    OPTION("跳转书签",book_has_mark()?"定位":"暂无");
+    if(book_links()){
+        snprintf(info,sizeof info,"%u 项",book_links());
+        OPTION(book_from_publisher()?"原书目录":"原书分页",info);
     }
-    field_choice(y+(3+extra)*step,ht,3+extra,book_parts()>1?"分段与页码":"指定页码","定位");
-    field_choice(y+(4+extra)*step,ht,4+extra,s->quick_pages?"恢复标准刷新":"短时速刷",s->quick_pages?"关闭":"需确认");
-    field_choice(y+(5+extra)*step,ht,5+extra,"返回书架","退出");
-    if(book_parts()>1 && !s->note){
+    if(book_sections()){
+        snprintf(info,sizeof info,book_partial_index()?"前 %u 项":"%u 项",book_sections());
+        OPTION(book_parts()>1?"本段目录":"章节目录",info);
+    }
+    OPTION(book_parts()>1?"分段与页码":"指定页码","定位");
+    OPTION(s->quick_pages?"恢复标准刷新":"短时速刷",s->quick_pages?"关闭":"需确认");
+    OPTION("返回书架","退出");
+    OPTION("书籍信息",book_list_kind(book_choice()));
+#undef OPTION
+    if(s->note)center(676,s->note,24);
+    else if(book_parts()>1){
         snprintf(info,sizeof info,"分段 %u / %u",book_part(),book_parts());
-        center(678,info,24);
-    }else if(book_extra_count() && !s->note){
-        snprintf(info,sizeof info,"已补 %u 字  %s",book_extra_count(),extra?"长拨跨章节":"长拨翻十页");
-        center(678,info,24);
-    }else center(678,s->note?s->note:extra?"阅读时长拨可跨章节":"阅读时长拨可翻十页",24);
+        center(676,info,24);
+    }else if(book_links())center(676,book_from_publisher()?"阅读时长拨跨原书章节":"阅读时长拨跳到分页处",24);
+    else center(676,book_sections()?"阅读时长拨可跨章节":"阅读时长拨可翻十页",24);
     hints("上下选择  按下确认","长按返回");
 }

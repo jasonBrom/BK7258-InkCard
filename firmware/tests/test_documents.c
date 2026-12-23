@@ -77,6 +77,30 @@ int main(int argc,char **argv)
     doc_kind_t kind=doc_format(argv[1]);
     assert(kind && *doc_label(kind));
     document_t doc;
+    if(!strcmp(argv[2],"navigation")){
+        unsigned parts=1;
+        for(unsigned k=0;k<parts;k++){
+            doc_window_t w={.index=k};
+            assert(doc_window(&src,kind,&w,&doc)==DOC_OK);
+            parts=w.count;
+            assert(doc.link_count<=DOC_LINK_MAX);
+            printf("%u:%u:%u:%s:%s\n",k,doc.link_count,doc.link_cut,doc.title,doc.author);
+            for(unsigned i=0;i<doc.link_count;i++){
+                doc_link_t *item=doc.links+i;
+                assert(item->part<parts);
+                const char *at="-";
+                if(item->offset!=UINT32_MAX){
+                    assert(item->part==k && item->offset<=doc.length);
+                    at=(const char *)doc.text+item->offset; /* Headings have a private two-byte prefix. */
+                    while(*at=='\n'||*at=='\r')at++;
+                    if(!strncmp(at,"# ",2))at+=2;
+                }
+                printf("%u:%s:%s:%c\n",item->part,item->label,item->fragment,*at?*at:'?');
+            }
+            doc_release(&doc);
+        }
+        assert(!fclose(file.f));return 0;
+    }
     if(!strcmp(argv[2],"windows")){
         FILE *joined=fopen("joined.bin","wb");
         assert(joined);

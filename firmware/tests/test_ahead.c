@@ -36,7 +36,7 @@ static void prepare(unsigned limit)
     bool pending=book_pending();
     memcpy(copy,f,sizeof f);
     while(i<limit && ahead.building){
-        assert(i<16);i++;
+        assert(i<24);i++;
         bool more=ui_ahead_step();assert(more==ahead.building);
         assert(!memcmp(copy,f,sizeof f));
         assert(book_page()==page && book_total()==total && pending==book_pending());
@@ -112,6 +112,18 @@ int main(void)
     assert(!ahead.page && !ahead.building && !ahead.ready);
     book_close();
     assert(cold>=55 && partial>=9);
+    state.view=READING;make_book(327);
+    for(unsigned size=20;size<=36;size+=2)
+    for(unsigned gap=8;gap<=16;gap+=4)
+    for(unsigned margin=16;margin<=48;margin+=16){
+        book_style_t s={size,gap,margin};
+        assert(book_apply_style(s));
+        compare_body();prepare(24);assert(ahead.ready);
+        book_turn_deferred(1);compare_body();
+        book_turn_deferred(-1);ui_ahead_stop();
+    }
+    book_close();
+    puts("PASS 81 layouts with byte-identical direct and speculative raster");
     printf("PASS %u identical full frames, %u pre-rendered pages, %u interrupted, fresh header, "
            "both sizes, reverse, CRC, reopen, detach, low memory and no speculative writes\n",pairs,cold,partial);
 }

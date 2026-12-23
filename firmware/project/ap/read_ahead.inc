@@ -2,7 +2,7 @@
  * scans the current page or the reader is idle. Only the UI task enters
  * this code. Header, battery, page number and errors are drawn live.
  * There are no TF accesses, confirmations, event consumption or writes. */
-enum { AHEAD_FIRST=96*60,AHEAD_USED=(720-96)*60 };
+enum { AHEAD_FIRST=80*60,AHEAD_USED=(720-80)*60 };
 static struct {
     uint8_t *page;
     book_plan_t next;

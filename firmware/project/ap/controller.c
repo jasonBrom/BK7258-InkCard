@@ -143,12 +143,15 @@ static void back(model_t *m)
         break;
     case BOOK_LIST:leave(m);break;
     case BOOK_MENU: m->view=READING; break;
+    case BOOK_STYLE:m->view=BOOK_MENU;m->focus=0;break;
+    case BOOK_LINKS:m->view=BOOK_MENU;m->focus=3;break;
+    case BOOK_INFO:m->view=BOOK_MENU;m->focus=6u+!!book_sections()+!!book_links();break;
     case BOOK_SEEK:
         if(book_sections() && m->focus==0){m->view=BOOK_CONTENTS;break;}
-        m->focus=book_sections()?4u:3u;m->view=BOOK_MENU;break;
-    case BOOK_CONTENTS: m->view=BOOK_MENU;m->focus=3;break;
+        m->focus=3u+!!book_sections()+!!book_links();m->view=BOOK_MENU;break;
+    case BOOK_CONTENTS: m->view=BOOK_MENU;m->focus=3u+!!book_links();break;
     case SPEED_PROMPT:
-        if(m->page==BOOK_PAGE && !m->book_speed_cover){m->focus=book_sections()?5u:4u;m->view=BOOK_MENU;}
+        if(m->page==BOOK_PAGE && !m->book_speed_cover){m->focus=4u+!!book_sections()+!!book_links();m->view=BOOK_MENU;}
         else if(m->speed_from_options){
             m->view=DISPLAY_OPTIONS;m->speed_from_options=false;
         }else leave(m);
@@ -379,7 +382,8 @@ void app_input(model_t *m,button_t key,bool can_confirm)
         return;
     }
     if(key==KEY_HOP)return;
-    if(m->view==BOOK_LIST || m->view==READING || m->view==BOOK_MENU || m->view==BOOK_CONTENTS || m->view==BOOK_SEEK){
+    if(m->view==BOOK_LIST || m->view==READING || m->view==BOOK_MENU || m->view==BOOK_CONTENTS || m->view==BOOK_SEEK ||
+       m->view==BOOK_STYLE || m->view==BOOK_LINKS || m->view==BOOK_INFO){
         reading_input(m,key);return;
     }
     if(m->view==TAG || m->view==TAG_DETAIL || m->view==TAG_WRITE || m->view==TAG_RESULT){
@@ -519,7 +523,7 @@ void app_input(model_t *m,button_t key,bool can_confirm)
         if (dir) m->photo=cycle(m->photo,dir,m->photo_count);
         else m->view=ROOT;
         break;
-    case BOOK_LIST:case READING:case BOOK_MENU:case BOOK_CONTENTS:case BOOK_SEEK:break;
+    case BOOK_LIST:case READING:case BOOK_MENU:case BOOK_CONTENTS:case BOOK_SEEK:case BOOK_STYLE:case BOOK_LINKS:case BOOK_INFO:break;
     case SMELL_MENU:
         if (dir) m->focus=cycle(m->focus,dir,6);
         else if(m->focus==4 || m->focus==5){

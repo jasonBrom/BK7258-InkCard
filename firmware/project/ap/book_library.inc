@@ -89,6 +89,8 @@ static const char *load_document(void)
     const char *error=prepare_text((char*)d.text,d.length);
     d.text=NULL; /* prepare_text consumes the allocation, including on error. */
     if(!error){
+        reader.links=d.links;d.links=NULL;
+        reader.link_count=d.link_count;reader.link_cut=d.link_cut;
         card_clear_art();
         if(*d.title){
             strcpy(front.title,d.title);

@@ -59,8 +59,8 @@ static bool native_letter(int x,int y,unsigned c,int size,bool black)
         if(c<128)w/=2;
         ink(x,y,p,w,h,w,h,black);return true;
     }
-    if(reading_body && size==32 && c>=128 && (p=large_prose(c))!=NULL){
-        ink(x,y,p,w,h,w,h,black);return true;
+    if(reading_body && size>=30 && c>=128 && (p=large_prose(c))!=NULL){
+        ink(x,y,p,32,32,w,h,black);return true;
     }
     if(c>=32 && c<127){
         unsigned i=c-32;
@@ -73,6 +73,11 @@ static bool native_letter(int x,int y,unsigned c,int size,bool black)
         case 24:face=&latin24;break;
         case 32:face=&latin32;break;
         default:
+            if(reading_body){
+                if(size<28)latin_ink(x,y,&latin24,i,24,size,black);
+                else latin_ink(x,y,&latin32,i,32,size,black);
+                return true;
+            }
             if(size<=32)return false;
             if(size==44 && strchr("0123456789.-+/%",c)){
                 const char *digits="0123456789.-+/%";
@@ -161,8 +166,8 @@ static void text_box(int x,int y,const char *str,int size,int align,bool black,i
     /* Fit to a real strike, including 22px. Do not drop ideograph
      * strokes by thinning a 24px tile to an arbitrary 18 or 19px. */
     if(size<20)size=20;
-    if(size>20 && size<32)size=size>=28?28:size>=24?24:22;
-    if(size>32 && size<40)size=size>=36?36:32;
+    if(!reading_body && size>20 && size<32)size=size>=28?28:size>=24?24:22;
+    if(!reading_body && size>32 && size<40)size=size>=36?36:32;
     int w=width(str,size);
     while(w>space && size>20){
         size=size>40?40:size>36?36:size>32?32:size==32?28:size==28?24:size>22?22:20;

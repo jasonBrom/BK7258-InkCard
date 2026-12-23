@@ -325,6 +325,34 @@ static void sparse_interrupts(void)
 /* Pass the actual cached UI snapshots through the SPI parser and its
  * independent, native-coordinate panel. A framebuffer comparison alone
  * would miss a bad window, stale previous plane or wrong activation. */
+static void prose_turns_test(void)
+{
+    const unsigned book=EPD_BURST|EPD_USB_CACHE|EPD_USB_READ|EPD_PROSE;
+    allow_narrow=true;simulate_busy=820;no_cache=false;
+    memset(fb,255,sizeof fb);
+    assert(epd_present(fb,book|EPD_CLEAN));
+    memset(fb+480*12,0,3*480);
+    memset(fb+480*16,0,3*480);
+    assert(epd_present(fb,book) && !epd_last_full());compare();
+    unsigned b=payload,n=activations;
+    assert(epd_idle_sync(tick)==60);tick+=60;
+    assert(epd_idle_sync(tick)==10);tick+=10;
+    assert(epd_idle_sync(tick)==UINT32_MAX);
+    assert(payload-b==2*6*480 && activations==n);
+    assert(!memcmp(ram[0],glass,sizeof glass) && !memcmp(ram[1],glass,sizeof glass));
+    memset(fb,255,sizeof fb);
+    assert(epd_present(fb,book|EPD_CLEAN));
+    for(unsigned i=1;i<=12;i++){
+        tick+=6000;
+        memset(fb+480*12,(i&1u)?0:255,480*32);
+        n=activations;
+        assert(epd_present(fb,book) && epd_last_full()==(i==12));
+        assert(activations==n+1);compare();
+        assert(epd_present(fb,book) && activations==n+1);
+    }
+    epd_service(tick,true);allow_narrow=false;
+    puts("PASS prose mirror leading skipped, both RAM planes, duplicate, work budget and one stock drive per turn");
+}
 static void snapshot(const char *file)
 {
     FILE *f=fopen(file,"rb");
@@ -421,7 +449,7 @@ int main(int argc,char **argv)
     fb[41]^=2;
     assert(epd_present(fb,sensor) && mode==0xf7);compare();
     epd_service(tick,true);
-    split_columns();preview();idle_stripes();sparse_interrupts();shelf_lease();
+    split_columns();preview();idle_stripes();sparse_interrupts();shelf_lease();prose_turns_test();
     assert(!busy_bytes && !wrong_origin && !no_arm);
     puts("PASS stock display range, re-arm, delayed rise, one-tick low glitches, idle BUSY, clock wrap and recovery");
     return 0;

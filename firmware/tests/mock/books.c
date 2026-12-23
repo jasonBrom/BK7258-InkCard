@@ -4,9 +4,9 @@
 #include "photo_files.h"
 #include <string.h>
 #include <stdlib.h>
+#include <assert.h>
 #ifdef INK_STORY_FRAMES
 #include <stdio.h>
-#include <assert.h>
 /* Built only by story_frames.py, in its private extraction directory. */
 static void extracted(const char *path,void *data,size_t n)
 {
@@ -27,7 +27,7 @@ static doc_result_t from_story(document_t *out,bool body)
     return DOC_OK;
 }
 #endif
-unsigned fixture_books,fixture_windows;
+unsigned fixture_books,fixture_windows,fixture_links;
 unsigned originals_scan(uint8_t *ids,unsigned cap){(void)ids;(void)cap;return 0;}
 const char *original_name(unsigned id){(void)id;return "夏日的尽头，走过一条漫长的山路去看晚霞";}
 bool original_load(unsigned id,photo_light_t *out)
@@ -91,6 +91,21 @@ doc_result_t storage_window(const book_item_t *item,doc_window_t *window,documen
         out->length=3000;
         out->text=malloc(out->length+1);
         memset(out->text,'A'+window->index,out->length);out->text[out->length]=0;
+        if(fixture_links){
+            memcpy(out->text,"# A\n",4);
+            const char *names[]={"山路","林中小屋","断开的锚点","夜航","归途"};
+            unsigned parts[]={0,0,1,1,2};
+            unsigned pos[]={0,1400,2999,0,0};
+            out->text[2999]='\n';
+            out->link_count=5;out->links=calloc(5,sizeof(doc_link_t));assert(out->links);
+            for(unsigned i=0;i<5;i++){
+                doc_link_t *v=out->links+i;
+                v->member=parts[i]+1u;v->part=(uint16_t)parts[i];
+                v->offset=parts[i]==window->index?pos[i]:UINT32_MAX;
+                v->fragment[0]=(char)('a'+i);
+                strcpy(v->label,names[i]);
+            }
+        }
         return DOC_OK;
     }
     window->count=1;
@@ -113,4 +128,4 @@ doc_result_t storage_document(const book_item_t *item,document_t *out)
 bool storage_same_book(const book_item_t *item){(void)item;return true;}
 const char *doc_label(doc_kind_t kind){return kind==DOC_AZW3?"AZW3":kind==DOC_EPUB?"EPUB":"TXT";}
 const char *doc_message(doc_result_t r){(void)r;return "书籍读取失败";}
-void doc_release(document_t *doc){free(doc->text);free(doc->cover);}
+void doc_release(document_t *doc){free(doc->text);free(doc->cover);free(doc->links);}

@@ -31,7 +31,8 @@ static inline unsigned awake_mode(bool online)
     if(!online || (app.status&1u) || app.music || app.hp_pending ||
        app.sensor_owned || app.sulfur_auto || !scan_power_ok(false,app.mv))return 0;
     if(app.page==BOOK_PAGE && (app.view==READING || app.view==BOOK_MENU ||
-        app.view==BOOK_CONTENTS || app.view==BOOK_SEEK))return EPD_AWAKE_READ;
+        app.view==BOOK_CONTENTS || app.view==BOOK_SEEK || app.view==BOOK_STYLE ||
+        app.view==BOOK_LINKS || app.view==BOOK_INFO))return EPD_AWAKE_READ;
     if(app.page==VOICE_PAGE && app.view==ROOT && !app.bridge &&
        (app.voice==VOICE_THINKING || app.voice==VOICE_TEXT || app.voice==VOICE_PLAYING))
         return EPD_AWAKE_CHAT;
@@ -58,7 +59,8 @@ static unsigned paint_mode(bool interactive)
     if(app.page==GAME_PAGE)return EPD_BURST;
     if(app.music || app.hp_pending || app.sensor_owned || app.sulfur_auto)return 0;
     bool book=app.page==BOOK_PAGE && (app.view==READING || app.view==BOOK_CONTENTS ||
-        app.view==BOOK_SEEK || app.view==BOOK_MENU);
+        app.view==BOOK_SEEK || app.view==BOOK_MENU || app.view==BOOK_STYLE ||
+        app.view==BOOK_LINKS || app.view==BOOK_INFO);
     if(book && (app.status&1u))
         return EPD_USB_CACHE|EPD_USB_READ|(app.quick_pages?quick_mode(true):EPD_BURST);
     if(app.quick_pages && !approval_screen()){

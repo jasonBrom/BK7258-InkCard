@@ -41,6 +41,7 @@ const char *doc_message(doc_result_t code)
 void doc_release(document_t *doc)
 {
     if(doc->text)doc_free(doc->text);
+    if(doc->links)doc_free(doc->links);
     if(doc->cover)doc_free(doc->cover);
     memset(doc,0,sizeof *doc);
 }
@@ -81,6 +82,21 @@ bool extend_text(builder_t *b,const void *p,unsigned n)
         d->text[d->length]=0;
     }
     return true;
+}
+doc_link_t *doc_new_link(builder_t *b)
+{
+    document_t *d=b->out;
+    if(b->preview || d->link_cut)return NULL;
+    if(d->link_count>=DOC_LINK_MAX){d->link_cut=true;return NULL;}
+    if(!(d->link_count%16u)){
+        void *next=doc_realloc(d->links,(d->link_count+16u)*sizeof(doc_link_t));
+        if(!next){d->link_cut=true;return NULL;}
+        d->links=next;
+    }
+    doc_link_t *entry=d->links+d->link_count++;
+    memset(entry,0,sizeof *entry);
+    entry->part=UINT16_MAX;entry->offset=UINT32_MAX;
+    return entry;
 }
 void paragraph(builder_t *b)
 {
@@ -295,6 +311,8 @@ doc_result_t doc_window(const doc_source_t *src,doc_kind_t format,doc_window_t *
     if(!ok && !b.error)b.error=DOC_DAMAGED;
     if(!b.error && !out->length)b.error=DOC_EMPTY;
     if(!b.error && !valid_utf8(out->text,out->length))b.error=DOC_ENCODING;
+    if(!b.error && format!=DOC_EPUB && out->link_count &&
+       out->links[out->link_count-1].offset>=out->length)--out->link_count;
     if(b.error)doc_release(out);
     return b.error;
 }

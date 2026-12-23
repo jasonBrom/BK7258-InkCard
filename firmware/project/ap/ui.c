@@ -471,15 +471,20 @@ static void assistant(void)
     if(v!=VOICE_DONE)center(684,"向下长拨  语音转文字",24);
     footer(button);
 }
+static void prose_row(int y,const char *line,book_style_t style)
+{
+    reading_body=true;
+    int span=book_columns(style)*style.size/2;
+    text_box((480-span)/2,y,line,style.size,0,true,span);
+    reading_body=false;
+}
 static void draw_book_line(unsigned page,unsigned row_no,const char *text)
 {
-    int size=book_large()?32:24;
     (void)page;
-    reading_body=true;
-    /* Align both sizes to 8-row windows. Leave two white tiles of
-     * leading untouched on dense, consecutive page turns. */
-    put(32,(book_large()?120:108)+row_no*(book_large()?48:40),text,size,0,true);
-    reading_body=false;
+    book_style_t style=book_style();
+    unsigned pitch=book_pitch(style);
+    int y=400-(int)((book_rows(style)-1)*pitch)/2+(int)(row_no*pitch);
+    prose_row(y,text,style);
 }
 static void draw_line(unsigned row_no,const char *text)
 {
@@ -490,16 +495,19 @@ static void draw_line(unsigned row_no,const char *text)
 static void reader(void)
 {
     if(s->view==BOOK_LIST){library_view();return;}
+    if(s->view==BOOK_STYLE){book_style_view();return;}
+    if(s->view==BOOK_LINKS){book_links_view();return;}
+    if(s->view==BOOK_INFO){book_info_view();return;}
     if(s->view==BOOK_CONTENTS){book_contents_view();return;}
     if(s->view==BOOK_SEEK){book_seek_view();return;}
     char t[48];
     if(book_parts()>1)snprintf(t,sizeof t,"%u/%u  ·  %u/%u",book_part(),book_parts(),book_page(),book_total());
     else snprintf(t,sizeof t,"%u / %u",book_page(),book_total());
     if(s->view==READING){
-        header(book_name());
+        book_running_head();
         if(!ahead_copy())book_lines(draw_line);
         ahead_plan();
-        hints(book_error()?book_error():"上下翻页  按下工具",t);
+        book_running_foot(t);
     }else book_options_view(t);
 }
 static void spectrum(void)
@@ -765,7 +773,7 @@ static void connection(void)
         row(433,"TF 卡",!(s->status&8)?"未插卡":card_no_reply()?"卡未响应":s->tf==0?"日志正常":s->tf<0?"待写入":"写入异常");
         row(509,"小智助手",s->bridge?"语音桥":"官网直连");
         row(585,s->player_ip[0]?"点歌地址":"无线网络",s->player_ip[0]?s->player_ip:wifi_name());
-        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.15",24,true);
+        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.16",24,true);
         hints("按下查看六轴","下拨测麦克风");
     } else if(s->view==MIC_CHECK){
         const mic_meter_t *m=&s->meter;

@@ -23,7 +23,7 @@ typedef struct {
     unsigned capacity;
     doc_result_t error;
     bool pending_space,heading,preview;
-    unsigned preview_left;
+    unsigned preview_left,member;
 } builder_t;
 static inline unsigned be16(const byte *p){return ((unsigned)p[0]<<8)|p[1];}
 static inline uint32_t be32(const byte *p){return ((uint32_t)be16(p)<<16)|be16(p+2);}
@@ -46,6 +46,7 @@ bool fetch(builder_t *b,unsigned offset,void *dst,unsigned n);
 byte *allocate(builder_t *b,unsigned n);
 bool extend_text(builder_t *b,const void *p,unsigned n);
 void paragraph(builder_t *b);
+doc_link_t *doc_new_link(builder_t *b);
 bool plain(builder_t *b,const byte *data,unsigned n);
 bool valid_utf8(const byte *p,unsigned n);
 unsigned encode_utf8(byte *dst,uint32_t cp);

@@ -123,8 +123,48 @@ def windows(folder):
     data['pkg.opf']=f'<package><manifest>{manifest}</manifest><spine>{spine}</spine></package>'
     assert joined('long.epub',archive(data)).decode().splitlines()==expected
 
+def navigation(folder):
+    def inspect(suffix,data):
+        path=folder/('links.'+suffix)
+        path.write_bytes(data)
+        return subprocess.check_output([folder/'reader',path,'navigation'],
+                                       cwd=folder,timeout=25).decode().splitlines()
+    def make(nav,kind):
+        tag='properties="nav" media-type="application/xhtml+xml"' if kind=='html' else 'media-type="application/x-dtbncx+xml"'
+        return archive({
+            'mimetype':'application/epub+zip',
+            'META-INF/container.xml':'<container><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+            'book.opf':f'<package><manifest><item id="toc" href="toc/menu.{kind}" {tag}/>'
+                       '<item id="first" href="text/a.xhtml" media-type="application/xhtml+xml"/>'
+                       '<item id="last" href="text/b.xhtml" media-type="application/xhtml+xml"/>'
+                       '</manifest><spine toc="toc"><itemref idref="first"/><itemref idref="last"/></spine></package>',
+            f'toc/menu.{kind}':nav,
+            'text/a.xhtml':'<html><body><p>A'+('z'*196608)+'</p></body></html>',
+            'text/b.xhtml':'<html><body><p>X</p><h2 id="s2">B end</h2></body></html>'})
+    html='<nav epub:type="toc"><ol><li><a href="../text/a.xhtml">开篇</a></li><li><a href="../text/b.xhtml#s%32"><span>尾声</span></a></li><li><a href="https://example.org/">ignore</a></li></ol></nav>'
+    ncx='<ncx><navMap><navPoint><navLabel><text>开篇</text></navLabel><content src="../text/a.xhtml"/><navPoint><navLabel><text>尾声</text></navLabel><content src="../text/b.xhtml#s2"/></navPoint></navPoint></navMap></ncx>'
+    for body,kind in [(html,'html'),(ncx,'ncx')]:
+        r=inspect('epub',make(body,kind))
+        assert r[1:3]==['0:开篇::A','1:尾声:s2:-'] and r[4:]==['0:开篇::-','1:尾声:s2:B'],r
+    assert inspect('epub',make('<nav>','html'))==['0:0:0::','1:0:0::']
+    assert inspect('epub',make(html.replace('s%32','bad'),'html'))[-1]=='1:尾声:bad:-'
+    many='<nav role="doc-toc">'+'<a href="../text/a.xhtml">A</a>'*390+'</nav>'
+    assert inspect('epub',make(many,'html'))[0]=='0:384:1::'
+    r=inspect('docx',archive({'docProps/core.xml':'<cp:coreProperties><dc:title>手记</dc:title><dc:creator>林</dc:creator></cp:coreProperties>',
+        'word/document.xml':'<w:document><w:body><w:p><w:t>A</w:t><w:br w:type="page"/><w:t>B</w:t></w:p></w:body></w:document>'}))
+    assert r==['0:1:0:手记:林','0:::B'],r
+    for suffix,version in [('mobi',6),('azw3',8)]:
+        r=inspect(suffix,palm(b'<html><body>A<mbp:pagebreak/>B</body></html>',version=version))
+        assert r[1:]==['0:::B'],r
+    r=inspect('html','<html><head><title>雨</title><meta name="author" content="夏"/></head><body>A</body></html>'.encode())
+    assert r==['0:0:0:雨:夏'],r
+    r=inspect('fb2',b'<FictionBook><description><title-info><author><first-name>L</first-name><last-name>Xu</last-name></author></title-info></description><body><p>A</p></body></FictionBook>')
+    assert r==['0:0:0::L Xu'],r
+    print('PASS EPUB 2/3 multi-window navigation, broken targets and cap, DOCX, Kindle breaks, HTML and FB2 metadata')
+
 def run(folder):
     windows(folder)
+    navigation(folder)
     count=0
     def read(suffix,data,*,error=0,interrupt=False,layout=(0,0)):
         nonlocal count

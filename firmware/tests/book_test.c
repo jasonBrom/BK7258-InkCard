@@ -152,7 +152,7 @@ static void contents(void)
     assert(book_section(5,title)==1 && !strcmp(title,"cHAPTER iv. END"));
     assert(book_section(7,title)==1 && !strcmp(title,"第 １２ 回 湖畔"));
     assert(book_section(8,title) && !strcmp(title,"第十三節 路"));
-    assert(book_section(9,title) && strlen(title)==66);
+    assert(book_section(9,title) && strlen(title)==((BOOK_LINE_CAP-1)/3)*3);
     assert(!book_section(11,title) && !title[0]);
     assert(book_first_section(1)==0 && book_first_section(book_total()+1)==11);
     unsigned n=book_total();
@@ -383,6 +383,25 @@ int main(void)
     puts("PASS book turn coalescing, idle checkpoint, exit and card-swap invalidation");
     contents();
     keep_titles();
+    static char paragraphs[12000];
+    for(unsigned i=0;i<180;i++)strcat(paragraphs,"细调字号与边距 abc 中文测试 123\n");
+    open_text(paragraphs);
+    assert(!book_apply_style((book_style_t){21,12,16}));
+    assert(!book_apply_style((book_style_t){20,16,80}));
+    book_turn(1);assert(book_mark());
+    for(unsigned size=20;size<=36;size+=2)
+    for(unsigned gap=8;gap<=16;gap+=4)
+    for(unsigned margin=16;margin<=48;margin+=16){
+        book_style_t style={size,gap,margin};
+        assert(book_apply_style(style) && book_jump() && book_flush());
+        unsigned page=book_page(),total=book_total();
+        book_close();open_text(paragraphs);
+        book_style_t saved=book_style();
+        assert(saved.size==size && saved.space==gap && saved.margin==margin);
+        assert(book_has_mark() && book_page()==page && book_total()==total);
+    }
+    book_close();
+    puts("PASS 81 persistent layouts with progress and bookmark");
     puts("PASS book: UTF-8, BOM, CRLF, line widths, resize, CRC, bookmarks, hot removal, 2 MiB");
     return 0;
 }

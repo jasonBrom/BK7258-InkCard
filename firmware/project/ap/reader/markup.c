@@ -207,18 +207,48 @@ static bool block(slice_t name)
         tag_is(name,"tr") || tag_is(name,"figcaption") || tag_is(name,"dt") || tag_is(name,"dd") ||
         tag_is(name,"subtitle") || tag_is(name,"v") || tag_is(name,"empty-line");
 }
+/* Resolve IDs against the current spine member, including inline anchors.
+ * Never match a duplicate ID from another chapter or follow external links. */
+static void note_id(builder_t *b,tag_t tag)
+{
+    if(!b->window || !b->out->link_count || tag.end)return;
+    slice_t id=attribute(tag,"id");
+    if(!id.n && tag_is(tag.name,"a"))id=attribute(tag,"name");
+    char name[56];
+    if(!id.n || !unescape(id,name,sizeof name) || !name[0])return;
+    for(unsigned i=0;i<b->out->link_count;i++){
+        doc_link_t *v=b->out->links+i;
+        if(v->member==b->member && v->part==b->window->index &&
+           v->offset==UINT32_MAX && !strcmp(v->fragment,name))v->offset=b->out->length;
+    }
+}
+static void hard_break(builder_t *b)
+{
+    paragraph(b);
+    document_t *d=b->out;
+    if(!d->length || (d->link_count && d->links[d->link_count-1].offset==d->length))return;
+    doc_link_t *v=doc_new_link(b);
+    if(v){v->part=0;v->offset=d->length;}
+}
 bool markup(builder_t *b,const byte *data,unsigned n,doc_kind_t mode)
 {
     if(n>=3 && !memcmp(data,"\xef\xbb\xbf",3)){data+=3;n-=3;}
     xml_t x={.p=data,.n=n};
     tag_t t;
     bool fb=mode==DOC_FB2,word=mode==DOC_DOCX;
+    bool by=false,person=false,finished=false,html_title=false;
     bool body=!fb && !word,book_title=false,word_text=false,pre=false,fb_heading=false;
     slice_t skip={0};
     unsigned depth=0;
     paragraph(b);
     while(!b->error && next_tag(&x,&t)){
         slice_t a=t.name;
+        if(mode==DOC_HTML && skip.n && tag_is(skip,"head")){
+            if(tag_is(a,"title"))html_title=!t.end && !t.empty;
+            if(html_title && t.text.n)metadata(b->out->title,sizeof b->out->title,t.text);
+            if(tag_is(a,"meta") && tag_is(attribute(t,"name"),"author"))
+                metadata(b->out->author,sizeof b->out->author,attribute(t,"content"));
+        }
         if(skip.n){
             if(a.n && same(a,skip)){
                 if(t.end && !--depth)skip=(slice_t){0};
@@ -227,11 +257,27 @@ bool markup(builder_t *b,const byte *data,unsigned n,doc_kind_t mode)
             continue;
         }
         if(t.text.n){
+            if(by && person && !finished){
+                char *author=b->out->author;
+                unsigned at=(unsigned)strlen(author);
+                if(at+2u<sizeof b->out->author){
+                    if(at)author[at++]=' ';
+                    author[at]=0;
+                    metadata(author+at,sizeof b->out->author-at,t.text);
+                    if(at && !author[at])author[at-1]=0;
+                }
+            }
             if(book_title)metadata(b->out->title,sizeof b->out->title,t.text);
             if(body && (!word || word_text) && !visible(b,t.text,t.cdata,pre))return false;
             continue;
         }
         bool on=!t.end && !t.empty;
+        if(!word && !fb && !t.end)note_id(b,t);
+        if(fb && !body && !finished){
+            if(tag_is(a,"author")){person=on;if(t.end && *b->out->author)finished=true;}
+            if(tag_is(a,"first-name") || tag_is(a,"middle-name") || tag_is(a,"last-name") ||
+               tag_is(a,"nickname"))by=on;
+        }
         if(tag_is(a,"body")){
             body=on && !(fb && tag_is(attribute(t,"name"),"notes"));
             paragraph(b);
@@ -241,6 +287,13 @@ bool markup(builder_t *b,const byte *data,unsigned n,doc_kind_t mode)
         if(!body)continue;
         if(word){
             if(tag_is(a,"t"))word_text=on;
+            else if(!t.end && ((tag_is(a,"br") && tag_is(attribute(t,"type"),"page")) ||
+                    (tag_is(a,"pagebreakbefore") && !tag_is(attribute(t,"val"),"0") &&
+                     !tag_is(attribute(t,"val"),"false"))))hard_break(b);
+            else if(tag_is(a,"outlinelvl") && !t.end){
+                slice_t level=attribute(t,"val");
+                if(level.n==1 && level.p[0]>='0' && level.p[0]<='8')b->heading=true;
+            }
             else if(tag_is(a,"p") || tag_is(a,"br") || tag_is(a,"cr"))paragraph(b);
             else if(tag_is(a,"tab"))b->pending_space=true;
             else if(tag_is(a,"pstyle")){
@@ -253,6 +306,7 @@ bool markup(builder_t *b,const byte *data,unsigned n,doc_kind_t mode)
             continue;
         }
         if(on && skip_tag(a)){skip=a;depth=1;continue;}
+        if(!t.end && mode!=DOC_EPUB && tag_is(a,"pagebreak"))hard_break(b);
         if(tag_is(a,"pre"))pre=on;
         if(tag_is(a,"title") && fb){fb_heading=on;paragraph(b);b->heading=on;continue;}
         if(a.n==2 && fold(a.p[0])=='h' && a.p[1]>='1' && a.p[1]<='6'){

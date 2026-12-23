@@ -16,12 +16,23 @@ typedef struct {
     uint32_t size;
     bool (*read)(void *file,uint32_t at,void *dst,unsigned bytes);
 } doc_source_t;
+/* Optional, bounded publisher navigation. Member is a ZIP directory
+ * position, never a path. Only the open part has resolved byte offsets. */
+enum { DOC_LINK_MAX=384, DOC_LINK_LABEL=64 };
+typedef struct {
+    uint32_t member,offset;
+    uint16_t part;
+    char label[DOC_LINK_LABEL],fragment[56];
+} doc_link_t;
 typedef struct {
     uint8_t *text;                 /* Owned, UTF-8, no embedded NUL. */
     unsigned length;
     char title[121],author[73];
     uint8_t *cover;                /* Optional one-bit bitmap, MSB left, 0 black. */
     unsigned width,height;
+    doc_link_t *links;
+    unsigned link_count;
+    bool link_cut;
 } document_t;
 typedef enum {
     DOC_OK, DOC_IO, DOC_NOMEM, DOC_LIMIT, DOC_DAMAGED, DOC_LOCKED,
