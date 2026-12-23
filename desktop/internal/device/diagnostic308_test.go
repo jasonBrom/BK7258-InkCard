@@ -5,6 +5,29 @@ import (
 	"testing"
 )
 
+func TestOp8LayoutFlags(t *testing.T) {
+	for _, c := range []struct {
+		major, patch         byte
+		ambient, conditioned bool
+	}{
+		{3, 8, false, false}, {3, 9, true, false}, {3, 12, true, false},
+		{3, 13, true, true}, {4, 6, true, true}, {4, 7, true, true},
+		{4, 255, false, false}, {5, 0, false, false},
+	} {
+		f := Frame{'A', 0, 8}
+		f[16], f[18], f[19] = c.major, c.patch, 3
+		f[136], f[137], f[138] = 2, 1, 1
+		for _, valid := range []byte{0, 1} {
+			f[104] = valid
+			z, err := (transfer{}).unpack(f, 8)
+			if err != nil || z.AmbientLayout != c.ambient || z.ConditioningLayout != c.conditioned ||
+				(z.Ambient != nil) != (c.ambient && valid == 1) || z.Conditioned != c.conditioned {
+				t.Fatalf("layout %d.0.%d, ambient flag %d: %+v, %v", c.major, c.patch, valid, z, err)
+			}
+		}
+	}
+}
+
 func TestDiagnostics308(t *testing.T) {
 	f := Frame{'A', 0, 8, 5}
 	f[16] = 3

@@ -73,7 +73,7 @@ func (w *airWindow) observe(now time.Time, r device.Reading, z device.Extension)
 func (w *airWindow) csvBytes(now time.Time) ([]byte, error) {
 	w.keep(now)
 	if len(w.samples) == 0 {
-		return nil, errors.New("暂无可导出的数据。请连接 3.0.9 至 3.0.13 卡片，等一组新读数后重试")
+		return nil, errors.New("暂无可导出的数据。请连接支持空气监测的卡片，等一组新读数后重试")
 	}
 	var buf bytes.Buffer
 	buf.WriteString("\xef\xbb\xbf")

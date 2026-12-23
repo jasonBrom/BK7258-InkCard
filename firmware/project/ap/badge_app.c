@@ -312,7 +312,7 @@ static void task(void *arg)
     /* Silent boot. Status LEDs are driven only by explicit operations. */
     if (!controls_start()) {BK_LOGE("ink","GPIO/input failed\r\n"); return;}
     sensors_start();
-    BK_LOGI("ink","INKCARD-BK7258 4.0.6 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
+    BK_LOGI("ink","INKCARD-BK7258 4.0.7 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
     net_init();
     if(!monitor_start())BK_LOGW("ink","BSEC unavailable, raw mode only\r\n");
     air_trim_t settings={.air_only=1u};
@@ -775,14 +775,15 @@ static void task(void *arg)
                     (unsigned)(app.now-returning.completed),(unsigned)returning.serial,(unsigned)next.serial);
             }
         }
+        bool maintenance_slot=false;
         if(!passive_sensor_page())air_dirty=false;
         if(air_dirty && !pending && !epd_air_wait(app.now)){
             pending=true;
-            if(!defer && !waiting && !pressed && !interactive && !transition && !settling &&
+            maintenance_slot=!defer && !waiting && !pressed && !interactive && !transition && !settling &&
                !scanning && !app.sensor_owned && !app.hp_pending && !app.sulfur_auto &&
                !job_busy() && !app.quick_pages && !app.hold_air &&
-               scan_power_ok(app.status&1,app.mv) && app.now-last_control>=12000u &&
-               epd_air_care(app.now)){
+               scan_power_ok(app.status&1,app.mv) && app.now-last_control>=12000u && !app.clean_request;
+            if(maintenance_slot && epd_air_care(app.now)){
                 app.clean_request=true;
                 BK_LOGI("ink","EPCARE=%u\r\n",(unsigned)app.now);
             }
@@ -837,6 +838,12 @@ static void task(void *arg)
                 mode|=photo_role();
                 if(app.page==ENV_PAGE && app.view==ROOT && !(mode&EPD_RAPID))
                     mode|=EPD_SENSOR;
+                if(maintenance_slot && eligible && base_ok && ((app.status&1u)!=0)==cable){
+                    mode|=EPD_PASSIVE;
+                    /* Permit only the normal short digital cache after a
+                     * scheduled clean. Losing USB still revokes it. */
+                    if(cable)mode|=EPD_USB_CACHE|EPD_BURST;
+                }
                 if(early)mode|=EPD_RETURN;
                 else if(base_ok && ((app.status&1u)!=0)==cable)mode|=EPD_BASE_PASS;
                 render_wait.tried=false;
@@ -1022,6 +1029,18 @@ static void task(void *arg)
          * rows. A rapid page never waits for speculation to finish. */
         if(app.view!=READING || app.page!=BOOK_PAGE || app.music || !powered)ui_ahead_stop();
         else if(!pending && !defer && timeout>4 && ui_ahead_step())timeout=1;
+        /* USB only. Recheck live keys and VBUS immediately before a
+         * stripe. Never keep the CPU awake on battery for a mirror. */
+        if(timeout>8u && !pending && !pressed && !defer && !settling && !transition &&
+           powered && (app.status&1u) && !app.music && !scanning && !hp &&
+           !app.hp_pending && !app.sensor_owned && !app.sulfur_auto && !job_busy() &&
+           (photo_role() || app.page==BOOK_PAGE) && board_level(PIN_LEFT) &&
+           board_level(PIN_RIGHT) && board_level(PIN_KEY) && !board_level(PIN_USB_PRESENT_N)){
+            uint32_t start_sync=rtos_get_time();
+            uint32_t next_sync=epd_idle_sync(start_sync);
+            uint32_t cost=rtos_get_time()-start_sync;
+            timeout=soonest(timeout>cost?timeout-cost:0u,next_sync);
+        }
         /* Compare the unmodified timeout so an EPD lease cannot itself
          * keep this task out of low-voltage sleep. */
         bool allow_awake=timeout<=150u && awake_mode(online)!=0;

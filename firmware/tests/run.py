@@ -24,6 +24,7 @@ cases["scan_heat"]=[]
 cases["control"]=["controller.c","book.c","elevation.c","tag.c"]
 cases["air_readout"]=["elevation.c"]
 cases["epd_care"]=["display.c"]
+cases["epd_bus"]=["display.c"]
 with tempfile.TemporaryDirectory() as temp:
     sub=Path(temp)/"regions"
     subprocess.run(common+["-DBOOK_HOST_TEST","-DBADGE_EPD_ENABLE=1","-ffunction-sections","-fdata-sections",
@@ -41,7 +42,7 @@ with tempfile.TemporaryDirectory() as temp:
         exe = Path(temp)/(name + (".exe" if os.name == "nt" else ""))
         flags = ["-DBOOK_HOST_TEST"]
         if name=="ui":flags.append("-DINK_LAYOUT_TEST")
-        if name in ("air", "display", "ink", "phase", "epd_care"):
+        if name in ("air", "display", "ink", "phase", "epd_care", "epd_bus"):
             flags.append("-DBADGE_EPD_ENABLE=1")
         subprocess.run(common + flags + [tests/f"test_{name}.c", ap/"terminal.c", ap/"badge_core.c"]
                        + [ap/f for f in files] + ["-lm","-o", exe], check=True)
@@ -65,6 +66,11 @@ with tempfile.TemporaryDirectory() as temp:
         for frame in frames:
             assert (a/frame.name).read_bytes()==frame.read_bytes(),frame.name
         print("PASS",len(frames),"cached and fallback frames are bit-identical",flush=True)
+
+    # Use only the just-rendered fixtures, even if INK_FRAMES points
+    # to a directory that also contains older public screenshots.
+    subprocess.run([Path(temp)/("epd_bus.exe" if os.name == "nt" else "epd_bus"),
+                    "--rendered"], cwd=b, check=True)
 
     for name in ("book","nose"):
         exe=Path(temp)/name

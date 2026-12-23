@@ -18,6 +18,15 @@ static bool power,stuck,missing_tx,skip_busy,active,dc,selected,driving,fail_are
 static uint8_t cmd,mode,ram[2][480][100],glass[480][100];
 static unsigned x0,x1,y0,y1,cursor;
 static unsigned narrow_triggers,fail_after_activation;
+/* The address window does not move either RAM counter. Track both even
+ * for a refresh with no ensuing write, and count traffic during BUSY
+ * independently of what the GPIO sampler reports. */
+static unsigned ram_x,ram_y,ready_axes,wrong_origin,no_arm;
+/* Snapshot the activation range before mirror writes re-park RAM. */
+static unsigned act_x0,act_x1,act_y0,act_y1;
+static unsigned busy_bytes,noise_tick,assertion_delay;
+static bool add_noise,noise_sent;
+static unsigned bus_hz;
 static bool allow_narrow;
 static void (*done)(spi_id_t,void*);
 unsigned rtos_get_time(void){return tick;}
@@ -41,7 +50,10 @@ void board_output(unsigned pin,bool high)
     assert(!in_flight);
     if(pin==PIN_EPD_EN){
         power=high;
-        if(high){memset(ram,0xa5,sizeof ram);driving=false;armed=false;}
+        if(high){
+            memset(ram,0xa5,sizeof ram);driving=false;armed=false;
+            ram_x=ram_y=0xffffu;ready_axes=0;
+        }
     }
     if(pin==PIN_EPD_DC)dc=high;
     if(pin==PIN_EPD_CS)selected=!high;
@@ -50,14 +62,21 @@ void board_input(unsigned pin){(void)pin;}
 bool board_level(unsigned pin){
     assert(pin==PIN_EPD_BUSY);
     if(stuck)return true;
-    if(driving && simulate_busy && !badge_due(tick,busy_release))return true;
+    if(driving && simulate_busy && !badge_due(tick,busy_release-simulate_busy+assertion_delay))
+        return false;
+    if(driving && simulate_busy && !badge_due(tick,busy_release)){
+        if(add_noise && !noise_sent && badge_due(tick,busy_release-17u)){
+            noise_sent=true;noise_tick=tick;
+        }
+        return !(add_noise && noise_sent && tick==noise_tick);
+    }
     if(driving){driving=false;return !simulate_busy && !skip_busy;}
     return false;
 }
 int gpio_dev_map(unsigned pin,unsigned fn){(void)pin;(void)fn;return 0;}
 int bk_spi_driver_init(void){return 0;}
 int bk_spi_init(spi_id_t id,const spi_config_t *c)
-{(void)id;assert(power && c->baud_rate==13000000);active=true;return 0;}
+{(void)id;bus_hz=c->baud_rate;assert(power && (bus_hz==13000000 || bus_hz==6500000));active=true;return 0;}
 int bk_spi_deinit(spi_id_t id){(void)id;assert(active);active=false;return 0;}
 int bk_spi_register_tx_finish_isr(spi_id_t id,void(*cb)(spi_id_t,void*),void *p)
 {(void)id;(void)p;done=cb;return 0;}
@@ -119,6 +138,7 @@ int bk_spi_write_bytes_async(spi_id_t id,const void *v,uint32_t n)
 {
     const uint8_t *d=v;
     assert(power && selected && active);packets++;
+    if(stuck || (driving && simulate_busy && !badge_due(tick,busy_release)))busy_bytes+=n;
     if(!dc){
         assert(n==1);cmd=d[0];
         if(cmd==0x20){
@@ -126,6 +146,12 @@ int bk_spi_write_bytes_async(spi_id_t id,const void *v,uint32_t n)
             else if(mode!=0xb9){
                 assert(mode==0xf7 || mode==0xff || mode==0xcf || mode==0xcc || mode==0x0c);
                 if(mode==0xcc || mode==0x0c){assert(armed && luts);}
+                if(mode==0xff || mode==0xf7 || mode==0xcf){
+                    act_x0=x0;act_x1=x1;act_y0=y0;act_y1=y1;
+                    if(ram_x!=x0 || ram_y!=y0)wrong_origin++;
+                    if(ready_axes!=3u)no_arm++;
+                }
+                ready_axes=0;
                 if(x0 || x1!=799 || y0 || y1!=479){
                     assert(allow_narrow && mode==0xff);
                     ++narrow_triggers;
@@ -183,11 +209,11 @@ int bk_spi_write_bytes_async(spi_id_t id,const void *v,uint32_t n)
         last_units=last_conditioned?d[52]:d[50];
         ++luts;armed=true;pulse_seen|=1u<<last_units;
     }else if(cmd==0x44){
-        assert(n==4);x0=u16(d);x1=u16(d+2);assert(x0%8==0 && x1%8==7 && x0<=x1 && x1<800);
+        ready_axes=0;assert(n==4);x0=u16(d);x1=u16(d+2);assert(x0%8==0 && x1%8==7 && x0<=x1 && x1<800);
     }else if(cmd==0x45){
-        assert(n==4);y0=u16(d);y1=u16(d+2);assert(y0<=y1 && y1<480);
-    }else if(cmd==0x4e){assert(n==2 && u16(d)==x0);}
-    else if(cmd==0x4f){assert(n==2 && u16(d)==y0);cursor=y0;}
+        ready_axes=0;assert(n==4);y0=u16(d);y1=u16(d+2);assert(y0<=y1 && y1<480);
+    }else if(cmd==0x4e){assert(n==2 && u16(d)==x0);ram_x=x0;ready_axes|=1u;}
+    else if(cmd==0x4f){assert(n==2 && u16(d)==y0);ram_y=y0;ready_axes|=2u;cursor=y0;}
     else if(cmd==0x22){assert(n==1);mode=d[0];}
     else if(cmd==0x24 || cmd==0x26){
         if(fail_after_activation && activations==fail_after_activation)return -1;
@@ -198,6 +224,8 @@ int bk_spi_write_bytes_async(spi_id_t id,const void *v,uint32_t n)
             if(cursor==y0)partial_windows++;
         }
         for(unsigned i=0;i<n;i+=pitch)memcpy(&ram[cmd==0x26][cursor++][x0/8],d+i,pitch);
+        ram_y=cursor==y1+1?y0:cursor;
+        ready_axes=0;
     }
     assert(!in_flight && !credit && n<=sizeof pending_bytes);
     if(delayed){

@@ -25,7 +25,9 @@ bool storage_image(uint8_t *pixels);
 enum {EPD_BURST=1u, EPD_RAPID=2u, EPD_PLAY=4u, EPD_CLEAN=8u, EPD_SPRITES=16u, EPD_GEAR_SHIFT=5u, EPD_STREAM=256u, EPD_USB_CACHE=512u, EPD_USB_READ=1024u, EPD_LIGHT=2048u,
       EPD_AWAKE_READ=4096u, EPD_AWAKE_CHAT=8192u, EPD_DEPTH=16384u, EPD_PHASE=32768u,
       EPD_PHOTO_INDEX=65536u, EPD_PHOTO_FULL=131072u, EPD_RETURN=262144u, EPD_BASE_PASS=524288u,
-      EPD_SENSOR=1048576u};
+      EPD_SENSOR=1048576u,
+      /* Only the idle home scheduler may grant predictive maintenance. */
+      EPD_PASSIVE=2097152u};
 bool epd_last_full(void);
 bool epd_last_rapid(void);
 bool epd_motion_pending(void);
@@ -40,5 +42,7 @@ uint32_t epd_base_wait(uint32_t now);
 bool epd_base_poll(uint32_t now,bool allow,epd_idle_fn poll);
 bool epd_present_poll(const uint8_t *pixels,unsigned policy,epd_idle_fn poll);
 uint32_t epd_service(uint32_t now,bool stop);
+/* UI task only. One short USB gallery/reader RAM stripe at most. */
+uint32_t epd_idle_sync(uint32_t now);
 uint32_t epd_before_wait(uint32_t now,bool allow_awake_cache);
 bool epd_update(const uint8_t *pixels);

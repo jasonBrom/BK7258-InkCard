@@ -21,7 +21,7 @@ function readAmbient(l,now=Date.now()){
  if(!l.HasAir||!Number.isFinite(stamp)||now-stamp>8500||stamp>now+2000)return {...blank,stage:'等待更新',explain:'没有近期读数，等待卡片返回新样本。'};
  if(!a.Fresh||!a.Serial)return {...blank,stage:'暂无新样本',explain:'扫描结束后先散热。没有实时样本时，下方曲线留空。'};
  const matched=x.Serial===a.Serial&&x.Ticket===a.Ticket;
- const source=['3.0.9','3.0.10','3.0.11','3.0.12','3.0.13','4.0.0','4.0.1','4.0.2','4.0.3','4.0.4','4.0.5','4.0.6'].includes(x.Version);
+ const source=x.AmbientLayout;
  if(source&&(!matched||!v?.Fresh||v.Published!==a.MS))return {...blank,stage:'等待同步',explain:'读数与屏幕状态来自不同采样周期，等待下一组。'};
  const climate=source?v.Pair:a.Valid;
  const gas=source?v.Gas:a.Stable&&a.RunIn&&a.Grade>0&&a.Grade<=3&&a.IAQ10>=0&&a.IAQ10<=5000;
@@ -171,7 +171,7 @@ function ambientPage(){
  <section class="card amCard"><div id="amChoose">${amGraphSelect()}</div><div id="amGraph">${amTrend()}</div>
  <p class="hint" id="amMeaning">${esc(v.detail)}</p></section>
  <section class="card amCard"><div class="spread"><h2>采样状态</h2><span class="hint" id="amVersion">${esc(live.Extra?.Version||'')}</span></div>
- <div id="amSource">${amSource(a)}</div><p class="hint">曲线和导出文件覆盖本次连接最近 6 小时收到的数据，断开前请先导出。CSV 适用于 3.0.9 至 3.0.12，标明接收时间和采样间隔。无效值留空。显示用值为墨水屏刷新前的平滑结果。</p></section>
+ <div id="amSource">${amSource(a)}</div><p class="hint">曲线和导出文件覆盖本次连接最近 6 小时收到的数据，断开前请先导出。CSV 记录接收时间和采样间隔。无效值留空。显示用值为墨水屏刷新前的平滑结果。</p></section>
  </div>`
 }
 function amReplace(id,str){

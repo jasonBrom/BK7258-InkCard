@@ -23,6 +23,12 @@ static bool synced, powered, bus, hot, custom, primed, blocked, online_lut;
 static bool needs_clean, fast_play, unchecked, conditioned_wave;
 static unsigned loaded_gear, completions;
 static unsigned text_wave;
+/* Rev 1.0 table 12-1 specifies 40 ns SI hold after a rising edge.
+ * BK7258 AP uses XTAL / (2 * floor(XTAL/(2*baud))). Requesting an
+ * intermediate 10 or 12 MHz still selects 13 MHz on its 26 MHz XTAL.
+ * Divisor 2 keeps a nominal 76.9 ns half-cycle on this board. */
+enum { PANEL_SPI_HZ=6500000u, RELEASE_MS=2u };
+static uint32_t short_lows,busy_rejects;
 static ink_phase_t *phase;
 static unsigned phase_n;
 static ink_work_t phase_work;
@@ -42,7 +48,7 @@ static ink_exposure_t exposure;
  * commits a role. Count actual stock activations, not timer ticks. */
 static unsigned glass_photo;
 static unsigned stock_passes;
-enum { STOCK_PASS_LIMIT=96 };
+enum { STOCK_PASS_LIMIT=96, STOCK_REST_MS=300000u };
 uint32_t epd_air_wait(uint32_t now)
 {
     if(!stock_gap)return 0;
@@ -54,7 +60,20 @@ bool epd_air_care(uint32_t now)
 {
     return (stock_large || stock_flips>=INK_DOTS || stock_passes>=STOCK_PASS_LIMIT ||
             exposure.peak>=EX_LIMIT) &&
-        now-stock_full_at>=300000u && !epd_air_wait(now);
+        now-stock_full_at>=STOCK_REST_MS && !epd_air_wait(now);
+}
+/* Only at an already eligible, hands-off sensor update. If this exact
+ * pair of bitmaps would saturate a tile or the flip budget, send the
+ * new bitmap once as a factory clear. Do not first flash a difficult
+ * differential, then wait for the next sensor change to remove it.
+ * The pass count is still a hard backstop, not a predictive trigger. */
+static unsigned crosses_budget(uint32_t now,ink_delta_t ink,const uint8_t *next)
+{
+    if(!ink.flips || now-stock_full_at<STOCK_REST_MS || epd_air_wait(now))return 0;
+    if(ink.flips>=INK_DENSE || stock_flips+ink.flips>=INK_DOTS)return 1;
+    /* A single pass can add at most 512 per tile. */
+    if(exposure.peak>=EX_LIMIT-512 && ink_peak(&exposure,shown,next,NULL)>=EX_LIMIT)return 2;
+    return 0;
 }
 uint32_t epd_clean_wait(uint32_t now)
 {
@@ -65,7 +84,7 @@ static bool rapid_completed,awake_cache,full_completed;
 /* A confirmed F7 leaves both planes identical. The optional first
  * differential can therefore use the existing RAM, even on a controller
  * that swaps planes. Never arm from incomplete transfers or fast LUTs. */
-static bool base_pending,base_release,base_disabled;
+static bool base_pending,base_release,base_disabled,base_usb;
 enum { BASE_REST_MS=12u, BASE_EXPIRE_MS=350u };
 bool epd_last_full(void){return full_completed;}
 bool epd_last_rapid(void){return rapid_completed;}
@@ -83,9 +102,16 @@ typedef struct {uint16_t lo,hi;} band_t;
 enum { BANDS=100, STAGE_FIRST=47, STAGE_END=69, FAR_BANDS=STAGE_END-STAGE_FIRST,
        DIRTY_BANDS=BANDS+FAR_BANDS };
 static band_t previous[DIRTY_BANDS];
+typedef struct {
+    uint32_t at,due,slowest;
+    unsigned first,bytes,stripes;
+    bool armed;
+} repair_t;
+static repair_t repair;
 enum { MAX_WINDOWS=18, IDLE_MS=2100, USB_CACHE_MS=6800, USB_READ_MS=45000, PLAY_IDLE_MS=180, BROWSE_IDLE_MS=800,
        AWAKE_READ_MS=30000, AWAKE_CHAT_MS=6800 };
 static const area_t screen={0,0,800,480};
+static bool stock_range(area_t a,bool full);
 
 static void tx_done(spi_id_t id,void *ctx)
 {
@@ -94,7 +120,11 @@ static void tx_done(spi_id_t id,void *ctx)
 }
 static bool send(const uint8_t *data,unsigned n)
 {
+    /* BUSY is normally low for the entire transaction. Abort also on
+     * an unexpected assertion between chunks. Never try to send sleep
+     * into an active controller, or reuse its RAM after a failed write. */
     if(n>sizeof tx)return false;
+    if(board_level(PIN_EPD_BUSY)){busy_rejects++;return false;}
     if(data!=tx)memcpy(tx,data,n);
     return bk_spi_write_bytes_async(SPI_ID_1,tx,n)==BK_OK &&
            rtos_get_semaphore(&sent,100)==BK_OK;
@@ -122,30 +152,45 @@ static bool command(uint8_t cmd,const uint8_t *data,unsigned size)
     return ok;
 }
 static bool reg(uint8_t cmd,uint8_t value){return command(cmd,&value,1);}
-static bool ready(bool driving)
+/* Require a second low sample before touching RAM or removing power.
+ * Count the whole wait against a single deadline, even for a chattering
+ * wire. Do not add a frame delay to the optional short-pulse sequence. */
+static bool ready(bool driving,bool confirm)
 {
     uint32_t start=rtos_get_time();
-    while(board_level(PIN_EPD_BUSY)){
+    for(;;){
+        if(!board_level(PIN_EPD_BUSY)){
+            if(!confirm)return true;
+            rtos_delay_milliseconds(RELEASE_MS);
+            if(!board_level(PIN_EPD_BUSY))return true;
+            short_lows++;
+        }
         uint32_t now=rtos_get_time();
         if((uint32_t)(now-start)>=15000u)return false;
         if(wait_hook)wait_hook(now,driving);
         rtos_delay_milliseconds(hot?1u:3u);
     }
-    return true;
 }
 static bool activate(uint8_t mode,bool require_busy)
 {
     if(!reg(0x22,mode) || !command(0x20,NULL,0))return false;
     rtos_delay_milliseconds(2);
-    if(require_busy && !board_level(PIN_EPD_BUSY)){
-        rtos_delay_milliseconds(3);
-        if(!board_level(PIN_EPD_BUSY))return false;
+    if(require_busy){
+        /* Don't interpret a late rising edge as an instantaneous update.
+         * Missing BUSY is still a failed drive. Never advance history
+         * from a timeout or use the delays as substitutes for BUSY. */
+        uint32_t after=rtos_get_time();
+        unsigned grace=(mode==0xCC || mode==0x0C)?3u:18u;
+        while(!board_level(PIN_EPD_BUSY)){
+            if((uint32_t)(rtos_get_time()-after)>=grace)return false;
+            rtos_delay_milliseconds(1);
+        }
     }
-    return ready(require_busy);
+    return ready(require_busy,mode!=0xCC && mode!=0x0C);
 }
 static void shutdown_panel(bool normal)
 {
-    base_pending=false;
+    base_pending=repair.armed=false;
     if(!powered)return;
     bool ok=normal && bus;
     if(ok && hot)ok=activate(0x03,false);
@@ -196,11 +241,10 @@ bool epd_base_poll(uint32_t now,bool allow,epd_idle_fn poll)
     }
     if(age<BASE_REST_MS)return false;
     base_pending=false;
-    const uint8_t normal[]={0,0};
     wait_hook=poll;
     uint32_t started=rtos_get_time();
     bool ok=!board_level(PIN_EPD_BUSY) && badge_crc32(shown,BADGE_FB_SIZE)==shown_crc &&
-        reg(0x3C,0x80) && command(0x21,normal,sizeof normal) && activate(0xFF,true);
+        stock_range(screen,false) && activate(0xFF,true);
     wait_hook=NULL;
     uint32_t end=rtos_get_time();
     BK_LOGI("ink","EPBASE=%u,%u,%u,%u,%u\r\n",(unsigned)started,
@@ -215,6 +259,7 @@ bool epd_base_poll(uint32_t now,bool allow,epd_idle_fn poll)
     online_lut=true;
     stock_finished=end;
     stock_gap=4500u;
+    if(base_usb)idle_at=cache_until=end+USB_CACHE_MS;
     if(stock_passes<STOCK_PASS_LIMIT)stock_passes++;
     if(base_release)shutdown_panel(true);
     return true;
@@ -254,7 +299,7 @@ static bool startup(void)
     rtos_delay_milliseconds(20);
     spi_config_t cfg={.role=SPI_ROLE_MASTER,.bit_width=SPI_BIT_WIDTH_8BITS,
         .polarity=SPI_POLARITY_LOW,.phase=SPI_PHASE_1ST_EDGE,.wire_mode=SPI_4WIRE_MODE,
-        .baud_rate=13000000,.bit_order=SPI_MSB_FIRST};
+        .baud_rate=PANEL_SPI_HZ,.bit_order=SPI_MSB_FIRST};
     bus=bk_spi_init(SPI_ID_1,&cfg)==BK_OK;
     if(!bus || gpio_dev_map(PIN_EPD_SCK,GPIO_DEV_SPI1_SCK)!=BK_OK ||
        gpio_dev_map(PIN_EPD_MOSI,GPIO_DEV_SPI1_MOSI)!=BK_OK ||
@@ -265,11 +310,11 @@ static bool startup(void)
     board_output(PIN_EPD_RST,true);rtos_delay_milliseconds(10);
     set_pin(PIN_EPD_RST,false);rtos_delay_milliseconds(2);
     set_pin(PIN_EPD_RST,true);rtos_delay_milliseconds(12);
-    if(!ready(false)){blocked=true;return false;}
+    if(!ready(false,true)){blocked=true;return false;}
     if(!command(0x12,NULL,0))return false;
     rtos_delay_milliseconds(10);
     const uint8_t soft[]={0xAE,0xC7,0xC3,0xC0,0x80},gate[]={0xDF,1,2};
-    return ready(false) && reg(0x18,0x80) && command(0x0C,soft,5) &&
+    return ready(false,true) && reg(0x18,0x80) && command(0x0C,soft,5) &&
         command(0x01,gate,3) && reg(0x11,3);
 }
 
@@ -455,6 +500,44 @@ static unsigned changes(const uint8_t *next,area_t *out,unsigned *bytes,bool spr
     if(*bytes>=BADGE_FB_SIZE){*bytes=BADGE_FB_SIZE;return 0;}
     return primary+secondary;
 }
+/* A single source band can touch the two columns of numeric fields
+ * on the same row. Its outside bounds then include a wide clean gap.
+ * Compare a second plan with a seam down the middle. Only optimize
+ * when both RAM planes were seeded or repaired: a previous delta must
+ * never disappear just because the new frame has no bits there.
+ * Preserve the original band list for the final controller range. */
+enum { MIRROR_LIMIT=10, MIRROR_BYTES=8192 };
+static unsigned compact_sample(const uint8_t *next,const band_t *changed,
+                               area_t *out,unsigned *bytes,unsigned count)
+{
+    if(!count || *bytes<=INK_WINDOW_COST || *bytes>BADGE_FB_SIZE/2u)return count;
+    for(unsigned i=0;i<DIRTY_BANDS;i++)if(previous[i].hi)return count;
+    enum { CUT=BADGE_W/2 };
+    _Static_assert(CUT%8==0,"byte seam");
+    area_t pair[MIRROR_LIMIT];
+    span_t spans[BANDS];
+    unsigned made=0,total=0;
+    for(unsigned side=0;side<2;side++){
+        unsigned n=0,part=0;
+        for(unsigned i=0;i<BANDS;i++){
+            band_t b=changed[i];
+            if(!b.hi || (side?b.hi<=CUT:b.lo>=CUT))continue;
+            if(b.lo<CUT && b.hi>CUT)
+                b=scan_rows(next,i,side?CUT/8u:0u,side?BADGE_W/8u:CUT/8u);
+            if(b.hi)spans[n++]=(span_t){(uint16_t)i,b.lo,b.hi};
+        }
+        if(!n)return count;
+        unsigned limit=side?MIRROR_LIMIT-made:MIRROR_LIMIT-1u;
+        unsigned windows=arrange(spans,n,pair+made,&part,limit);
+        if(!windows || part>=*bytes-total)return count;
+        total+=part;made+=windows;
+    }
+    if(total>MIRROR_BYTES || total+made*INK_WINDOW_COST>=*bytes+count*INK_WINDOW_COST)
+        return count;
+    *bytes=total;
+    memcpy(out,pair,made*sizeof *out);
+    return made;
+}
 /* Intersect a planned 24h window with the dirty area left over from
  * the previous activation. A compact box per window lets 26h and
  * 24h still share their address range when the savings are small.
@@ -511,6 +594,24 @@ static bool window(area_t a,const area_t *prior)
     return (same_x || command(0x44,xx,4)) && (same_y || command(0x45,yy,4));
 }
 
+static bool origin(area_t a)
+{
+    const uint8_t x0[]={a.x,a.x>>8},y0[]={a.y,a.y>>8};
+    return command(0x4E,x0,2) && command(0x4F,y0,2);
+}
+static bool position(area_t a)
+{
+    return window(a,NULL) && origin(a);
+}
+/* The last data window can be unrelated to the refresh rectangle.
+ * Follow OSPTEK: set both limits AND counters immediately before R21h.
+ * This does not assume the panel drives only the addressed rectangle. */
+static bool stock_range(area_t a,bool full)
+{
+    const uint8_t ctrl[]={full?0x40:0,0};
+    return reg(0x3C,full?1:0x80) && position(a) && command(0x21,ctrl,sizeof ctrl);
+}
+
 /* Convert an 8x8 portrait tile to eight native bytes. Source bits run
  * toward decreasing Y. Transpose in registers rather than re-reading
  * each PSRAM byte eight times. Only native X needs byte alignment. */
@@ -530,8 +631,7 @@ static uint64_t tile(const uint8_t *p)
 }
 static bool write_plane(uint8_t cmd,const uint8_t *pixels,area_t a)
 {
-    const uint8_t x0[]={a.x,a.x>>8},y0[]={a.y,a.y>>8};
-    if(!command(0x4E,x0,2) || !command(0x4F,y0,2) || !command(cmd,NULL,0))return false;
+    if(!origin(a) || !command(cmd,NULL,0))return false;
     set_pin(PIN_EPD_DC,true);
     set_pin(PIN_EPD_CS,false);
     unsigned pitch=a.w/8,used=0;
@@ -601,6 +701,69 @@ static bool load_motion(unsigned length,bool conditioned)
     return command(0x32,pulse,sizeof pulse);
 }
 
+/* USB gallery and book settling. Seed both RAM planes with what
+ * actually reached the glass, as in OSPTEK's write-image-again path.
+ * One call touches at most four native bytes on each of 480 gates.
+ * Never activate a waveform, extend a lease, or block a page turn on
+ * the whole image. A subsequent request can arrive between any two
+ * stripes: previous[] retains precisely the bands still owed to R26.
+ * No SPI or framebuffer ownership outside the UI task. */
+uint32_t epd_idle_sync(uint32_t now)
+{
+    enum { ROWS=4u, REST=28u };
+    if(!repair.armed)return UINT32_MAX;
+    if(!primed || !powered || !bus || !synced || !shown || hot || custom ||
+       base_pending || remaining_ms(now,idle_at)<16u){
+        repair.armed=false;
+        return UINT32_MAX;
+    }
+    if(!badge_due(now,repair.due))return remaining_ms(now,repair.due);
+    uint32_t start=panel_us();
+    unsigned i=repair.first;
+    while(i<BANDS && !previous[i].hi)i++;
+    if(i==BANDS){repair.armed=false;return UINT32_MAX;}
+    if(!repair.stripes && badge_crc32(shown,BADGE_FB_SIZE)!=shown_crc){
+        shutdown_panel(false);
+        BK_LOGI("ink","EPFIX=%u,0,0,0,0,0\r\n",(unsigned)now);
+        return UINT32_MAX;
+    }
+    unsigned lo=480,hi=0,last=i+ROWS;
+    if(last>BANDS)last=BANDS;
+    for(unsigned j=i;j<last;j++)if(previous[j].hi){
+        if(previous[j].lo<lo)lo=previous[j].lo;
+        if(previous[j].hi>hi)hi=previous[j].hi;
+    }
+    while(!previous[last-1u].hi)last--;
+    area_t a={800-last*8u,480-hi,(last-i)*8u,hi-lo};
+    bool ok=window(a,NULL) && write_plane(0x26,shown,a) && write_plane(0x24,shown,a);
+    if(ok){
+        memset(previous+i,0,(last-i)*sizeof *previous);
+        repair.stripes++;
+        repair.bytes+=a.w*a.h/4u;
+        while(last<BANDS && !previous[last].hi)last++;
+        repair.first=last;
+        if(last==BANDS)ok=position(screen);
+    }
+    uint32_t dur=panel_us()-start;
+    if(dur>repair.slowest)repair.slowest=dur;
+    uint32_t end=rtos_get_time();
+    if(!ok || last==BANDS){
+        repair.armed=false;
+        BK_LOGI("ink","EPFIX=%u,%u,%u,%u,%u,%u\r\n",(unsigned)repair.at,
+            (unsigned)ok,repair.stripes,repair.bytes,(unsigned)(end-repair.at),
+            (unsigned)repair.slowest);
+        if(!ok){
+            /* No master activation was attempted. Discard *both* RAM
+             * planes, not the CRC-checked image already on the glass. */
+            shutdown_panel(false);
+            synced=badge_crc32(shown,BADGE_FB_SIZE)==shown_crc;
+        }
+        return UINT32_MAX;
+    }
+    repair.due=end+REST;
+    return REST;
+}
+
 bool epd_present(const uint8_t *pixels,unsigned policy)
 {
     base_pending=false;
@@ -620,7 +783,8 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
     unsigned photo=policy&(EPD_PHOTO_INDEX|EPD_PHOTO_FULL);
     bool trace_return=(policy&EPD_RETURN)!=0;
     const bool sample=(policy&EPD_SENSOR) && !photo && !(policy&(EPD_PLAY|EPD_RAPID));
-    policy&=~EPD_SENSOR;
+    const bool passive=sample && (policy&EPD_PASSIVE) && !glass_photo;
+    policy&=~(EPD_SENSOR|EPD_PASSIVE);
     policy&=~EPD_RETURN;
     bool photo_edge=photo!=glass_photo;
     /* A gallery destination with trusted history uses a single stock
@@ -665,6 +829,8 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
     bool full=force || !synced || (phase_n && !same_burst);
     if(!full && !rapid && !play && !(policy&EPD_RAPID))
         ink=ink_delta(shown,pixels);
+    unsigned projected=(!full && passive)?crosses_budget(start,ink,pixels):0;
+    if(projected)full=true;
     ink_work_t work={0};
     if(!full && want){
         if(!phase_n)memset(phase,0,sizeof *phase);
@@ -692,14 +858,19 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
         rapid=false;
     }
     bool conditioned=rapid && ink_condition(ink,policy);
+    unsigned plan_bytes=bytes,plan_count=count;
+    if(sample && usb && primed && count)
+        count=compact_sample(pixels,changed,areas,&bytes,count);
     bool local=!full && primed && count;
     if(!local){areas[0]=screen;count=1;bytes=BADGE_FB_SIZE;}
     bool warm=primed && !full;
     bool ok=false,mirrored=false;
-    synced=false;
+    synced=repair.armed=false;
     if(!powered && !startup())goto done;
-    const uint8_t ctrl[]={full?0x40:0,0};
-    if(!continuous && (!reg(0x3C,full?1:0x80) || !command(0x21,ctrl,2)))goto done;
+    if(rapid && !continuous){
+        const uint8_t ctrl[]={0,0};
+        if(!reg(0x3C,0x80) || !command(0x21,ctrl,sizeof ctrl))goto done;
+    }
     if(rapid && (!custom || !hot || fast_play!=play || text_wave!=text ||
                  conditioned_wave!=conditioned || (play && loaded_gear!=gear))){
         unsigned units=want?ink_units(steps):ink_drive(play,text,gear);
@@ -720,7 +891,9 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
     }
     area_t active=(sample && !full)?sample_range(changed):screen;
     bool restricted=active.w!=screen.w || active.h!=screen.h;
-    if((local || restricted) && !window(active,NULL))goto done;
+    if(!rapid){
+        if(!stock_range(active,full))goto done;
+    }else if(local && !window(active,NULL))goto done;
     if(trace_return){
         unsigned footer_hit=0,tag_hit=0;
         for(unsigned i=0;i<count;i++){
@@ -753,17 +926,17 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
      * transition still defers the old-plane repair to the next transfer.
      * If either write fails, abandon digital RAM. Glass was already driven
      * so preserve the host history and rehydrate both planes next time. */
-    if(sample && local && usb && bytes<=8192u && count<=10u){
+    if(sample && local && usb && bytes<=MIRROR_BYTES && count<=MIRROR_LIMIT){
         bool sent_all=true;
         for(unsigned i=0;i<count && sent_all;i++){
             area_t a=areas[i];
             sent_all=window(a,NULL) && write_plane(0x26,pixels,a) && write_plane(0x24,pixels,a);
         }
-        mirrored=sent_all && window(screen,NULL);
+        mirrored=sent_all && position(screen);
         if(!mirrored)shutdown_panel(false);
         BK_LOGI("ink","EPMIR=%u,%u,%u,%u,%u,%u\r\n",(unsigned)drive,
              (unsigned)mirrored,bytes*2u,active.w,active.h,(unsigned)(rtos_get_time()-drive-elapsed));
-    }else if(restricted && burst && !window(screen,NULL)){
+    }else if(restricted && burst && !position(screen)){
         shutdown_panel(false);
     }
     if(full)memset(&exposure,0,sizeof exposure);
@@ -789,6 +962,8 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
         synced=true;
     }
     uint32_t painted=rtos_get_time();
+    if(usb && (photo || reading) && !full && !rapid && !mirrored && primed && synced)
+        repair=(repair_t){.at=painted,.due=painted+210u,.armed=true};
     if(photo_edge || photo)
         BK_LOGI("ink","EPART=%u,%u,%u,%u\r\n",glass_photo,photo,(unsigned)full,(unsigned)mode);
     glass_photo=photo;
@@ -835,6 +1010,7 @@ done:
     if(ok && full && !photo && request_base && !base_disabled && synced && shown){
         base_pending=true;
         base_release=!burst;
+        base_usb=usb && passive;
     }
     if(!ok || (!burst && !base_pending))shutdown_panel(ok);
     if(ok){
@@ -853,6 +1029,14 @@ done:
         (void)entry;(void)begin;(void)finish;
         return true;
     }
+    if(sample && ok && (projected || local)){
+        BK_LOGI("ink","EPSEL=%u,%u,%u,%u,%u,%u\r\n",(unsigned)start,
+            plan_bytes,bytes,plan_count,count,projected);
+    }
+    (void)plan_bytes;(void)plan_count;
+    BK_LOGI("ink","EPSTAT=%u,%u,%u,%u,%u,%u\r\n",(unsigned)start,
+        (unsigned)PANEL_SPI_HZ,(unsigned)(begin?begin-entry:0u),
+        (unsigned)(finish?panel_us()-finish:0u),(unsigned)short_lows,(unsigned)busy_rejects);
     BK_LOGI("ink","paint %s windows=%u bytes=%u drive=%u total=%u ok=%u\r\n",
        full?"full":local?"local":"fast",count,bytes,elapsed,(unsigned)(rtos_get_time()-start),ok);
     BK_LOGI("ink","EPX=%u,%u,%u,%u,%u,%u,%u,%u\r\n",(unsigned)start,policy,warm,full,
@@ -871,6 +1055,7 @@ bool epd_last_rapid(void){return false;}
 bool epd_motion_pending(void){return false;}
 bool epd_last_continuation(void){return false;}
 uint32_t epd_clean_wait(uint32_t now){(void)now;return UINT32_MAX;}
+uint32_t epd_idle_sync(uint32_t now){(void)now;return UINT32_MAX;}
 uint32_t epd_service(uint32_t now,bool stop){(void)now;(void)stop;return UINT32_MAX;}
 uint32_t epd_before_wait(uint32_t now,bool allow){(void)now;(void)allow;return UINT32_MAX;}
 bool epd_present(const uint8_t *pixels,unsigned policy){(void)pixels;(void)policy;return false;}

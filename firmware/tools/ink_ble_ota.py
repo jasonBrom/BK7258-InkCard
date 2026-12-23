@@ -200,7 +200,7 @@ def main():
     parser.add_argument("--device", help="仅选择指定的 InkCard 蓝牙地址或系统设备 ID")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--status", action="store_true")
-    group.add_argument("--install", metavar="版本号", help="明确安装新版本，例如 4.0.6")
+    group.add_argument("--install", metavar="版本号", help="明确安装新版本，例如 4.0.7")
     try:
         asyncio.run(run(parser.parse_args()))
     except (Failure, Problem, OSError, ValueError, KeyError, TypeError, InvalidTag) as exc:

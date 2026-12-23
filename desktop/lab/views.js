@@ -46,7 +46,7 @@ function updatePlan(){
   const caption=conflict?'修改冲突编号':'开始采集';
   if($('startText').textContent!==caption)$('startText').textContent=caption;
   $('start').disabled=!!live.Busy||!live.Connected||!live.Air?.Ready;
-  $('startHint').textContent=conflict?'同一实物不能跨类别或用途。请先核对上方编号。':!live.Connected?'连接卡片后，在空气主页启动':!live.Air?.Ready?'等待卡片空闲，请确认位于空气主页':timed?(live.Air?.Timed?'保持 USB 连接，勿合盖。结束后自动保存博世原始文件和标签，TF 写入结果会显示在下方。':'定时双存需 3.0.12 固件，可选择按轮数采集'):'按轮采集只保存在电脑，实际用时可能更长'
+  $('startHint').textContent=conflict?'同一实物不能跨类别或用途。请先核对上方编号。':!live.Connected?'连接卡片后，在空气主页启动':!live.Air?.Ready?'等待卡片空闲，请确认位于空气主页':timed?(live.Air?.Timed?'保持 USB 连接，勿合盖。结束后自动保存博世原始文件和标签，TF 写入结果会显示在下方。':'定时双存需 3.0.12 或更新固件，可选择按轮数采集'):'按轮采集只保存在电脑，实际用时可能更长'
  }
 }
 function readPlan(){
@@ -63,7 +63,7 @@ function planOK(p){
 }
 function envHTML(){
  const a=live.Air||{},extra=live.Extra||{},online=live.Connected&&live.HasAir;
- if(online && ['3.0.9','3.0.10','3.0.11','3.0.12','3.0.13','4.0.0','4.0.1','4.0.2','4.0.3','4.0.4','4.0.5','4.0.6'].includes(extra.Version)){
+ if(online && extra.AmbientLayout){
  const m=currentAmbient();
  return section('环境读数',btn('view','空气监测','breeze','link','5'))+
  `<div class="metricgrid top16">${metric('温度',airFmt(m.t,2),'℃')}${metric('相对湿度',airFmt(m.h),'%')}${metric('IAQ',airFmt(m.iaq),m.gas?'L'+m.grade:'')}${metric('eCO₂ 估算',airFmt(m.eco,0),'ppm')}</div>
@@ -256,7 +256,7 @@ function renderBoard(){
  if(usb)usb.disabled=live.Busy||!live.Connected||!x.Available||!x.Card||!r.Ready||$('target')?.value!=='new';
  $('deviceStatus').innerHTML=`<div class="card stack tight">${section('实板识别',badge(live.Connected?live.Port:'未连接',live.Connected?'green':''))}
  ${live.Connected?`<div class="hint">${esc(x.Version||'兼容协议')}　·　${x.Available?x.Card?'已检测到 TF 卡':'未检测到 TF 卡':'TF 读卡器模式'}</div>`:''}
- ${live.Busy&&live.Mode==='scan'&&['3.0.13','4.0.0','4.0.1','4.0.2','4.0.3','4.0.4','4.0.5','4.0.6'].includes(x.Version)?note('长时采集模型 3542FB99 会先预热，最长 138 秒。请保持环境不变。','warm'):''}
+ ${live.Busy&&live.Mode==='scan'&&x.ConditioningLayout?note('长时采集模型 3542FB99 会先预热，最长 138 秒。请保持环境不变。','warm'):''}
  ${live.Busy?progressHTML():`<div class="faint"><b>${live.Connected?esc((matched?("待复核 · 板端输出 "+result):result)||r.StateText||'尚未识别'):'等待连接卡片'}</b><p class="hint top8">${result?esc(r.Reference?'博世参考通道，非自训结果':'实板输出 · 通道 '+(r.Channel+1)):'短时暂停空气监测，使用卡片当前模型。'}</p></div>${btn('scan','运行一次板上识别','signal','wide','',!live.Connected||!r.Ready)}`}
  ${live.Connected&&x.Origin&&x.LoadedID&&x.Ticket===r.Ticket&&x.ScanState===r.State&&!r.Reference?`<div class="faint"><small>本次识别使用</small><h3 class="top8">${esc(x.Origin)}　<span class="mono">${esc(x.LoadedID)}</span></h3>${x.Attempts===2?note('TF 首次读取失败，第二次读取成功','warm'):''}${x.SourceNote?`<p class="hint top8">${esc(x.SourceNote)}</p>`:''}${x.ScanSummary?`<p class="hint top8">${esc(x.ScanSummary)}</p>`:''}</div>`:''}
  ${matched?note('试验模型曾把普通空气判为香薰，满分也可能误判。'+(review?' '+esc(review):''),'warm'):''}

@@ -19,10 +19,14 @@ static inline unsigned ink_tile_cost(unsigned flips)
     /* ceil(512 * (flips / 512)^3), 0..512, unsigned 32-bit. */
     return (flips*flips*flips+262143u)>>18;
 }
-static inline void ink_expose(ink_exposure_t *e,const uint8_t *last,const uint8_t *next)
+/* Preview a threshold crossing without charging a frame that has not
+ * reached BUSY release. No shadow map or second framebuffer is needed. */
+static inline unsigned ink_peak(const ink_exposure_t *e,const uint8_t *last,
+                                const uint8_t *next,ink_exposure_t *commit)
 {
     _Static_assert(BADGE_W%32==0 && BADGE_H%16==0,"whole tiles");
-    if(e->peak>=EX_LIMIT)return;
+    unsigned peak=e->peak;
+    if(peak>=EX_LIMIT)return peak;
     for(unsigned i=0;i<EX_ROWS;i++){
         uint16_t flips[EX_COLS]={0};
         for(unsigned y=0;y<16;y++){
@@ -35,8 +39,13 @@ static inline void ink_expose(ink_exposure_t *e,const uint8_t *last,const uint8_
         for(unsigned j=0;j<EX_COLS;j++){
             if(!flips[j])continue;
             uint16_t sum=(uint16_t)(e->tile[i][j]+ink_tile_cost(flips[j]));
-            e->tile[i][j]=sum;
-            if(sum>e->peak)e->peak=sum;
+            if(commit)commit->tile[i][j]=sum;
+            if(sum>peak)peak=sum;
         }
     }
+    return peak;
+}
+static inline void ink_expose(ink_exposure_t *e,const uint8_t *last,const uint8_t *next)
+{
+    e->peak=(uint16_t)ink_peak(e,last,next,e);
 }

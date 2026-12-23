@@ -214,6 +214,8 @@ static void gallery_contrast(void)
         app.quick_pages=fast?10:0;
         app.page=CARD_PAGE;app.photo=0;app.view=ROOT;
         assert(photo_role()==EPD_PHOTO_INDEX);
+        assert(paint_mode(true)&EPD_USB_CACHE);
+        app.status=0;assert(!(paint_mode(true)&EPD_USB_CACHE));app.status=1;
         ui_render(fb,&app);unsigned p=paint_mode(true)|photo_role();
         unsigned lut0=luts;
         paint(p|EPD_BASE_PASS,0);

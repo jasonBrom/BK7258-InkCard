@@ -63,6 +63,11 @@ button_t controls_read(void){return KEY_NONE;}
 void controls_flush(void){}
 void controls_play(bool active){(void)active;}
 uint32_t epd_service(uint32_t now,bool stop){(void)now;(void)stop;return UINT32_MAX;}
+uint32_t epd_idle_sync(uint32_t now){
+    assert((app.status&1u) && (app.page==BOOK_PAGE || photo_role()));
+    assert(!app.hp_pending && !app.sensor_owned && !app.music);
+    (void)now;return UINT32_MAX;
+}
 uint32_t epd_before_wait(uint32_t now,bool allow){(void)now;(void)allow;return UINT32_MAX;}
 bool epd_last_full(void){return false;}
 uint32_t epd_base_wait(uint32_t now){(void)now;return UINT32_MAX;}

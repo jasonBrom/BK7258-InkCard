@@ -74,6 +74,103 @@ class TestDisplayLog(unittest.TestCase):
         self.assertIn('incomplete_driver_pairs',
                       report([packet(1, 1), *LOCAL[:-1], packet(2, 3001)], 2)['warnings'])
 
+    def test_bus_status_and_plans(self):
+        lines = [packet(1, 0), FULL[0], b'EPSEL=60,48000,48000,0,1,2',
+                 b'EPSTAT=60,6500000,11031,280,37,2', FULL[1], b'EPX=60,513,0,1,0,96000,1499,1741', *FULL[2:], *LOCAL[:2],
+                 b'EPSEL=70,1400,500,2,4,0', b'EPSTAT=70,6500000,200,240,38,2',
+                 LOCAL[2], b'EPX=70,513,1,0,0,1500,824,846', LOCAL[3], packet(2, 3000)]
+        got = report(lines, 2, True)
+        self.assertFalse(got['warnings'])
+        self.assertEqual(got['next_after_full'], dict(observed=1, whole_diff=0))
+        self.assertEqual(got['bus'], dict(
+            requested_spi_hz={6500000: 2}, low_rechecks=1, blocked_writes=0,
+            local_frames=1, split_frames=1, target_bytes_before=1400, target_bytes_after=500,
+            windows_before=2, windows_after=4, predictive_clears=dict(flips=0, tile=1)))
+        self.assertIsNone(report([packet(1, 0), *LOCAL, packet(2, 3000)], 2)['bus'])
+        missing = report([packet(1, 0), *LOCAL, packet(2, 3000)], 2, True)
+        self.assertIn('incomplete_bus_status', missing['warnings'])
+        self.assertIn('incomplete_local_plans', missing['warnings'])
+        for field, bad, flag in [
+                (b'EPSEL=70', b'EPSEL=70,1400,501,2,4,0', 'plan_does_not_match_draw'),
+                (b'EPSEL=70', b'EPSEL=71,1400,500,2,4,0', 'plan_does_not_match_clock'),
+                (b'EPSTAT=70', b'EPSTAT=70,6500000,200,240,38,3', 'writes_blocked_by_busy')]:
+            copy = list(lines)
+            copy[next(j for j, row in enumerate(copy) if row.startswith(field))] = bad
+            self.assertIn(flag, report(copy, 2)['warnings'])
+        for bad in (b'EPSEL=0,100,121,1,1,0', b'EPSEL=0,100,90,0,1,0',
+                    b'EPSEL=0,500,500,0,1,1', b'EPSEL=1,2,-3,4,5,2',
+                    b'EPSTAT=40,6500000,90,1', b'EPSTAT=60,6500000,0,0,-1,0'):
+            with self.assertRaises(ValueError):
+                report([packet(1, 0), bad, *LOCAL, packet(2, 3000)], 2)
+
+    def test_after_full_reload(self):
+        for warm, size, loads in ((1, 48000, 0), (0, 96000, 1)):
+            rows = [packet(1, 0), FULL[0], b'EPSTAT=10,6500000,11031,280,0,0',
+                    FULL[1], b'EPX=10,513,0,1,0,96000,1499,1741', *FULL[2:],
+                    b'EPWEAR=18,2,500,10,255', b'EPSTAT=20,6500000,991,24,0,0',
+                    b'paint fast windows=1 bytes=48000 drive=824 total=932 ok=1',
+                    f'EPX=20,513,{warm},0,0,{size},824,933'.encode(),
+                    b'EPD=OK', packet(2, 3000)]
+            r = report(rows, 2, True)
+            self.assertFalse(r['warnings'])
+            self.assertEqual(r['next_after_full'], dict(observed=1, whole_diff=1))
+            self.assertEqual(r['following_transfer']['cold_dual_plane'], loads)
+            self.assertEqual(r['following_transfer']['total'], size)
+            self.assertEqual(r['base_delay_ms']['median'], 14)
+            self.assertEqual(r['base_duration_ms']['median'], 830)
+            no_epx = [x for x in rows if b'EPX=' not in x]
+            self.assertIn('incomplete_plane_transfers', report(no_epx, 2, True)['warnings'])
+            if not warm:
+                rows[-3] = b'EPX=20,513,0,0,0,48000,824,933'
+                self.assertIn('plane_transfer_mismatch', report(rows, 2, True)['warnings'])
+        for bad in (b'EPMIR=20,1,1200,801,480,2', b'EPBASE=2,3,0,1,-10'):
+            with self.assertRaises(ValueError):
+                report([packet(1, 0), bad, packet(2, 3000)], 2)
+
+    def test_pixel_payload(self):
+        transfer = b'EPX=180,513,1,0,0,1500,824,846'
+        first, last = packet(3, 100), packet(4, 3100)
+        lines = [first, *LOCAL[:2], b'EPSEL=180,900,500,3,4,0',
+                 b'EPSTAT=180,6500000,909,10,0,0', LOCAL[2], transfer,
+                 *LOCAL[3:], last]
+        r = report(lines, 2, True)
+        self.assertFalse(r['warnings'])
+        self.assertEqual(r['pixel_bytes']['local']['total'], 1500)
+        self.assertEqual(r['drive_ms']['local']['median'], 824)
+        self.assertEqual(r['overhead_ms']['local']['median'], 21)
+        for corrupt in (b'EPX=181,513,1,0,0,1500,824,846',
+                        b'EPX=180,513,1,0,0,450,824,846',
+                        b'EPX=180,513,1,1,0,1500,824,846'):
+            self.assertIn('plane_transfer_mismatch',
+                          report([corrupt if row == transfer else row for row in lines], 2)['warnings'])
+        with self.assertRaises(ValueError):
+            report([first, *LOCAL, b'EPX=0,2,1', last], 2)
+        self.assertIn('incomplete_plane_transfers',
+                      report([first, *LOCAL, transfer, *LOCAL, last], 2)['warnings'])
+        self.assertIn('unpaired_plane_transfer',
+                      report([first, *LOCAL, transfer, transfer, last], 2)['warnings'])
+
+    def test_mixed_page_is_not_a_stationary_run(self):
+        data = [packet(1, 2), *LOCAL, b'key=2', b'VIS=300,3,40,1,932,0,1',
+                b'INKCARD-BK7258 4.0.7 DISPLAY', packet(2, 3002)]
+        self.assertEqual(report(data, 2)['warnings'],
+                         dict(manual_input=1, outside_home_view=1, reboot=1))
+
+    def test_home_request_with_no_drive(self):
+        vis = b'VIS=4500,0,0,3146241,6,0,0,0,84,93,0'
+        ack = b'AQD=4500,84,0,0,84,1'
+        valid = [packet(80, 3000), *LOCAL, vis, ack, b'EPD=OK', packet(81, 6000)]
+        r = report(valid, 2)
+        self.assertFalse(r['warnings'])
+        self.assertEqual((r['driver_ok'], r['home_ok_without_drive']), (1, 1))
+        # Missing telemetry for a normal drive must still be reported.
+        for invalid in [[vis.replace(b',6,', b',849,'), ack], [vis, ack.replace(b'4500', b'4499')],
+                        [vis], [ack], [vis, ack, b'EPQ=4500,3,830'],
+                        [vis.replace(b'3146241', b'3146243'), ack]]:
+            result = report([*valid[:-4], *invalid, *valid[-2:]], 2)
+            self.assertIn('incomplete_driver_pairs', result['warnings'])
+            self.assertEqual(result['home_ok_without_drive'], 0)
+
     def test_percentiles(self):
         self.assertEqual(timings([]), dict(n=0))
         self.assertEqual(timings(range(100)), dict(n=100, median=49.5, p95=94, max=99))

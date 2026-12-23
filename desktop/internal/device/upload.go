@@ -10,6 +10,9 @@ import (
 )
 
 type Extension struct {
+	// These flags describe the wire format, even if this sample is absent
+	// or rejected. The UI must not fall back to stale fields in that case.
+	AmbientLayout, ConditioningLayout          bool
 	Gate, Attempts                             int
 	Conditioned                                bool
 	Complete, Rejected                         int
@@ -60,10 +63,12 @@ func (x transfer) unpack(r Frame, op byte) (Extension, error) {
 	if z.State > 5 || z.Got > z.Total {
 		return Extension{}, errors.New("模型进度不合规")
 	}
+	z.AmbientLayout = z.HasAmbient()
+	z.ConditioningLayout = SupportsConditioning(z.Version)
 	if op == 8 && z.diagnostics() {
 		z.readDiagnostics(r)
 		z.readCycleScore(r)
-		if z.HasAmbient() {
+		if z.AmbientLayout {
 			z.Ambient = decodeAmbient(r)
 		}
 	}

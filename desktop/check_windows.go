@@ -68,7 +68,7 @@ func inspectDevice(dir string, sample bool) error {
 		if !sample {
 			return nil
 		}
-		if !a.Ready || (ext.Version != "3.0.12" && ext.Version != "3.0.13") || !a.Timed || !ext.Card {
+		if !a.Ready || (ext.Version != "3.0.12" && !device.SupportsConditioning(ext.Version)) || !a.Timed || !ext.Card {
 			return errors.New("预定固件或空闲状态不符，未开始")
 		}
 		s, e := lab.Open(filepath.Join(dir, "Lab"))
