@@ -127,12 +127,12 @@ static void book_contents_view(void)
 static void book_seek_view(void)
 {
     char t[48],one[2]={0,0};
-    unsigned total=book_total(),slots=1,base=1;
+    unsigned total=s->part_pick?book_parts():book_total(),slots=1,base=1;
     while(base<=total/10u){base*=10u;slots++;}
-    header("定位页码");
-    snprintf(t,sizeof t,"第 %u 页",book_page());
+    header(s->part_pick?"定位分段":"定位页码");
+    snprintf(t,sizeof t,s->part_pick?"第 %u 段":"第 %u 页",s->part_pick?book_part():book_page());
     eyebrow(120,"当前进度",t);
-    snprintf(t,sizeof t,"目标页  1 至 %u",total);
+    snprintf(t,sizeof t,s->part_pick?"分段  1 至 %u":"目标页  1 至 %u",total);
     center(201,t,24);
     int x=240-(int)(slots-1)*34;
     for(unsigned scale=base;scale;scale/=10u,x+=68){
@@ -144,10 +144,10 @@ static void book_seek_view(void)
         if(hi)for(int k=0;k<8;k++)box(x-k,347+k,2*k+1,1);
     }
     bool valid=s->page_pick && s->page_pick<=total;
-    center(397,s->note?s->note:!valid?"请填入有效页码":s->place==1?"按下中键，前往此页":"按下中键，输入下一位",24);
+    center(397,s->note?s->note:!valid?"请填入有效页码":s->place==1?(s->part_pick?"按下中键，定位页码":"按下中键，前往此页"):"按下中键，输入下一位",24);
     row(488,"短拨","向上加一  向下减一");
-    row(565,"向上长拨","选中首页");
-    row(642,"向下长拨","选中末页");
+    row(565,"向上长拨",s->part_pick?"选中首段":"选中首页");
+    row(642,"向下长拨",s->part_pick?"选中末段":"选中末页");
     hints(s->place==1?"中键确认":"中键下一位","长按取消");
 }
 static void book_options_view(const char *pages)
@@ -164,10 +164,13 @@ static void book_options_view(const char *pages)
         snprintf(info,sizeof info,book_partial_index()?"前 %u 项":"%u 项",book_sections());
         field_choice(y+3*step,ht,3,"章节目录",info);
     }
-    field_choice(y+(3+extra)*step,ht,3+extra,"指定页码","定位");
+    field_choice(y+(3+extra)*step,ht,3+extra,book_parts()>1?"分段与页码":"指定页码","定位");
     field_choice(y+(4+extra)*step,ht,4+extra,s->quick_pages?"恢复标准刷新":"短时速刷",s->quick_pages?"关闭":"需确认");
     field_choice(y+(5+extra)*step,ht,5+extra,"返回书架","退出");
-    if(book_extra_count() && !s->note){
+    if(book_parts()>1 && !s->note){
+        snprintf(info,sizeof info,"分段 %u / %u",book_part(),book_parts());
+        center(678,info,24);
+    }else if(book_extra_count() && !s->note){
         snprintf(info,sizeof info,"已补 %u 字  %s",book_extra_count(),extra?"长拨跨章节":"长拨翻十页");
         center(678,info,24);
     }else center(678,s->note?s->note:extra?"阅读时长拨可跨章节":"阅读时长拨可翻十页",24);

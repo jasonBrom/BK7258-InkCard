@@ -6,7 +6,9 @@
 
 /* Inputs stay read-only, even on malformed ZIPs or incomplete transfers.
  * Addresses are offsets inside a single opened file, never paths from a book. */
-enum { DOC_MAX_SOURCE=128*1024*1024, DOC_MAX_TEXT=4*1024*1024 };
+enum { DOC_MAX_SOURCE=512*1024*1024, DOC_MAX_TEXT=4*1024*1024 };
+enum { DOC_SLICE=192*1024 };
+typedef struct { unsigned index,count; uint32_t identity; } doc_window_t;
 typedef enum { DOC_NONE, DOC_TXT, DOC_MD, DOC_HTML, DOC_FB2, DOC_DOCX,
                DOC_EPUB, DOC_MOBI, DOC_AZW, DOC_AZW3, DOC_PDB } doc_kind_t;
 typedef struct {
@@ -29,6 +31,7 @@ typedef enum {
 doc_kind_t doc_format(const char *name);
 const char *doc_label(doc_kind_t format);
 const char *doc_message(doc_result_t result);
+doc_result_t doc_window(const doc_source_t *src,doc_kind_t format,doc_window_t *part,document_t *out);
 doc_result_t doc_read(const doc_source_t *src,doc_kind_t format,document_t *out);
 /* Bounded shelf lookup. Never constructs the text stream or changes
  * a bookmark. A successful result can have metadata without artwork. */

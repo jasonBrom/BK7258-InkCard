@@ -492,7 +492,9 @@ static void reader(void)
     if(s->view==BOOK_LIST){library_view();return;}
     if(s->view==BOOK_CONTENTS){book_contents_view();return;}
     if(s->view==BOOK_SEEK){book_seek_view();return;}
-    char t[48];snprintf(t,sizeof t,"%u / %u",book_page(),book_total());
+    char t[48];
+    if(book_parts()>1)snprintf(t,sizeof t,"%u/%u  ·  %u/%u",book_part(),book_parts(),book_page(),book_total());
+    else snprintf(t,sizeof t,"%u / %u",book_page(),book_total());
     if(s->view==READING){
         header(book_name());
         if(!ahead_copy())book_lines(draw_line);
@@ -763,7 +765,7 @@ static void connection(void)
         row(433,"TF 卡",!(s->status&8)?"未插卡":card_no_reply()?"卡未响应":s->tf==0?"日志正常":s->tf<0?"待写入":"写入异常");
         row(509,"小智助手",s->bridge?"语音桥":"官网直连");
         row(585,s->player_ip[0]?"点歌地址":"无线网络",s->player_ip[0]?s->player_ip:wifi_name());
-        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.14",24,true);
+        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.15",24,true);
         hints("按下查看六轴","下拨测麦克风");
     } else if(s->view==MIC_CHECK){
         const mic_meter_t *m=&s->meter;

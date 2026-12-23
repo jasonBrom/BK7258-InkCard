@@ -19,10 +19,11 @@ unsigned ink_combine(unsigned base,unsigned accent)
 
 bool badge_due(uint32_t now,uint32_t deadline){return (int32_t)(now-deadline)>=0;}
 #include "crc32_table.inc"
-uint32_t badge_crc32(const void *data,size_t n)
+uint32_t badge_crc32(const void *data,size_t n){return badge_crc_extend(0,data,n);}
+uint32_t badge_crc_extend(uint32_t prior,const void *data,size_t n)
 {
     const uint8_t *p=data;
-    uint32_t crc=UINT32_MAX;
+    uint32_t crc=~prior;
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
     /* Identical on-wire CRC to USB, TF, and the calibration slots.
      * Four independent table loads per aligned word, alias safe. */

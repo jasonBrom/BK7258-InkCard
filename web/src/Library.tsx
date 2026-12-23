@@ -177,7 +177,7 @@ function Gallery({store:s}:{store:Storage}){
           <LayoutGrid/>对比效果
         </button>
         <button className="btn" disabled={!art||!!busy||loading} onClick={()=>run('保存本机文件',async()=>save(fileName(1,index),exportPrint()),{refresh:false})}><ArrowDownToLine/>保存 BIN</button>
-        <button className="btn btn-primary" disabled={!art||loading||s.blocked||!s.home} onClick={()=>s.putFiles(async()=>[{t:1,i:index,bytes:exportPrint()}],ids.includes(index)?[fileName(1,index)]:[],()=>choose(undefined))}>
+        <button className="btn btn-primary" disabled={!art||loading||s.blocked||!s.writable} onClick={()=>s.putFiles(async()=>[{t:1,i:index,bytes:exportPrint()}],ids.includes(index)?[fileName(1,index)]:[],()=>choose(undefined))}>
           <Upload/>{previewing?'预览写入':'写入相册'}</button>
       </div>
     </Box>
@@ -277,7 +277,7 @@ function Reader({store:s}:{store:Storage}){
       {book&&<details className="note"><summary>检查正文开头</summary><p className="excerpt">{decoder.decode(book).slice(0,350)}</p></details>}
       <div className="actions">
         <button className="btn" disabled={!book||!title||!!busy} onClick={()=>run('生成书封',async()=>save('BOOK.ICV',jacket()),{refresh:false})}><ArrowDownToLine/>保存书封</button>
-        <button className="btn btn-primary" disabled={!book||!title.trim()||s.blocked||!s.home} onClick={()=>s.putFiles(async()=>[{t:2,bytes:book!},{t:3,bytes:jacket()}],replace)}><Upload/>{previewing?'预览写入':'写入书籍与封面'}</button>
+        <button className="btn btn-primary" disabled={!book||!title.trim()||s.blocked||!s.writable} onClick={()=>s.putFiles(async()=>[{t:2,bytes:book!},{t:3,bytes:jacket()}],replace)}><Upload/>{previewing?'预览写入':'写入书籍与封面'}</button>
       </div>
     </Box>
     <Box heading="自定义书封与正文" action={s.refetch}>
@@ -324,7 +324,7 @@ function Games({store:s}:{store:Storage}){
       </div>
       <div className="actions">
         <button className="btn" disabled={!raw||!!busy} onClick={()=>run('导出游戏模块',async()=>save(fileName(4,i),raw!),{refresh:false})}>保存 IGP</button>
-        <button className="btn btn-primary" disabled={!raw||s.blocked||!s.home} onClick={()=>s.putFiles(async()=>[{t:4,i,bytes:raw!}],ids.includes(i)?[fileName(4,i)]:[],()=>select(undefined))}>
+        <button className="btn btn-primary" disabled={!raw||s.blocked||!s.writable} onClick={()=>s.putFiles(async()=>[{t:4,i,bytes:raw!}],ids.includes(i)?[fileName(4,i)]:[],()=>select(undefined))}>
           <Upload/>{previewing?'预览安装':'安装到卡片'}</button>
       </div>
     </Box>
@@ -345,7 +345,7 @@ export function Library({mode}:{mode:number}){
   const {previewing}=useCard()
   const original=mode===2&&!!s.files?.originals
   const View=mode===1?Gallery:mode===2?(original&&!legacy?Books:Reader):Games
-  return <><HomeCheck/>
+  return <><HomeCheck files/>
     {original&&<div className="join mb-4" role="group" aria-label="书籍导入模式">
       <button aria-pressed={!legacy} className={'btn join-item'+(!legacy?' btn-neutral':'')} onClick={()=>select(false)}>原书与书架</button>
       <button aria-pressed={legacy} className={'btn join-item'+(legacy?' btn-neutral':'')} onClick={()=>select(true)}>TXT 自定义书封</button>

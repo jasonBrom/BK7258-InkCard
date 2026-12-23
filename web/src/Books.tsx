@@ -58,7 +58,7 @@ export function Books({store:s}:{store:Storage}){
     run('检查原书',async()=>{
       const type=originalType(f.name)
       check(type,'请选择 EPUB、MOBI、AZW3 或下方列出的电子书')
-      check(f.size<=LIMIT[type],'超过 4 MiB，请用读卡器将原书复制到 TF 卡的 BOOKS 目录')
+      check(f.size<=LIMIT[type],'此入口最多传 4 MiB。大书请用安卓 4.0.15 分块传输，或复制到 TF 的 BOOKS 目录')
       choose({type,name:f.name,bytes:validate(type,new Uint8Array(await f.arrayBuffer()))})
     },{refresh:false})
   }
@@ -155,17 +155,19 @@ export function Books({store:s}:{store:Storage}){
     </Box>
     <div className="stack">
       <Box heading="导入原书" kicker="EPUB  /  MOBI  /  AZW3">
-        <Choose accept={accepts} disabled={!!busy} pick={load}>{pick?.name||'选择或拖入一本书'}<small>{pick?humanSize(pick.bytes.length):'单本最大 4 MiB'}</small></Choose>
+        <Choose accept={accepts} disabled={!!busy} pick={load}>{pick?.name||'选择或拖入一本书'}<small>{pick?humanSize(pick.bytes.length):'此入口每本最多传 4 MiB'}</small></Choose>
         {pick&&list&&(slot===undefined?<p className="warn">该格式的 8 个位置均已占用，请用读卡器导入。</p>:
           <Row name="新文件">{fileName(pick.type,slot)}</Row>)}
         <p>也支持 AZW、PRC、PalmDOC、HTML、FB2、DOCX、MD 和 TXT。请使用无加密的文字书。</p>
-        <button className="btn btn-primary" disabled={!pick||!ready||!s.home||slot===undefined||list?.cut||!list||list.books>=128}
+        <button className="btn btn-primary" disabled={!pick||!ready||!s.writable||slot===undefined||list?.cut||!list||list.books>=128}
           onClick={()=>pick&&isOriginal(pick.type)&&slot!==undefined&&s.putFiles(async()=>[{t:pick.type,i:slot,bytes:pick.bytes}],[],()=>choose(undefined))}>
           <Upload/>{previewing?'添加到预览':'添加到书架'}</button>
       </Box>
       <Box heading="读卡器导入" action={<HardDrive/>}>
         <p>大文件建议直接复制到 TF 卡根目录或 BOOKS 文件夹，保留原文件名。装回卡片后进入电子书，按中键打开书架。</p>
-        <Row name="单个原文件">≤ 128 MiB</Row><Row name="解析后 UTF-8 正文">≤ 4 MiB</Row>
+        <Row name="原书 · 固件 4.0.15 起">≤ 512 MiB</Row>
+        <Row name="长篇分段阅读">UTF-8 TXT、MD、EPUB</Row>
+        <p>大书也可通过安卓 4.0.15 分块传输。EPUB 单章 XHTML 最多 4 MiB，MOBI、AZW3 等格式提取后的正文最多 4 MiB。</p>
         <p>支持封面和文字正文，暂不排版内页插图和扫描页。手动拷入的书请用读卡器管理。</p>
       </Box>
     </div>

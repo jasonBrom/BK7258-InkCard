@@ -18,6 +18,8 @@
 
 打开[网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)，试试拖动卡片、切换相框、[打开书架](https://jasonbrom.github.io/BK7258-InkCard/#reader)或[玩一局熄灯时刻](https://jasonbrom.github.io/BK7258-InkCard/#games)。模拟预览使用示例读数。不登录账号、不接硬件也能用这些功能。
 
+**4.0.15** 在安卓相册里加了[临时投屏](docs/frame.md#临时投屏)，不插 TF 卡也能发照片。传文件时可以留在相框或书架。大部头建议用[分章 EPUB 或 UTF-8 文本](docs/reader.md#长篇怎么读)，读到哪一段就加载哪一段。
+
 **4.0.14** 在「功能」里加了[电脑副屏](docs/pc-monitor.md)。运行 Windows 小程序 InkMeter，就能在卡片上看 CPU、显卡、内存、磁盘和网络。安卓端可[按已知高度或手机卫星定位校准海拔](docs/altitude.md)。
 
 **4.0.13** 在 TF 初始化超时后检查引脚状态，再独立发送 CMD8 和 CMD55。遇到「TF 卡未响应」，先看[读卡排查](docs/reader.md#读不到卡时)与[实板对照](docs/validation.md)。需要测量电压时，可用 [USB 供电检查](docs/firmware.md#用万用表测-tf-供电)。

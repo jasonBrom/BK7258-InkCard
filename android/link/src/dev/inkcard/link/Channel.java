@@ -12,13 +12,14 @@ import javax.crypto.spec.*;
 import static dev.inkcard.link.Card.*;
 
 /** New device challenge for each operation. The only persistent stream is a
- * contiguous sequence of X frames for the same file and transfer direction. */
+ * contiguous sequence of X frames or an authenticated B5 upload window. */
 final class Channel implements Link {
     interface Wire {
         void write(byte[] bytes,boolean hello)throws Exception;
         byte[] read(int count,int timeout)throws Exception;
         void close();
     }
+    interface CableWire extends Wire { }
     interface Code { void show(String digits); }
     interface Dialer { Wire open()throws Exception; }
     final KeyPair keys;
@@ -104,6 +105,37 @@ final class Channel implements Link {
             if(live==wire)live=null;
         }
     }
+    boolean canPush(){return dial!=null||radio instanceof BleWire||radio instanceof CableWire;}
+    private static void receipt(Session s,int phase,int position)throws Exception{
+        byte[] reply=crypt(s.aes,false,'F',phase,phase==2?position:0,s.wire.read(48,47000));
+        require(reply.length==32&&"ICF1".equals(string(reply,0,4))&&u(reply,4)==phase,"分块确认无效");
+        checkError(u(reply,5),ERR);
+        require(big(reply,8)==position,"分块写入位置不符");
+    }
+    void push(byte[] request,int base,byte[] data,int count,Progress bar)throws Exception{
+        endStream();
+        require(canPush()&&count>0&&count<=WINDOW&&count<=data.length,"分块长度无效");
+        byte[] header=request.clone();
+        header[0]='B';header[1]=5;put(header,4,base);put(header,16,count);
+        try(Session s=new Session(null)){
+            s.wire.write(crypt(s.aes,true,'C',0,0,header),false);
+            receipt(s,0,base);
+            boolean ble=s.wire instanceof BleWire,usb=s.wire instanceof CableWire;
+            int step=usb?192:4096;
+            for(int at=0;at<count;at+=step){
+                int end=Math.min(count,at+step);
+                byte[] raw=Arrays.copyOfRange(data,at,end);
+                if(usb&&raw.length<step)raw=Arrays.copyOf(raw,step);
+                byte[] part=crypt(s.aes,true,'B',0,base+at,raw);
+                if(ble){
+                    if(((BleWire)s.wire).block(at/4096,part))break;
+                }else s.wire.write(part,false);
+                if(usb&&end<count)receipt(s,2,base+end);
+                if(end<count)bar.tick(base+end,get(header,8));
+            }
+            receipt(s,1,base+count);
+        }
+    }
     int pair(Code verify)throws Exception {
         require(verify!=null,"请先核对授权码");
         try(Session s=new Session(verify)){
@@ -127,7 +159,7 @@ final class Channel implements Link {
         stream=null;
         try{
             byte[] out=q.clone();if(bulk)out[0]='X';
-            byte[] a=s.frame(out,q[0]=='D'&&(q[1]==6||q[1]==7||q[1]==13||q[1]==1&&(q[2]==15||q[2]==19||q[2]==20||q[2]==22))?96000:16000);
+            byte[] a=s.frame(out,q[0]=='D'&&(q[1]==6||q[1]==16||q[1]==7||q[1]==13||q[1]==1&&(q[2]==15||q[2]==19||q[2]==20||q[2]==22))?96000:16000);
             if(bulk&&get(q,4)+176<get(q,8)&&a[0]=='D'&&a[1]==0){
                 stream=s;previous=Arrays.copyOf(q,16);
             }

@@ -27,14 +27,23 @@ static bool configure_bridge(void)
     return ok;
 }
 
+void app_photos(model_t *m)
+{
+    storage_read_begin();
+    unsigned slots=photo_index(m->ids,100);
+    slots+=originals_scan(m->ids+slots,100-slots);
+    if(m->projection)m->ids[slots++]=255;
+    m->photo_count=2+slots;
+    m->photo=0;
+    m->auto_photo=false;
+    storage_read_end();
+}
+
 void app_media(model_t *m)
 {
     storage_read_begin();
     book_scan();
-    unsigned slots=photo_index(m->ids,sizeof m->ids);
-    m->photo_count=2+slots+originals_scan(m->ids+slots,sizeof m->ids-slots);
-    m->photo=0;
-    m->auto_photo=false;
+    app_photos(m);
     if (!app_voice_active(voice_state())) m->bridge=configure_bridge();
     if (nose_state()==NOSE_RUNNING) nose_cancel();
     nose_init();

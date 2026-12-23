@@ -74,7 +74,11 @@ static bool music_usb_io(uint8_t *data,unsigned len,bool writing)
             uint32_t f=rtos_enter_critical();
             bool ready=usb_count==len;
             rtos_exit_critical(f);
-            if(ready){memcpy(data,usb_in,len);return true;}
+            if(ready){
+                memcpy(data,usb_in,len);
+                f=rtos_enter_critical();usb_count=0;rtos_exit_critical(f);
+                return true;
+            }
             rtos_delay_milliseconds(8);
         }
         LOGM("USB incomplete %u\r\n",usb_count);

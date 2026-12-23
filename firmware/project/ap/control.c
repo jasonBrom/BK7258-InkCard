@@ -2,6 +2,7 @@
  * Snapshotting, navigation and all removable-media operations run on the
  * foreground task. A timed-out client never leaves a stack pointer there. */
 #include "control.h"
+#include "reader/document.h"
 #include "board_io.h"
 #include <components/system.h>
 #include "storage.h"
@@ -19,8 +20,8 @@
 #include <string.h>
 
 enum { IDLE,QUEUED,HANDLING,COMPLETE,ABANDONED,STREAMING };
-enum { SNAPSHOT,ACT,OPTION,LIST,PUT,APPEND,COMMIT,GET,FETCH,REMOVE,CLOSE,RESET,CATALOG,JACKET,TF_METER,PC_SAMPLE };
-enum { PHOTO=1,TXT,COVER,GAME,NFC_FILE,MODEL,AIR_LOG,CLIMATE_LOG,DISPLAY,ORIGINAL,ORIGINAL_END=ORIGINAL+10,JACKET_DATA=20 };
+enum { SNAPSHOT,ACT,OPTION,LIST,PUT,APPEND,COMMIT,GET,FETCH,REMOVE,CLOSE,RESET,CATALOG,JACKET,TF_METER,PC_SAMPLE,FLUSH_BOOK };
+enum { PHOTO=1,TXT,COVER,GAME,NFC_FILE,MODEL,AIR_LOG,CLIMATE_LOG,DISPLAY,ORIGINAL,ORIGINAL_END=ORIGINAL+10,JACKET_DATA=20,PROJECTION=21 };
 enum { CHUNK=176,MAX_BOOK=2097152,MAX_LOG=4194304 };
 static struct {
     unsigned state,peer;
@@ -40,7 +41,9 @@ static uint8_t reset_mode;
 static uint8_t last_setting;
 static struct {
     uint8_t *p;
-    bool uploading;
+    bool uploading,spooled;
+    char tmp[20];
+    uint32_t flushed,running;
     uint32_t n,position,crc,epoch,time;
     uint8_t peer,type,slot;
 } transfer;
@@ -49,6 +52,7 @@ static uint32_t le(const uint8_t *p){return igp_get(p);}
 static void set32(uint8_t *p,uint32_t x){p[0]=x;p[1]=x>>8;p[2]=x>>16;p[3]=x>>24;}
 static void release_buffer(void)
 {
+    if(transfer.tmp[0])control_spool_drop(transfer.tmp,transfer.epoch);
     if(transfer.p)psram_free(transfer.p);
     memset(&transfer,0,sizeof transfer);
 }
@@ -196,7 +200,7 @@ static void snapshot(model_t *m,uint8_t *a)
         ((unsigned)job_busy()<<7) | ((unsigned)net_online()<<8) |
         ((unsigned)h.expired<<9) | ((unsigned)m->height_write_failed<<10) |
         ((unsigned)m->beacon_error<<11) | ((unsigned)voice_options_fault()<<12) | ((unsigned)(m->direct==DIRECT_ON)<<13) |
-        (1u<<14); /* offset 140 carries the unrounded signed decimetres. */
+        (1u<<14) | (1u<<15) | ((unsigned)card_present()<<16); /* signed dm, bulk, TF */
     set32(a+4,UP_VERSION);set32(a+8,r.serial);set32(a+12,age);
     set32(a+16,flags);set32(a+20,m->status);set32(a+24,m->mv);
     set32(a+28,r.env.temp_centi);set32(a+32,r.env.rh_centi);set32(a+36,r.env.pressure_pa);

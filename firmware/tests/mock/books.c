@@ -27,7 +27,7 @@ static doc_result_t from_story(document_t *out,bool body)
     return DOC_OK;
 }
 #endif
-unsigned fixture_books;
+unsigned fixture_books,fixture_windows;
 unsigned originals_scan(uint8_t *ids,unsigned cap){(void)ids;(void)cap;return 0;}
 const char *original_name(unsigned id){(void)id;return "夏日的尽头，走过一条漫长的山路去看晚霞";}
 bool original_load(unsigned id,photo_light_t *out)
@@ -81,6 +81,20 @@ doc_result_t storage_preview(const book_item_t *item,document_t *out)
             out->cover[j*pitch+k/8]&=~(128u>>(k%8));
     }
     return DOC_OK;
+}
+doc_result_t storage_window(const book_item_t *item,doc_window_t *window,document_t *out)
+{
+    if(fixture_windows){
+        window->identity=8723;
+        window->count=fixture_windows;
+        if(window->index>=window->count)return DOC_IO;
+        out->length=3000;
+        out->text=malloc(out->length+1);
+        memset(out->text,'A'+window->index,out->length);out->text[out->length]=0;
+        return DOC_OK;
+    }
+    window->count=1;
+    return storage_document(item,out);
 }
 doc_result_t storage_document(const book_item_t *item,document_t *out)
 {

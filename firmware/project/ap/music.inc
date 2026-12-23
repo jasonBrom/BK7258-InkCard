@@ -280,6 +280,7 @@ static bool music_io(int fd,uint8_t *data,unsigned len,bool writing)
     return !len;
 }
 #include "ink_update.inc"
+#include "control_bulk.inc"
 static void music_peer_session(int fd)
 {
     uint8_t buf[MSG_LEN+16], plain[MSG_LEN], nonce[12]={'C'}, key[32];
@@ -321,8 +322,11 @@ static void music_peer_session(int fd)
             if(!linked)goto done;
         }
         if(fd==-2 && (!net_lab_authenticated() ||
-            (!joining && plain[0]!='L' && plain[0]!='J' && plain[0]!='D' && plain[0]!='U')))goto done;
+            (!joining && plain[0]!='L' && plain[0]!='J' && plain[0]!='D' && plain[0]!='U' && plain[0]!='B')))goto done;
         if(joining)control_register(plain,peer,session.code);
+        else if(plain[0]=='B' && plain[1]==5){
+            file_window(fd,&gcm,plain,index);goto done;
+        }
         else if(stream || plain[0]=='D')control_request(plain,index,fd==-1);
         else if((fd>=0 || fd==-2) && plain[0]=='U'){
             ink_update_session(fd,&gcm,plain,sha);goto done;

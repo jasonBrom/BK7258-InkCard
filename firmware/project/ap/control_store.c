@@ -27,6 +27,7 @@ static bool available(char *dest,char kind,uint32_t epoch)
     }
     return false;
 }
+#include "control_spool.inc"
 static bool verify(const char *path,const uint8_t *src,unsigned n,uint32_t epoch)
 {
     FIL f;

@@ -306,7 +306,7 @@ static bool epub(archive_t *a,item_t *items)
     xml_t x={opf,n,0,false};
     bool manifest=false,spine=false;
     int meta=0;
-    unsigned entries=0,chapters=0;
+    unsigned entries=0,chapters=0,group=0,raw=0;
     slice_t cover_id={0},cover_path={0},guide={0},by_name={0};
     tag_t t;
     while(!b->error && next_tag(&x,&t)){
@@ -343,11 +343,25 @@ static bool epub(archive_t *a,item_t *items)
             if(!ref.n){fail(b,DOC_DAMAGED);break;}
             if(b->preview){
                 if(!slot(items,ref)->href.n){fail(b,DOC_DAMAGED);break;}
+            }else if(b->window){
+                /* Plan groups from validated central directory sizes. Do not
+                 * allocate or inflate any previous/following chapter. */
+                item_t item=*slot(items,ref);
+                if(!item.href.n || !resolve(a,item.href)){fail(b,DOC_DAMAGED);break;}
+                if(item.picture || item.svg)continue;
+                const byte *rec=find(a,a->name);
+                if(!rec){fail(b,DOC_DAMAGED);break;}
+                unsigned bytes=le32(rec+24);
+                if(raw && (raw>=DOC_SLICE || bytes>DOC_SLICE-raw)){++group;raw=0;}
+                raw=bytes>DOC_SLICE?DOC_SLICE:raw+bytes;
+                b->window->count=group+1;
+                b->window->identity=crc32(b->window->identity,rec+16,12);
+                if(group==b->window->index && !chapter(a,item))break;
             }else if(!chapter(a,*slot(items,ref)))break;
         }
     }
     if(x.bad || !chapters)fail(b,DOC_DAMAGED);
-    if(!b->error && (b->preview || b->out->length)){
+    if(!b->error && (!b->window || !b->window->index) && (b->preview || b->out->length)){
         slice_t paths[]={cover_path,cover_id.n?slot(items,cover_id)->href:(slice_t){0},guide,by_name};
         for(unsigned i=0;i<4 && !b->out->cover && !b->error;i++){
             if(!paths[i].n)continue;

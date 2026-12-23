@@ -57,7 +57,7 @@ void book_catalog(const uint8_t *head,int length)
     card_clear_art();
     memset(&front,0,sizeof front);
     if(length==-1 || length==-2)return;
-    if(!head || length<=0 || length>DOC_MAX_TEXT){front.invalid=true;return;}
+    if(!head || length<=0 || length>DOC_MAX_SOURCE){front.invalid=true;return;}
     if(length>MAX_FILE){
         front.bytes=(unsigned)length;
         strcpy(card_fallback,"BOOK.TXT");strcpy(front.title,card_fallback);return;

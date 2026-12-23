@@ -54,6 +54,15 @@ public final class ManagerActivity extends Paper {
     private boolean pendingBle;
     private String permissionAction;
     private OpenResult importer;
+    interface Source {void ready(Uri uri,String name);}
+    private Source original;
+    void chooseOriginal(Source after){
+        if(busy||importer!=null||export!=null||original!=null)return;
+        original=after;
+        try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),OPEN);}
+        catch(ActivityNotFoundException e){original=null;alert("无法打开文件","需要系统文件选择器。");}
+    }
     private int maxBytes;
     private byte[] export;
     Runnable refreshView=()->{};
@@ -422,12 +431,16 @@ public final class ManagerActivity extends Paper {
         if(device!=null&&!simulated&&!stale)return true;
         confirm("连接卡片","当前没有可用的实机连接。演示数据只用于预览。","去连接",()->select(CONNECT));return false;
     }
+    boolean requireFiles(){
+        if(!needDevice())return false;
+        return state.modernFiles()||requireHome();
+    }
     boolean requireHome(){
         if(!needDevice())return false;
         if(state.page==0&&state.view==0&&!state.paused&&(state.flags&128)==0)return true;
         if(state.view==37&&!state.mayLeavePairing())alert("请核对卡片",state.ownerStatus());
         else if(state.paused||(state.flags&128)!=0)alert("传感器正在使用","请等采集或恢复结束后再操作。");
-        else confirm("请回到空气主页","文件提交、修改设置和气体识别需要从空气主页开始。","返回主页",()->command(0,0));
+        else confirm("请回到空气主页","当前操作需要从空气主页开始。","返回主页",()->command(0,0));
         return false;
     }
     void command(int event,int value){
@@ -655,11 +668,14 @@ public final class ManagerActivity extends Paper {
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         if(request!=OPEN&&request!=SAVE)return;
+        Source book=original;original=null;
         OpenResult handler=importer;byte[] out=export;export=null;importer=null;
         Uri uri=result==RESULT_OK&&data!=null?data.getData():null;
         if(uri==null||!"content".equals(uri.getScheme()))return;
         final int limit=maxBytes;
-        if(request==SAVE&&out!=null){
+        if(request==OPEN&&book!=null){
+            run("正在读取书名",()->filename(uri),name->book.ready(uri,name));
+        }else if(request==SAVE&&out!=null){
             run("正在导出文件",()->{
                 try(OutputStream stream=getContentResolver().openOutputStream(uri,"wt")){
                     require(stream!=null,"未获得保存权限");stream.write(out);stream.flush();

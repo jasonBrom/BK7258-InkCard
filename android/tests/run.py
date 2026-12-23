@@ -19,6 +19,7 @@ with tempfile.TemporaryDirectory() as tmp:
     java=[tool('java'),'-ea','-cp',tmp]
     run([*java,'dev.inkcard.link.CardTest',repo/'examples/lights/G00.IGP'],check=True)
     run([*java,'dev.inkcard.link.AltimeterTest'],check=True)
+    run([*java,'dev.inkcard.link.WindowTest'],check=True)
     run([*java,'dev.inkcard.link.ShelfTest'],check=True)
     ndef=Path(tmp)/'test.ndef'
     run([*java,'dev.inkcard.tap.FlowTest',ndef],check=True)

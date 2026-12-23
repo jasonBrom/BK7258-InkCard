@@ -1,5 +1,5 @@
 /* All data are encrypted by the existing paired ICM1 controller.
- * The paired updater alone can opt into larger, numbered ciphertext blocks.
+ * Paired file and update sessions can opt into larger, numbered ciphertext blocks.
  * Windows reads an uncached fragment of 18 bytes via each read request.
  * One complete ICM1 exchange per command; no key or nonce is reused. */
 static struct {
@@ -7,7 +7,7 @@ static struct {
     unsigned received,sent,available;
     uint32_t link;
     bool busy,image_ready;
-    uint8_t *image_block; /* Owned by the update session, never a flash pointer. */
+    uint8_t *image_block; /* Owned by the active session, never a flash pointer. */
     unsigned image_size,image_pos,received_block;
 } lab;
 static void lab_clear(void){ink_wipe(&lab,sizeof lab);}

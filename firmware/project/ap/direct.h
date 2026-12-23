@@ -25,7 +25,7 @@ static inline bool direct_bulk(uint8_t group,uint8_t op)
 {
     /* Polls for the current task, OTA version or TF directory are not
      * transfers. Only actual file/data records get a grace period. */
-    return (group=='X' && (op==5 || op==8)) ||
+    return (group=='B' && op==5) || (group=='X' && (op==5 || op==8)) ||
         (group=='U' && (op==1 || op==2)) || (group=='J' && op==3) ||
         (group=='D' && op>=4 && op<=8);
 }

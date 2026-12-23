@@ -18,9 +18,44 @@ static void save(const char *name,const void *data,unsigned n)
     FILE *file=fopen(name,"wb");
     assert(file && fwrite(data,1,n,file)==n && fclose(file)==0);
 }
+/* Virtual file: check every segment at the upload ceiling without a
+ * half-gigabyte fixture, then seek straight back to the last segment. */
+static bool synthetic(void *ctx,uint32_t at,void *dst,unsigned n)
+{
+    unsigned *bytes=ctx;
+    assert(at<=DOC_MAX_SOURCE && n<=DOC_MAX_SOURCE-at);
+    *bytes+=n;
+    memset(dst,'x',n);
+    if(at+n==DOC_MAX_SOURCE && n)((char *)dst)[n-1]='z';
+    return true;
+}
+static void max_text(void)
+{
+    unsigned bytes=0,total=0,peak=0,count=(DOC_MAX_SOURCE+DOC_SLICE-1u)/DOC_SLICE;
+    doc_source_t src={&bytes,DOC_MAX_SOURCE,synthetic};
+    document_t doc;
+    doc_window_t w={0};
+    for(unsigned i=0;i<=count;i++){
+        w=(doc_window_t){.index=i==count?count-1u:i};
+        bytes=0;
+        assert(doc_window(&src,DOC_TXT,&w,&doc)==DOC_OK);
+        unsigned left=src.size-w.index*DOC_SLICE;
+        assert(w.count==count && doc.length==(left<DOC_SLICE?left:DOC_SLICE));
+        assert(doc.text[doc.length-1]==(w.index==count-1?'z':'x'));
+        assert(bytes<=doc.length+3072 && doc.text[doc.length]==0);
+        if(bytes>peak)peak=bytes;
+        if(i<count)total+=doc.length;
+        doc_release(&doc);
+    }
+    assert(total==DOC_MAX_SOURCE);
+    src.size++;bytes=0;
+    assert(doc_window(&src,DOC_TXT,&w,&doc)==DOC_LIMIT && bytes==0);
+    printf("PASS virtual TXT bytes %u parts %u maximum fetched per part %u\n",total,count,peak);
+}
 int main(int argc,char **argv)
 {
     assert(argc==3);
+    if(!strcmp(argv[2],"maximum")){max_text();return 0;}
     file_t file={.f=fopen(argv[1],"rb")};
     assert(file.f && !fseek(file.f,0,SEEK_END));
     file.size=(unsigned)ftell(file.f);
@@ -42,6 +77,23 @@ int main(int argc,char **argv)
     doc_kind_t kind=doc_format(argv[1]);
     assert(kind && *doc_label(kind));
     document_t doc;
+    if(!strcmp(argv[2],"windows")){
+        FILE *joined=fopen("joined.bin","wb");
+        assert(joined);
+        unsigned max=0,identity=0,parts=0;
+        for(unsigned i=0;!i || i<parts;i++){
+            doc_window_t w={.index=i};
+            assert(doc_window(&src,kind,&w,&doc)==DOC_OK);
+            if(!i){identity=w.identity;parts=w.count;}
+            assert(identity==w.identity && parts==w.count && w.index==i);
+            assert(fwrite(doc.text,1,doc.length,joined)==doc.length);
+            if(doc.length>max)max=doc.length;
+            doc_release(&doc);
+        }
+        assert(parts>1 && max<=DOC_SLICE+512);
+        printf("%u %u\n",parts,max);
+        fclose(joined);fclose(file.f);return 0;
+    }
     doc_result_t status=doc_read(&src,kind,&doc);
     printf("%d %u %u %u\n",status,doc.length,doc.width,doc.height);
     if(!status){

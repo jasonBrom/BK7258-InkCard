@@ -1,5 +1,6 @@
 /* Single-threaded event-loop simulation. Exercise the real command parser,
  * frame ownership, cancellation, persistence, stale telemetry and consent. */
+#define INK_WINDOW_SAVES
 #include "ui_fixtures.h"
 #include "bthome.h"
 void bk_reboot(void);
@@ -78,6 +79,15 @@ uint32_t inference_builtin_id(void){return 42;}
 bool inference_probe(const uint8_t *p,unsigned n,uint32_t *id){(void)p;(void)n;(void)id;return false;}
 uint8_t storage_install_model(const uint8_t *p,unsigned n,uint32_t id,uint32_t epoch){
     (void)p;(void)n;(void)id;(void)epoch;assert(0);return 1;
+}
+static unsigned staged;
+bool control_spool(char tmp[20],unsigned pos,const uint8_t *data,unsigned bytes,uint32_t epoch){
+    assert(tf && epoch==fixture_epoch && bytes && staged==pos && data);
+    strcpy(tmp,"1:/test.tmp");staged+=bytes;return true;
+}
+void control_spool_drop(const char *tmp,uint32_t epoch){(void)tmp;(void)epoch;staged=0;}
+bool control_spool_finish(const char *tmp,const char *name,unsigned n,uint32_t epoch){
+    assert(epoch==fixture_epoch && tmp[0] && name && staged==n);staged=0;return true;
 }
 bool control_card_write(const char *file,const uint8_t *bytes,unsigned n,uint32_t epoch){
     assert(!strcmp(file,"NFC.TXT") && epoch==fixture_epoch && n<sizeof installed);
@@ -168,6 +178,51 @@ static void file_test(void){
     assert(!nfc_text && writes==2 && !allocations);
     start(PUT,TXT,0);set32(q+8,1024);ask(0,0);
     q[1]=CLOSE;ask(1,C_OCCUPIED);ms+=120001;pump();assert(!allocations);
+}
+static void files_anywhere(void)
+{
+    m.status=1;m.mv=3900;m.page=HUB_PAGE;m.view=DIRECTORY;
+    static uint8_t part[CONTROL_WINDOW];
+    memset(part,'X',sizeof part);
+    uint32_t crc=0;
+    for(unsigned i=0;i<17;i++)crc=badge_crc_extend(crc,part,sizeof part);
+    crc=badge_crc_extend(crc,part,67);
+    start(PUT,18,2);q[5]=1;set32(q+8,17u*CONTROL_WINDOW+67);set32(q+12,crc);
+    ask(0,C_OK);assert(a[20] && !memcmp("B4K1",a+16,4));
+    unsigned at=0;
+    for(unsigned i=0;i<18;i++){
+        unsigned bytes=i==17?67:CONTROL_WINDOW;
+        q[1]=APPEND;set32(q+4,at);
+        assert(control_push(q,1,part,bytes)==C_CHANGED);
+        assert(control_push(q,0,NULL,bytes)==C_OK);
+        for(unsigned j=0;j<bytes;){
+            unsigned take=bytes-j>4096?4096:bytes-j;
+            assert(control_push(q,0,part+j,take)==C_OK);
+            j+=take;at+=take;set32(q+4,at);
+        }
+        assert(control_push(q,0,part,1)==C_RANGE);
+        q[1]=FLUSH_BOOK;ask(0,C_OK);assert(le(a+4)==at);
+    }
+    q[1]=COMMIT;busy=true;ask(0,C_BUSY);busy=false;ask(0,C_OK);
+    assert(m.page==HUB_PAGE && m.view==DIRECTORY && !staged);
+    app_photos(&m);tf=false;
+    start(PUT,PHOTO,1);ask(0,C_TF);
+    unsigned count=m.photo_count;
+    unsigned n=PHOTO_LEGACY;
+    memcpy(part,"BKG1\xe0\x01\x20\x03",8);
+    for(unsigned i=0;i<2;i++){
+        part[24]^=55;
+        set32(part+8,badge_crc32(part+12,n-12));
+        start(PUT,PROJECTION,0);set32(q+8,n);set32(q+12,badge_crc32(part,n));
+        ask(0,C_OK);q[1]=APPEND;
+        assert(control_push(q,0,part,n)==C_OK);
+        q[1]=COMMIT;ask(0,C_OK);
+        assert(m.page==CARD_PAGE && m.view==ALBUM && m.photo_count==count+1 && m.photo==count);
+        assert(!memcmp(m.projection,part,n));
+    }
+    psram_free(m.projection);m.projection=NULL;tf=true;
+    assert(!allocations);
+    puts("PASS 17 windows + tail, ownership, non-home commit, busy gate and volatile projection without TF");
 }
 int main(void){
     m.mv=3950;m.status=1;m.page=ENV_PAGE;
@@ -330,6 +385,24 @@ int main(void){
     ask(0,C_CHANGED);set32(q+8,book_revision());ask(0,0);
     assert(m.page==BOOK_PAGE && m.view==READING && book_total()>0);
     start(ACT,ENV_PAGE,0);ask(0,0);
+    extern unsigned fixture_windows;
+    fixture_windows=3;
+    assert(book_select(book_count()-1) && book_parts()==3 && book_part()==1);
+    book_turn_deferred(book_total());
+    assert(book_part()==2 && book_page()==1);
+    book_turn_deferred(1);
+    assert(book_mark());
+    book_turn_deferred(book_total()-book_page()+1);
+    assert(book_part()==3 && book_page()==1 && book_flush());
+    book_close();book_open();
+    assert(book_part()==3 && book_page()==1 && book_jump() && book_part()==2 && book_page()==2);
+    book_turn_deferred(-2);
+    assert(book_part()==1 && book_page()==book_total());
+    assert(!book_seek_part(0) && !book_seek_part(4) && book_seek_part(3));
+    assert(book_part()==3 && book_page()==1);
+    book_close();fixture_windows=0;
+    puts("PASS reader forward/back boundaries, cross-window bookmark and restored position");
+    files_anywhere();
     puts("PASS book catalog pages, stale media and scan, guarded open by index");
     puts("PASS Link: enrollment, denial, expiry, stale telemetry, auth scopes, cancellation, byte counters, CRC, card swap, duplicate blocks and retention");
     puts("PASS BTHome V2 exact advertisement, climate age, battery omission, QNH restore, torn write and changed sensor");

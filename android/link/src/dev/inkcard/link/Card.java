@@ -1,6 +1,6 @@
 package dev.inkcard.link;
 
-import java.io.IOException;
+import java.io.*;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -10,6 +10,7 @@ import java.util.zip.CRC32;
 /** Management records shared with firmware/project/ap/control*. All I/O is
  * serialized by the caller, including the complete lifetime of a TF transfer. */
 final class Card {
+    static final int PROJECT=21, WINDOW=256*1024, MAX_ORIGINAL=512*1024*1024;
     static final int PHOTO=1, BOOK=2, COVER=3, GAME=4, NFC=5, MODEL=6, AIR=7, CLIMATE=8;
     static final int[] LIMIT={0,Halftone.PACKED,2*1024*1024,19420,256,48,2141,4*1024*1024,4*1024*1024,0,
         4194304,4194304,4194304,4194304,4194304,4194304,4194304,4194304,4194304,4194304};
@@ -25,7 +26,7 @@ final class Card {
         throw new IOException("请选择 EPUB、MOBI、AZW3 等支持的原书文件");
     }
     static final String[] PAGES={"空气质量","我的相框","小智助手","电子书","气体识别","连接状态","游戏","功能与设置"};
-    static final String[] ERR={"","卡片正忙，请先回到空气主页","参数与固件不匹配","未检测到 TF 卡","未找到文件",
+    static final String[] ERR={"","卡片正忙，请结束当前操作后重试","参数与固件不匹配","未检测到 TF 卡","未找到文件",
         "内容、长度或 CRC 未通过校验","TF 卡读写失败，请检查卡片连接和文件系统","文件或会话已改变，请重新读取","请接入 USB 供电",
         "请在卡片上确认，或先将小智切换到按键模式","卡片暂存空间不足","参数越界","设备操作超时，请先核对结果",
         "授权名额已满，请在卡片上管理授权","当前固件不支持此操作","文件已存在或其他客户端正在传输"};
@@ -98,6 +99,8 @@ final class Card {
             volts=get(a,24);ip=string(a,80,16);voice=u(a,69);beacon=a[68]!=0;qnh=get(a,72);
             power=(a[20]&1)!=0;charging=(a[20]&3)==3;paused=(flags&64)!=0;
         }
+        boolean modernFiles(){return (flags&32768)!=0;}
+        boolean withoutCard(){return modernFiles()&&(flags&65536)==0;}
         boolean canPrint(){return (raw[135]&1)!=0&&u(raw,133)<Halftone.STYLE.length&&u(raw,134)<Halftone.METHOD.length;}
         boolean printPage(){return page==1&&(view==0||view==2||view==41);}
         boolean fresh(){return unsigned(get(raw,12))<20000;}
@@ -257,6 +260,55 @@ final class Card {
             fmt("G%02d.IGP",slot),"NFC.TXT","GASMODEL.BIN","AIR2.CSV","BADGE.CSV"};
         return names[type];
     }
+    boolean canPush(){return link instanceof Channel&&((Channel)link).canPush();}
+    void project(byte[] src,Progress bar)throws Exception{
+        Media.validate(PHOTO,src);
+        byte[] q=packet(4,PROJECT,0);
+        put(q,8,src.length);put(q,12,crc(src));
+        exchangeFile(q,LIMIT[PHOTO],src,false,bar);
+    }
+    static final class Original {
+        final int type,size,crc;
+        Original(int t,int n,int sum){type=t;size=n;crc=sum;}
+        static Original inspect(InputStream in,int type)throws Exception{
+            require(in!=null&&original(type),"无法读取原书");
+            CRC32 sum=new CRC32();int size=0;
+            byte[] block=new byte[32768],header=new byte[128];
+            for(int n;(n=in.read(block))!=-1;){
+                require(n>0&&n<=MAX_ORIGINAL-size,"原书为空或超过 512 MiB");
+                if(size<header.length)System.arraycopy(block,0,header,size,Math.min(n,header.length-size));
+                if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+                sum.update(block,0,n);size+=n;
+            }
+            Media.validate(type,Arrays.copyOf(header,Math.min(size,header.length)));
+            return new Original(type,size,(int)sum.getValue());
+        }
+    }
+    void uploadBook(InputStream in,Original book,int slot,Progress bar)throws Exception{
+        require(in!=null&&canPush()&&original(book.type)&&slot>=0&&slot<8,"当前连接不支持原书分块传输");
+        byte[] q=packet(4,book.type,slot);q[5]=1;
+        put(q,8,book.size);put(q,12,book.crc);
+        byte[] a=send(q);
+        boolean close=true;
+        try{
+            require("B4K1".equals(string(a,16,4))&&a[20]==1&&get(a,8)==book.size&&get(a,12)==book.crc,"请更新卡片后再传原书");
+            byte[] buf=new byte[WINDOW];
+            DataInputStream data=new DataInputStream(in);
+            CRC32 sum=new CRC32();
+            for(int at=0;at<book.size;){
+                int n=Math.min(buf.length,book.size-at);
+                bar.tick(at,book.size);data.readFully(buf,0,n);sum.update(buf,0,n);
+                ((Channel)link).push(q,at,buf,n,bar);
+                at+=n;q[1]=16;put(q,4,at);
+                byte[] reply=send(q);
+                require(get(reply,4)==at&&get(reply,8)==book.size&&get(reply,12)==book.crc,"写入位置不一致");
+            }
+            require(data.read()==-1&&(int)sum.getValue()==book.crc,"原书已变化，请重新选择");
+            bar.tick(book.size,book.size);q[1]=6;send(q);close=false;
+        }finally{
+            if(close)try{send(packet(10,0,0));}catch(Exception ignored){}
+        }
+    }
     byte[] transfer(int type,int slot,byte[] src,boolean remove,boolean replace,Progress bar)throws Exception{
         boolean upload=src!=null;
         require((type>=1&&type<=8||original(type))&&slot>=0&&slot<slots(type),"无效的文件或槽位");
@@ -279,7 +331,13 @@ final class Card {
             put(b,8,size);put(b,12,sum);
             if(remove){copy(b,16,utf("REMOVE"));send(b);close=false;return new byte[0];}
             byte[] out=upload?src:new byte[size];bar.tick(0,size);
-            for(int pos=0;pos<size;pos+=176){
+            if(upload&&canPush()&&size>=4096&&"B4K1".equals(string(a,16,4))){
+                for(int pos=0;pos<size;pos+=WINDOW){
+                    int n=Math.min(WINDOW,size-pos);
+                    ((Channel)link).push(b,pos,pos==0?src:Arrays.copyOfRange(src,pos,pos+n),n,bar);
+                    bar.tick(pos+n,size);
+                }
+            }else for(int pos=0;pos<size;pos+=176){
                 int end=Math.min(pos+176,size);put(b,4,pos);
                 if(upload){Arrays.fill(b,16,192,(byte)0);System.arraycopy(src,pos,b,16,end-pos);}
                 byte[] r=send(b);

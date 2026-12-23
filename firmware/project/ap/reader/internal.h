@@ -19,6 +19,7 @@ typedef struct { const byte *p; unsigned n; } slice_t;
 typedef struct {
     const doc_source_t *src;
     document_t *out;
+    doc_window_t *window;
     unsigned capacity;
     doc_result_t error;
     bool pending_space,heading,preview;

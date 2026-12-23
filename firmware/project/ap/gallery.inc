@@ -139,7 +139,14 @@ static void album(void)
         else valid=s->photo?PLATE(fb,60,800,uplink):PLATE(fb,60,800,orbital);
     }else{
         unsigned id=s->ids[s->photo-2];
-        if(id>=PHOTO_LOCAL){
+        if(id==255 && s->projection){
+            const uint8_t *p=s->projection;
+            name="LIVE";
+            tones=p[3]=='4';
+            if(tones)valid=render_photo((photo_source_t){p+16,480,800,4},w,h,s->frame_tone?s->frame_tone:p[12]);
+            else if(w==480){memcpy(fb,p+12,BADGE_FB_SIZE);valid=true;}
+            else valid=render_photo((photo_source_t){p+12,480,800,1},w,h,PRINT_DIFFUSE);
+        }else if(id>=PHOTO_LOCAL){
             name=original_name(id);
             if(!name)name="PHOTOS";
             tones=true;valid=local_print(id,w,h,s->frame_tone);

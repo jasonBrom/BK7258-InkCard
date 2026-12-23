@@ -10,7 +10,7 @@ import static dev.inkcard.link.Card.*;
 /** GATT and CDC-ACM share the session framing used by the LAN service. */
 final class Radio {
     static boolean matches(UsbDevice d){return d!=null&&d.getVendorId()==0x1a86&&d.getProductId()==0x55d3;}
-    static final class Cable implements Channel.Wire {
+    static final class Cable implements Channel.CableWire {
         private final UsbDeviceConnection connection;
         private UsbInterface data,control;
         private UsbEndpoint in,out;

@@ -39,6 +39,8 @@ static struct {
     bool dirty, detached, backward, original;
     char paths[2][13],name[COVER_TITLE+1];
     book_item_t item;
+    doc_window_t window;
+    unsigned marked_part;
     unsigned owned;
     record_t pos, saved;
     const char *error;
@@ -230,6 +232,11 @@ static bool usable_offset(unsigned position)
            (reader.data[position] & 0xc0) != 0x80;
 }
 
+static unsigned record_size(void)
+{
+    return reader.window.count>1?reader.item.size:reader.pos.size;
+}
+static bool switch_part(unsigned index,int dir);
 static void restore(void)
 {
     record_t record;
@@ -242,7 +249,7 @@ static void restore(void)
         }
         if (size != (int)sizeof(record) || !storage_read(bookmark_path(slot), &record, sizeof(record)) ||
             record.magic != BOOK_MAGIC || record.crc != checksum(&record)) continue;
-        if(reader.original && (record.size!=reader.pos.size || record.fingerprint!=reader.pos.fingerprint))continue;
+        if(reader.original && (record.size!=record_size() || record.fingerprint!=reader.pos.fingerprint))continue;
         reader.owned|=1u<<slot;
         if (reader.slot < 0 || (int32_t)(record.generation - reader.saved.generation) > 0) {
             reader.slot = slot;
@@ -252,10 +259,16 @@ static void restore(void)
     if (reader.slot < 0) return;
     const record_t *a = &reader.saved;
     reader.pos.generation = a->generation;
-    if (a->size == reader.pos.size && a->fingerprint == reader.pos.fingerprint &&
-        a->large <= 1 && usable_offset(a->position) &&
-        (a->bookmark == UINT32_MAX || usable_offset(a->bookmark)))
-        reader.pos = *a;
+    if(a->size!=record_size() || a->fingerprint!=reader.pos.fingerprint)return;
+    if(reader.window.count>1){
+        unsigned index=(a->large>>1)&8191u,marked=a->large>>14;
+        if(index>=reader.window.count || marked>=reader.window.count)return;
+        if(index!=reader.window.index && !switch_part(index,0))return;
+        if(!usable_offset(a->position))return;
+        reader.pos.position=a->position;reader.pos.large=a->large&1u;
+        reader.pos.bookmark=a->bookmark;reader.marked_part=marked;
+    }else if(a->large<=1 && usable_offset(a->position) &&
+           (a->bookmark==UINT32_MAX || usable_offset(a->bookmark)))reader.pos=*a;
 }
 
 static bool save(void)
@@ -267,6 +280,12 @@ static bool save(void)
     if(reader.detached || (!reader.allocation && reader.source_size != -1))return false;
     int next = reader.slot == 0 ? 1 : 0;
     record_t record = reader.pos, check;
+    if(reader.window.count>1){
+        /* The old binary record has spare bits in its boolean field.
+         * Keep local byte offsets and pack the two window numbers here. */
+        record.size=record_size();
+        record.large|=(reader.window.index<<1)|(reader.marked_part<<14);
+    }
     record.generation++;
     record.crc = checksum(&record);
     storage_read_begin();
@@ -287,7 +306,8 @@ static bool save(void)
         reader.error = "进度未写入";
         return false;
     }
-    reader.saved = reader.pos = record;
+    reader.saved=record;
+    reader.pos.generation=record.generation;reader.pos.crc=record.crc;
     reader.owned|=1u<<next;
     reader.slot = next;
     reader.error = NULL;
@@ -342,6 +362,55 @@ static const char *prepare_text(char *allocation,unsigned bytes)
     return NULL;
 }
 
+/* Only replace the live layout after the next window has been checked.
+ * Retain the previous page on card removal, OOM, or a corrupt chapter. */
+static bool switch_part(unsigned index,int dir)
+{
+    if(reader.detached || reader.media_epoch!=card_change_count())return false;
+    document_t doc={0};
+    doc_window_t next={.index=index};
+    doc_result_t result;
+    storage_read_begin();
+    do{
+        result=storage_window(&reader.item,&next,&doc);
+        if(result!=DOC_EMPTY || !dir || next.index+(unsigned)dir>=reader.window.count)break;
+        next.index+=dir;
+    }while(true);
+    storage_read_end();
+    if(result!=DOC_OK || next.identity!=reader.window.identity ||
+       next.count!=reader.window.count || reader.media_epoch!=card_change_count()){
+        reader.error=result==DOC_OK?"换卡后请重开":doc_message(result);
+        doc_release(&doc);return false;
+    }
+    char *prev=reader.allocation;
+    uint32_t *old_pages=reader.pages;
+    unsigned old_capacity=reader.capacity;
+    const char *error=prepare_text((char*)doc.text,doc.length);
+    doc.text=NULL;doc_release(&doc);
+    if(error){
+        reader.error=error;reader.pages=old_pages;reader.capacity=old_capacity;
+        return false;
+    }
+    psram_free(old_pages);psram_free(prev);
+    reader.window=next;
+    reader.no_index=reader.indexed=false;
+    reader.sections=reader.toc=0;
+    reader.pos.position=reader.first;
+    reader.error=NULL;
+    return true;
+}
+bool book_seek_part(unsigned part)
+{
+    if(!part || part>reader.window.count || reader.detached)return false;
+    if(part==reader.window.index+1u)return true;
+    if(!switch_part(part-1u,0))return false;
+    paginate();
+    reader.dirty=true;
+    return reader.total!=0;
+}
+unsigned book_part(void){return reader.window.index+1u;}
+unsigned book_parts(void){return reader.window.count;}
+
 void book_open(void)
 {
     book_close();
@@ -371,7 +440,8 @@ void book_open(void)
         return;
     }
     reader.pos.magic = BOOK_MAGIC;
-    reader.pos.fingerprint = badge_crc32(reader.data, reader.pos.size);
+    reader.pos.fingerprint=reader.window.count>1?
+        reader.window.identity^reader.item.modified:badge_crc32(reader.data,reader.pos.size);
     if(!reader.original)card_verify_open(reader.pos.fingerprint);
     if(*front.title && (reader.original || reader.pos.size==front.bytes))strcpy(reader.name,front.title);
     bookmark_paths();
@@ -412,6 +482,19 @@ void book_turn_deferred(int delta)
 {
     if (!reader.total) return;
     int64_t next = (int64_t)reader.page + delta;
+    if(reader.window.count>1 && (next<0 || next>=reader.total)){
+        int dir=next<0?-1:1;
+        unsigned target=reader.window.index+dir;
+        if(target<reader.window.count){
+            int64_t within=dir>0?next-reader.total:next;
+            if(!switch_part(target,dir))return;
+            paginate();
+            if(!reader.total)return;
+            next=dir>0?within:reader.total+within;
+            reader.backward=dir<0;
+            reader.dirty=true;
+        }
+    }
     if (next < 0) next = 0;
     if (next >= reader.total) next = reader.total - 1;
     if ((unsigned)next == reader.page) return;
@@ -444,8 +527,11 @@ bool book_mark(void)
 {
     if (!reader.total) return false;
     uint32_t old = reader.pos.bookmark;
+    unsigned previous=reader.marked_part;
+    reader.marked_part=reader.window.index;
     reader.pos.bookmark = reader.pos.position;
     if (save()) return true;
+    reader.marked_part=previous;
     reader.pos.bookmark = old;
     return false;
 }
@@ -457,6 +543,11 @@ bool book_jump_deferred(void)
         if (reader.allocation || reader.source_size == -1) reader.error = "尚未保存书签";
         return false;
     }
+    if(reader.marked_part!=reader.window.index){
+        if(reader.marked_part>=reader.window.count || !switch_part(reader.marked_part,0))return false;
+        paginate();
+    }
+    if(!usable_offset(reader.pos.bookmark))return false;
     locate(reader.pos.bookmark);
     reader.dirty=!reader.detached && (reader.allocation || reader.source_size==-1);
     return true;

@@ -95,7 +95,36 @@ def compile_reader(folder,sdk,san):
     subprocess.run([*cc,here/'test_documents.c',*objs,'-o',folder/'reader'],cwd=folder,check=True)
     return cc,objs
 
+def windows(folder):
+    subprocess.run([folder/'reader','virtual.txt','maximum'],cwd=folder,timeout=50,check=True)
+    def joined(name,data):
+        f=folder/name
+        f.write_bytes(data)
+        result=subprocess.check_output([folder/'reader',f,'windows'],cwd=folder,timeout=40)
+        count,peak=map(int,result.split())
+        print('PASS',name,'parts',count,'max UTF-8 window',peak)
+        return (folder/'joined.bin').read_bytes()
+    text=('流星🌟'*1000000+'\r\n下一页\r\n'*70000).encode()
+    assert joined('long.txt',text)==text
+    size=192*1024
+    split=b'a'*(size-1)+b'\r\n'+b'b'*(size-2)+'庭院'.encode()+b'x'
+    assert joined('cuts.md',split)==split
+    chapters=96
+    data={'mimetype':'application/epub+zip',
+          'META-INF/container.xml':'<container><rootfiles><rootfile full-path="pkg.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'}
+    manifest=spine=''
+    expected=[]
+    for i in range(chapters):
+        manifest+=f'<item id="c{i}" href="{i}.xhtml" media-type="application/xhtml+xml"/>'
+        spine+=f'<itemref idref="c{i}"/>'
+        line=f'第{i}节'+'风从海上来'*5800
+        data[f'{i}.xhtml']=f'<html><body><p>{line}</p></body></html>'
+        expected.append(line)
+    data['pkg.opf']=f'<package><manifest>{manifest}</manifest><spine>{spine}</spine></package>'
+    assert joined('long.epub',archive(data)).decode().splitlines()==expected
+
 def run(folder):
+    windows(folder)
     count=0
     def read(suffix,data,*,error=0,interrupt=False,layout=(0,0)):
         nonlocal count
@@ -273,7 +302,8 @@ typedef unsigned int uint32;
                     ap/'book_storage.c',here/'test_book_fat.c',*objs,'-o',folder/'fat'],cwd=folder,check=True)
     subprocess.run([folder/'fat'],cwd=folder,check=True,timeout=20)
     subprocess.run([*cc,'-I'+str(fat),'-include',fat/'shim.h',fat/'names.c',fat/'ffunicode.c',
-                    ap/'storage.c',here/'test_tf_exfat.c','-ffunction-sections','-Wl,--gc-sections',
+                    ap/'storage.c',ap/'media.c',ap/'terminal.c',ap/'badge_core.c',
+                    ap/'control_store.c',here/'test_tf_exfat.c','-ffunction-sections','-Wl,--gc-sections',
                     '-o',folder/'exfat'],cwd=folder,check=True)
     subprocess.run([folder/'exfat'],cwd=folder,check=True,timeout=20)
 

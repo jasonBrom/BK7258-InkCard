@@ -57,12 +57,14 @@ typedef struct {
     bool trim_ready,air_only;
     uint32_t book_save_at;
     unsigned page_pick,place;
+    bool part_pick;
     uint32_t trial_until;
     unsigned quick_pages,quick_profile;
     bool clean_request;
     bool tag_from_index,pair_from_tag,speed_from_options,book_speed_cover;
     unsigned focus, photo, photo_count;
-    uint8_t ids[100];
+    uint8_t ids[101]; /* 100 TF photos and a volatile projection */
+    uint8_t *projection;
     uint8_t frame_style,frame_tone;
     bool auto_photo, sample_request, bridge, uid_ok, imu_ok, csv_failed;
     uint8_t uid[7];
@@ -106,5 +108,6 @@ bool app_trial_status(model_t *m);
 void app_open_page(model_t *m,page_t page);
 void app_input(model_t *m,button_t key,bool can_confirm);
 void app_sample(model_t *m,uint32_t now,reading_t env,bool periodic);
+void app_photos(model_t *m);
 void app_media(model_t *m);
 bool app_voice_active(int state);

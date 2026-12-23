@@ -23,8 +23,9 @@ export function Choose({accept,children,pick,disabled=false}:{accept:string,chil
       onDrop={e=>{e.preventDefault();if(!disabled&&e.dataTransfer.files?.[0])pick(e.dataTransfer.files[0])}}>
     <UploadCloud size={23}/><span>{children}</span></button></>
 }
-export function HomeCheck({title='写入前请回到空气主页'}:{title?:string}){
+export function HomeCheck({title='写入前请回到空气主页',files=false}:{title?:string,files?:boolean}){
   const {a,action,busy,previewing}=useCard()
+  if(files&&(a.flags&32768)&&!a.running)return null
   if(!previewing && a.view===37)return null
   if(!previewing && a.running)return <div className="warn">卡片正在采集。请等待任务完成，或在「气体实验室」停止任务。</div>
   if(!previewing && (a.page!==0||a.view!==0))return <div className="warn flexline">{title}<button className="btn btn-sm" disabled={!!busy} onClick={()=>action(0)}>回到主页<ArrowRight/></button></div>

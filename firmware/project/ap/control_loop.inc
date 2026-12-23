@@ -166,7 +166,8 @@ static unsigned perform(model_t *m,bool idle,bool *redraw)
     }
     if(card_meter_active())return C_BUSY;
     if(q[1]==CLOSE)return file_action(m,q,mailbox.peer,a,redraw);
-    if(!idle || active_reset || m->view==REMOTE_CONFIRM || m->view==DIRECT_OPTIONS ||
+    bool files=(q[1]>=LIST && q[1]<=REMOVE) || q[1]==CATALOG || q[1]==JACKET || q[1]==FLUSH_BOOK;
+    if(!idle || active_reset || m->view==REMOTE_CONFIRM || (m->view==DIRECT_OPTIONS && !files) ||
        m->view==PAIR || m->view==TAG_WRITE || m->view==TRIM_CONFIRM || m->view==FORGET ||
        m->view==MIC_CHECK || m->view==MODULE_PLAY || m->view==SPEED_PROMPT ||
        m->view==ASSIST_PREFS || m->view==ALT_EDIT || m->view==TRIM_EDIT || m->quick_pages ||
@@ -175,10 +176,10 @@ static unsigned perform(model_t *m,bool idle,bool *redraw)
         /* Only a deliberate Home action from an authenticated client may
          * leave an empty enrollment screen. Never accept/cancel an incoming
          * authorization on behalf of the user. Passive D0 reads do nothing. */
-        if(q[1]!=ACT || q[2]!=ENV_PAGE || q[3] || m->owner_code)return C_BUSY;
+        if((!files && (q[1]!=ACT || q[2]!=ENV_PAGE || q[3])) || m->owner_code)return C_BUSY;
         uint32_t f=rtos_enter_critical();
         bool occupied=enrollment.pending || enrollment.committing;
-        if(!occupied)enrollment.accepting=false;
+        if(!occupied && !files)enrollment.accepting=false;
         rtos_exit_critical(f);
         if(occupied)return C_BUSY;
     }
@@ -187,8 +188,9 @@ static unsigned perform(model_t *m,bool idle,bool *redraw)
     case CATALOG:return catalog(q,a);
     case JACKET:return jacket_preview(m,q,mailbox.peer,a,redraw);
     case RESET:case OPTION:return confirm_request(m,q,redraw);
-    case LIST:case PUT:case GET:case COMMIT:case REMOVE:
-        if((q[1]==COMMIT || q[1]==REMOVE) && (m->page!=ENV_PAGE || m->view!=ROOT))return C_BUSY;
+    case LIST:case PUT:case GET:case COMMIT:case REMOVE:case FLUSH_BOOK:
+        /* TF operations are serialized here. Only the consent and active
+         * task guards above are relevant, not the page being viewed. */
         return file_action(m,q,mailbox.peer,a,redraw);
     default:return C_UNSUPPORTED;
     }

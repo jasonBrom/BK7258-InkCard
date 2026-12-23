@@ -225,18 +225,71 @@ doc_result_t doc_preview(const doc_source_t *src,doc_kind_t format,document_t *o
     if(b.error)doc_release(out);
     return b.error;
 }
-doc_result_t doc_read(const doc_source_t *src,doc_kind_t format,document_t *out)
+/* Adjacent windows compute the same cut independently, even for CRLF
+ * or a very long paragraph straddling a four-byte UTF-8 scalar. */
+static bool cut(builder_t *b,unsigned at,unsigned *position)
+{
+    if(!at || at>=b->src->size){*position=at?b->src->size:0;return true;}
+    unsigned left=b->src->size-at;
+    byte buf[513];
+    unsigned n=left>512?512:left;
+    if(!fetch(b,at-1,buf,n+1))return false;
+    unsigned i=0;
+    while(i<n && (buf[1+i]&0xc0)==0x80)i++;
+    if(i>3)return fail(b,DOC_ENCODING);
+    if(buf[i]=='\r' && i<n && buf[i+1]=='\n')++i;
+    if(buf[i]!='\n' && buf[i]!='\r')
+        for(unsigned j=i+1;j<=n && j<left;j++)
+            if(buf[j]=='\n'){i=j;break;}
+    *position=at+i;
+    return true;
+}
+static bool loose_window(builder_t *b,doc_kind_t format)
+{
+    unsigned n=b->src->size,lo,hi;
+    doc_window_t *w=b->window;
+    w->count=(n+DOC_SLICE-1u)/DOC_SLICE;
+    if(w->index>=w->count)return fail(b,DOC_LIMIT);
+    unsigned start=w->index*DOC_SLICE;
+    if(!cut(b,start,&lo) || !cut(b,start+DOC_SLICE,&hi))return false;
+    if(lo>=hi)return fail(b,DOC_EMPTY);
+    byte *buf=allocate(b,hi-lo+1u);
+    if(!buf)return false;
+    if(!fetch(b,lo,buf,hi-lo)){doc_free(buf);return false;}
+    if(!valid_utf8(buf,hi-lo)){
+        doc_free(buf);
+        if(!start && n<=DOC_MAX_TEXT){w->count=1;return read_loose(b,format);}
+        return fail(b,DOC_ENCODING);
+    }
+    buf[hi-lo]=0;
+    b->out->text=buf;b->out->length=hi-lo;
+    /* A bounded identity probe also covers directly copied files whose
+     * FAT timestamp has not changed. Never read the entire text at open. */
+    byte head[512];
+    for(unsigned k=0;k<3;k++){
+        if(!fetch(b,k==0?0:k==1?n/2:n-sizeof head,head,sizeof head))return false;
+        for(unsigned j=0;j<sizeof head;j++)w->identity=(w->identity^head[j])*16777619u;
+    }
+    return true;
+}
+doc_result_t doc_window(const doc_source_t *src,doc_kind_t format,doc_window_t *part,document_t *out)
 {
     memset(out,0,sizeof *out);
     if(!src || !src->read)return DOC_IO;
     if(!src->size)return DOC_EMPTY;
     if(src->size>DOC_MAX_SOURCE)return DOC_LIMIT;
-    builder_t b={.src=src,.out=out};
+    if(part){
+        part->identity=src->size^0x574e4431u;part->count=1;
+        if(part->index>=4096)return DOC_LIMIT;
+    }
+    builder_t b={.src=src,.out=out,.window=part};
     bool ok=false;
     switch(format){
     case DOC_EPUB:case DOC_DOCX: ok=read_package(&b,format);break;
     case DOC_AZW:case DOC_AZW3:case DOC_MOBI:case DOC_PDB: ok=read_kindle(&b);break;
-    case DOC_HTML:case DOC_FB2:case DOC_TXT:case DOC_MD: ok=read_loose(&b,format);break;
+    case DOC_TXT:case DOC_MD:
+        ok=part && src->size>DOC_SLICE?loose_window(&b,format):read_loose(&b,format);break;
+    case DOC_HTML:case DOC_FB2:ok=read_loose(&b,format);break;
     default:return DOC_UNSUPPORTED;
     }
     if(!ok && !b.error)b.error=DOC_DAMAGED;
@@ -244,4 +297,9 @@ doc_result_t doc_read(const doc_source_t *src,doc_kind_t format,document_t *out)
     if(!b.error && !valid_utf8(out->text,out->length))b.error=DOC_ENCODING;
     if(b.error)doc_release(out);
     return b.error;
+}
+
+doc_result_t doc_read(const doc_source_t *src,doc_kind_t format,document_t *out)
+{
+    return doc_window(src,format,NULL,out);
 }

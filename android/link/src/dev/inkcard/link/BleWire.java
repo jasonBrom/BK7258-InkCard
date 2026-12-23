@@ -43,7 +43,7 @@ final class BleWire implements Channel.Wire {
     }
     boolean block(int seq,byte[] data)throws Exception{
         int pos=0,loss=0;
-        require(seq>=0&&seq<850&&data.length>16&&data.length<=4112&&queued==null,"蓝牙升级块无效");
+        require(seq>=0&&seq<850&&data.length>16&&data.length<=4112&&queued==null,"蓝牙数据块无效");
         long due=port.now()+42000;
         int width=port.width();
         require(width>=20&&width<=244,"蓝牙 MTU 异常");
@@ -62,7 +62,7 @@ final class BleWire implements Channel.Wire {
             require(a.length==8&&a[0]==0&&a[1]=='U'&&u(a,2)==tx&&a[3]==1,"蓝牙进度不匹配");
             int next=word(a,4),have=word(a,6);
             if(next==seq+1&&have==0)return false;
-            require(next==seq&&have<=data.length,"蓝牙升级序号不符");
+            require(next==seq&&have<=data.length,"蓝牙分块序号不符");
             if(have==data.length){port.pause(8);continue;}
             require(++loss<=12,"连续丢包，请靠近卡片重试");
             pos=have;

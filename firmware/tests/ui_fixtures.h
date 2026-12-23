@@ -113,9 +113,40 @@ int storage_head(const char *name,void *dst,unsigned cap){
     unsigned n=strlen(book_text);memcpy(dst,book_text,n<cap?n:cap);return (int)n;
 }
 static const uint8_t *fixture_photo;
-int storage_size(const char *name){if(fixture_tf_timeout)return -2;if(fixture_photo && !strcmp(name,"IMG001.BIN"))return PHOTO_PACKED;if(test_cover && !strcmp(name,"BOOK.ICV"))return (int)test_cover_len;if(book_text && !strcmp(name,"BOOK.TXT"))return (int)strlen(book_text);if(!strcmp(name,"NFC.TXT") && nfc_text)return (int)strlen(nfc_text);return -1;}
-bool storage_read(const char *file,void *dst,unsigned len){if(fixture_photo && !strcmp(file,"IMG001.BIN") && len==PHOTO_PACKED){memcpy(dst,fixture_photo,len);return true;}if(test_cover && !strcmp(file,"BOOK.ICV") && len==test_cover_len){memcpy(dst,test_cover,len);return true;}if(book_text && !strcmp(file,"BOOK.TXT") && strlen(book_text)==len){memcpy(dst,book_text,len);return true;}if(!strcmp(file,"NFC.TXT") && nfc_text && len==strlen(nfc_text)){memcpy(dst,nfc_text,len);return true;}return false;}
-bool storage_write(const char *file,const void *p,unsigned len){(void)file;(void)p;(void)len;return false;}
+#ifdef INK_WINDOW_SAVES
+static uint8_t marks[2][32];
+static unsigned sizes[2];
+static int mark_slot(const char *name){
+    return strlen(name)==12 && !memcmp(name+8,".IB",3) && (name[11]=='0'||name[11]=='1')?name[11]-'0':-1;
+}
+#endif
+int storage_size(const char *name){
+#ifdef INK_WINDOW_SAVES
+    int i=mark_slot(name);if(i>=0)return sizes[i]?(int)sizes[i]:-1;
+#endif
+    if(fixture_tf_timeout)return -2;
+    if(fixture_photo && !strcmp(name,"IMG001.BIN"))return PHOTO_PACKED;
+    if(test_cover && !strcmp(name,"BOOK.ICV"))return (int)test_cover_len;
+    if(book_text && !strcmp(name,"BOOK.TXT"))return (int)strlen(book_text);
+    if(!strcmp(name,"NFC.TXT") && nfc_text)return (int)strlen(nfc_text);
+    return -1;
+}
+bool storage_read(const char *file,void *dst,unsigned len){
+#ifdef INK_WINDOW_SAVES
+    int i=mark_slot(file);if(i>=0 && sizes[i]==len){memcpy(dst,marks[i],len);return true;}
+#endif
+    if(fixture_photo && !strcmp(file,"IMG001.BIN") && len==PHOTO_PACKED){memcpy(dst,fixture_photo,len);return true;}
+    if(test_cover && !strcmp(file,"BOOK.ICV") && len==test_cover_len){memcpy(dst,test_cover,len);return true;}
+    if(book_text && !strcmp(file,"BOOK.TXT") && strlen(book_text)==len){memcpy(dst,book_text,len);return true;}
+    if(!strcmp(file,"NFC.TXT") && nfc_text && len==strlen(nfc_text)){memcpy(dst,nfc_text,len);return true;}
+    return false;
+}
+bool storage_write(const char *file,const void *p,unsigned len){
+#ifdef INK_WINDOW_SAVES
+    int i=mark_slot(file);if(i>=0 && len==32){memcpy(marks[i],p,len);sizes[i]=len;return true;}
+#endif
+    (void)file;(void)p;(void)len;return false;
+}
 unsigned photo_index(uint8_t *ids,unsigned n){assert(n);ids[0]=1;return 1;}
 bool photo_load(const char *file,uint8_t *p){(void)file;(void)p;return false;}
 

@@ -14,10 +14,11 @@ static unsigned control_path(char name[16],unsigned type,unsigned slot)
     if(type==GAME && slot<IGP_SLOTS){snprintf(name,16,"G%02u.IGP",slot);return IGP_BYTES;}
     if(book_type(type) && slot<8){
         snprintf(name,16,"ICB%02u.%s",slot,book_ext[type-ORIGINAL]);
-        return MAX_LOG;
+        return DOC_MAX_SOURCE;
     }
     if(slot)return 0;
     switch(type){
+    case PROJECTION:return PHOTO_PACKED;
     case TXT:strcpy(name,"BOOK.TXT");return MAX_BOOK;
     case COVER:strcpy(name,"BOOK.ICV");return COVER_LIMIT;
     case NFC_FILE:strcpy(name,"NFC.TXT");return TAG_URL_MAX;
@@ -134,7 +135,7 @@ static unsigned acceptable(unsigned type,const uint8_t *p,unsigned n)
         }
     }
     switch(type){
-    case PHOTO:return ((n==PHOTO_LEGACY && image_valid(p,p+12,n-12)) ||
+    case PROJECTION:case PHOTO:return ((n==PHOTO_LEGACY && image_valid(p,p+12,n-12)) ||
                         photo_packed_valid(p,n))?C_OK:C_FORMAT;
     case TXT:return book_valid_file(p,n)?C_OK:C_FORMAT;
     case COVER:{
@@ -213,6 +214,7 @@ static unsigned jacket_preview(model_t *m,const uint8_t *q,unsigned peer,uint8_t
 static unsigned block(const uint8_t *q,unsigned peer,uint8_t *a)
 {
     if(!owns(q,peer))return C_CHANGED;
+    if(transfer.spooled)return C_INPUT;
     if(transfer.type==JACKET_DATA && transfer.epoch!=card_change_count())return C_CHANGED;
     unsigned pos=le(q+4);
     if(pos>=transfer.n)return C_RANGE;
@@ -236,19 +238,25 @@ static unsigned file_action(model_t *m,const uint8_t *q,unsigned peer,uint8_t *a
     }
     if(op==LIST)return control_list(a);
     if(!limit)return C_INPUT;
-    if(!card_present())return C_TF;
-    if((op==PUT || op==COMMIT || op==REMOVE) && ((type>=AIR_LOG && !book_type(type)) || (op==REMOVE && type==MODEL)))return C_UNSUPPORTED;
+    bool project=type==PROJECTION;
+    if(project && op!=PUT && op!=COMMIT)return C_UNSUPPORTED;
+    if(!project && !card_present())return C_TF;
+    if((op==PUT || op==COMMIT || op==REMOVE) && ((type>=AIR_LOG && !project && !book_type(type)) || (op==REMOVE && type==MODEL)))return C_UNSUPPORTED;
     if(op==PUT || op==GET){
         if(transfer.p && transfer.peer!=peer)return C_OCCUPIED;
         release_buffer();
         uint32_t epoch=card_change_count();
-        int size=storage_size(name);
+        int size=project?-1:storage_size(name);
         if(size< -1)return C_IO;
         if(op==GET && size<=0)return C_MISSING;
         if(op==PUT && size>=0 && (book_type(type) || !(q[4]&1)))return C_OCCUPIED;
         unsigned n=op==GET?(unsigned)size:le(q+8);
         if(!n || n>limit)return C_RANGE;
-        transfer.p=psram_malloc(n);
+        bool spool=book_type(type) && op==PUT && q[5]==1;
+        if(!spool && n>MAX_LOG)return C_RANGE;
+        if(spool && !scan_power_ok(m->status&1u,m->mv))return C_POWER;
+        transfer.p=psram_malloc(spool?CONTROL_WINDOW:n);
+        transfer.spooled=spool;
         if(!transfer.p)return C_MEMORY;
         transfer.n=n;transfer.type=type;transfer.slot=slot;
         transfer.epoch=epoch;transfer.peer=peer;transfer.uploading=op==PUT;
@@ -259,30 +267,102 @@ static unsigned file_action(model_t *m,const uint8_t *q,unsigned peer,uint8_t *a
             }
             transfer.crc=badge_crc32(transfer.p,n);
         }else transfer.crc=le(q+12);
-        receipt(a,0);return 0;
+        receipt(a,0);
+        if(op==PUT){memcpy(a+16,"B4K1",4);a[20]=spool;}
+        return 0;
     }
-    if(!owns(q,peer) || transfer.epoch!=card_change_count())return C_CHANGED;
+    if(!owns(q,peer) || (!project && transfer.epoch!=card_change_count()))return C_CHANGED;
     if(!scan_power_ok(m->status&1u,m->mv))return C_POWER;
+    if(op==FLUSH_BOOK){
+        if(!transfer.spooled || !transfer.uploading || le(q+4)!=transfer.position)return C_INPUT;
+        unsigned pos=transfer.flushed,n=transfer.position-pos;
+        if(!n || (n!=CONTROL_WINDOW && transfer.position!=transfer.n))return C_RANGE;
+        if(!pos && acceptable(type,transfer.p,n))return C_FORMAT;
+        if(!control_spool(transfer.tmp,pos,transfer.p,n,transfer.epoch))return C_IO;
+        transfer.running=badge_crc_extend(transfer.running,transfer.p,n);
+        transfer.time=rtos_get_time();transfer.flushed+=n;
+        receipt(a,transfer.flushed);return C_OK;
+    }
     if(op==REMOVE){
         if(transfer.uploading || memcmp(q+16,"REMOVE",6))return C_INPUT;
         if(!control_card_write(name,NULL,0,transfer.epoch))return C_IO;
     }else if(op==COMMIT){
-        if(!transfer.uploading || transfer.position!=transfer.n ||
-           badge_crc32(transfer.p,transfer.n)!=transfer.crc)return C_FORMAT;
+        if(!transfer.uploading || transfer.position!=transfer.n)return C_FORMAT;
         if(book_type(type) && storage_size(name)!=-1)return C_OCCUPIED;
-        unsigned err=acceptable(type,transfer.p,transfer.n);
-        if(err)return err;
-        if(type==MODEL){
+        if(transfer.spooled){
+            if(transfer.flushed!=transfer.n || transfer.running!=transfer.crc)return C_FORMAT;
+            if(!control_spool_finish(transfer.tmp,name,transfer.n,transfer.epoch))return C_IO;
+            transfer.tmp[0]=0;
+        }else{
+            if(badge_crc32(transfer.p,transfer.n)!=transfer.crc)return C_FORMAT;
+            unsigned err=acceptable(type,transfer.p,transfer.n);
+            if(err)return err;
+        }
+        if(project){
+            app_open_page(m,CARD_PAGE);
+            if(m->projection)psram_free(m->projection);
+            else{
+                if(m->photo_count<2)m->photo_count=2;
+                m->ids[m->photo_count-2]=255;
+                ++m->photo_count;
+            }
+            m->projection=transfer.p;transfer.p=NULL;
+            m->photo=m->photo_count-1;m->view=ALBUM;*redraw=true;
+        }else if(type==MODEL){
             if(!(m->status&1u))return C_POWER;
             uint32_t id=0;
             if(!inference_probe(transfer.p,transfer.n,&id))return C_FORMAT;
             if(storage_install_model(transfer.p,transfer.n,id,transfer.epoch))return C_IO;
             set32(a+16,id);
-        }else if(!control_card_write(name,transfer.p,transfer.n,transfer.epoch))return C_IO;
+        }else if(!transfer.spooled && !control_card_write(name,transfer.p,transfer.n,transfer.epoch))return C_IO;
     }else return C_INPUT;
     receipt(a,transfer.position);release_buffer();
-    if(type==PHOTO || type==TXT || type==COVER || book_type(type)){
-        book_close();app_media(m);*redraw=true;
+    if(type==PHOTO){
+        app_photos(m);
+        if(m->page==CARD_PAGE){
+            for(unsigned i=2;i<m->photo_count;i++)if(m->ids[i-2]==slot)m->photo=i;
+            *redraw=true;
+        }
+    }else if(type==TXT || type==COVER || book_type(type)){
+        /* The active document and its saved offsets are independent of
+         * the shelf. Never discard a reader for an unrelated upload. */
+        bool reading=book_total()!=0;
+        if(reading && matching_name(book_list_path(book_choice()),name)){
+            book_close();
+            if(m->page==BOOK_PAGE){m->view=ROOT;m->focus=0;}
+        }
+        book_scan();
+        if(m->page==BOOK_PAGE){
+            if(m->view==BOOK_LIST)m->focus=book_choice();
+            *redraw=true;
+        }
     }
     return 0;
+}
+
+/* Worker copies authenticated data only. The UI task owns removable
+ * storage, including flushing a large book window and the final rename. */
+unsigned control_push(const uint8_t *q,unsigned peer,const uint8_t *src,unsigned bytes)
+{
+    unsigned state=IDLE;
+    if(!__atomic_compare_exchange_n(&mailbox.state,&state,STREAMING,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))
+        return C_BUSY;
+    unsigned status=C_CHANGED,pos=le(q+4);
+    if(owns(q,peer) && transfer.uploading && q[1]==APPEND && pos==transfer.position){
+        unsigned free_bytes=transfer.n-pos;
+        if(transfer.spooled) {
+            unsigned left=CONTROL_WINDOW-(pos-transfer.flushed);
+            if(left<free_bytes)free_bytes=left;
+        }
+        if(!bytes || bytes>free_bytes)status=C_RANGE;
+        else{
+            if(src){
+                memcpy(transfer.p+(pos-transfer.flushed),src,bytes);
+                transfer.position+=bytes;
+            }
+            transfer.time=rtos_get_time();status=C_OK;
+        }
+    }
+    __atomic_store_n(&mailbox.state,IDLE,__ATOMIC_RELEASE);
+    return status;
 }

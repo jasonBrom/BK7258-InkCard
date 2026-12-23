@@ -138,7 +138,7 @@ function Models({s}:{s:Storage}){
         <Row name="校验值">{code(u32(pack,pack.length-4))}</Row>
       </>}
       <p>卡片端会再检查模型。训练数据和识别必须使用匹配的加热曲线。写入前建议先导出目前在用的文件。</p>
-      <div className="actions"><button className="btn btn-primary" disabled={!pack||s.blocked||!s.home} onClick={()=>s.putFiles(async()=>[{t:6,bytes:pack!}],exists?[fileName(6)]:[])}><Upload/>{previewing?'预览写入':'安装模型'}</button></div>
+      <div className="actions"><button className="btn btn-primary" disabled={!pack||s.blocked||!s.writable} onClick={()=>s.putFiles(async()=>[{t:6,bytes:pack!}],exists?[fileName(6)]:[])}><Upload/>{previewing?'预览写入':'安装模型'}</button></div>
     </Box>
     <Box heading="环境日志">
       {([7,8] as Type[]).map(t=><div className="stored" key={t}><span className="entry">{fileName(t)}</span>
@@ -150,7 +150,7 @@ function Models({s}:{s:Storage}){
 }
 export function Lab(){
   const s=useStorage()
-  return <><HomeCheck title="开始采集或安装模型前需要回到空气主页"/><div className="split balance">
+  return <><HomeCheck title="开始采集或识别前需要回到空气主页"/><div className="split balance">
     <div className="stack"><JobPanel/></div><div className="stack"><Models s={s}/></div>
   </div></>
 }

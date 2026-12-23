@@ -25,6 +25,7 @@ export function useStorage(){
     return ()=>{live=false}
   },[rev,dev,a.epoch,a.running])
   const home=previewing||(!a.page&&!a.view&&!a.running)
+  const writable=home||(!a.running&&!!(a.flags&32768))
   const blocked=!!busy||loading||!files||!!error
   const checkList=async(items:Item[])=>{
     const now=await dev.list()
@@ -72,8 +73,8 @@ export function useStorage(){
   const state=loading?<p>正在读取目录…</p>:error?<div className="warn">{error}</div>:null
   const tools=(t:Type,i=0)=><div className="inlineSet">
     <button className="btn btn-square btn-sm" aria-label={'导出 '+fileName(t,i)} disabled={blocked} onClick={()=>download(t,i)}><ArrowDownToLine/></button>
-    {(t<6||isOriginal(t))&&<button className="btn btn-square btn-sm" aria-label={'移除 '+fileName(t,i)} disabled={blocked||!home} onClick={()=>remove(t,i)}><Trash2/></button>}
+    {(t<6||isOriginal(t))&&<button className="btn btn-square btn-sm" aria-label={'移除 '+fileName(t,i)} disabled={blocked||!writable} onClick={()=>remove(t,i)}><Trash2/></button>}
   </div>
-  return {files,state,loading,reload,home,blocked,refetch,tools,putFiles}
+  return {files,state,loading,reload,home,writable,blocked,refetch,tools,putFiles}
 }
 export type Storage=ReturnType<typeof useStorage>

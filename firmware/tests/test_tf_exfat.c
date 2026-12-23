@@ -8,6 +8,8 @@
 #include "ff.h"
 #include "diskio.h"
 #include "board_io.h"
+#include "control.h"
+#include "storage.h"
 enum { SIZE=512u, TOTAL=125829120u, VISIBLE=32768u };
 static uint8_t memory[VISIBLE][SIZE];
 static unsigned reads,writes,stops;
@@ -45,6 +47,46 @@ bool card_start(void){return ready;}
 bool card_sync(void){return ready;}
 void card_stop(void){stops++;}
 
+static uint32_t epoch=102;
+uint32_t card_change_count(void){return epoch;}
+static void transfer_book(void)
+{
+    static BYTE data[CONTROL_WINDOW];
+    char tmp[20]={0};
+    unsigned at=0;
+    for(unsigned i=0;i<=17;i++){
+        unsigned n=i==17?67u:sizeof data;
+        memset(data,'a'+i,n);
+        assert(control_spool(tmp,at,data,n,epoch));
+        at+=n;
+        assert(storage_size("ICB00.TXT")==-1);
+    }
+    assert(!control_spool_finish(tmp,"ICB00.TXT",at-1,epoch));
+    assert(control_spool_finish(tmp,"ICB00.TXT",at,epoch));
+    assert(storage_size("ICB00.TXT")== (int)at);
+    storage_read_begin();
+    FIL file;
+    assert(storage_ready() && f_open(&file,"1:/ICB00.TXT",FA_READ)==FR_OK);
+    for(unsigned i=0;i<=17;i++){
+        UINT want=i==17?67u:sizeof data,got;
+        assert(f_read(&file,data,want,&got)==FR_OK && got==want);
+        for(unsigned j=0;j<want;j++)assert(data[j]=='a'+i);
+    }
+    assert(f_close(&file)==FR_OK);
+    storage_read_end();
+    tmp[0]=0;
+    assert(control_spool(tmp,0,data,67,epoch));
+    assert(!control_spool_finish(tmp,"ICB00.TXT",67,epoch));
+    assert(storage_size("ICB00.TXT")== (int)at);
+    ++epoch;
+    unsigned before=writes;
+    control_spool_drop(tmp,epoch-1);
+    assert(!control_spool(tmp,67,data,67,epoch-1) && writes==before);
+    assert(storage_size(tmp+3)==67);
+    control_spool_drop(tmp,epoch);
+    assert(storage_size(tmp+3)==-1 && storage_size("AIR2.CSV")==14);
+    puts("PASS SDK exFAT original book: 17 windows + tail, full readback, rename, occupied slot, removal, log retained");
+}
 int main(void)
 {
     static BYTE scratch[16384];
@@ -68,6 +110,7 @@ int main(void)
     assert(f_open(&fp,"1:/AIR2.CSV",FA_READ)==FR_OK);
     assert(f_read(&fp,text,sizeof text,&n)==FR_OK && n==14 && !memcmp(text,"1,2,3\r\n4,5,6\r\n",14));
     assert(f_close(&fp)==FR_OK && f_mount(NULL,"1:",0)==FR_OK && writes==committed);
+    transfer_book();
     puts("PASS RAM-only SDK exFAT: missing card, timeout before mount, blank media, 128 KiB clusters, two appends and remount");
     return 0;
 }

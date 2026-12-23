@@ -79,7 +79,12 @@ static const char *prepare_text(char *allocation,unsigned bytes);
 static const char *load_document(void)
 {
     document_t d={0};
-    doc_result_t result=storage_document(&reader.item,&d);
+    doc_result_t result;
+    do {
+        result=storage_window(&reader.item,&reader.window,&d);
+        if(result!=DOC_EMPTY || reader.window.index+1>=reader.window.count)break;
+        ++reader.window.index;
+    }while(true);
     if(result!=DOC_OK)return doc_message(result);
     const char *error=prepare_text((char*)d.text,d.length);
     d.text=NULL; /* prepare_text consumes the allocation, including on error. */

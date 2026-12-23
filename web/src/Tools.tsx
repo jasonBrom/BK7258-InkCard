@@ -153,7 +153,7 @@ export function NFC(){
     }finally{clearTimeout(t);local.abort()}
   },{cancel:true,refresh:false})
   return <>
-    <HomeCheck/>
+    <HomeCheck files/>
     <div className="split">
       <div className="stack">
         <Box heading="卡片标签内容" kicker="NDEF" action={s.refetch}>
@@ -172,7 +172,7 @@ export function NFC(){
           </div>
           <div className="actions">
             <button className="btn" disabled={!!busy||!!reason} onClick={()=>run('保存模板',async()=>save('NFC.TXT',bytes,'text/plain'),{refresh:false})}><Download/>导出 TXT</button>
-            <button className="btn btn-primary" disabled={s.blocked||!!reason||!s.home} onClick={()=>s.putFiles(async()=>[{t:5,bytes}],exists?[fileName(5)]:[])}><Upload/>{previewing?'预览写入':'写入 TF 卡'}</button>
+            <button className="btn btn-primary" disabled={s.blocked||!!reason||!s.writable} onClick={()=>s.putFiles(async()=>[{t:5,bytes}],exists?[fileName(5)]:[])}><Upload/>{previewing?'预览写入':'写入 TF 卡'}</button>
           </div>
         </Box>
         <Box heading="读写外部标签" kicker="WEB NFC">

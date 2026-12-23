@@ -7,8 +7,9 @@ static void book_go(model_t *m,unsigned page)
 }
 static void book_seek_start(model_t *m)
 {
-    m->view=BOOK_SEEK;m->page_pick=book_page();m->place=1;
-    while(m->place<=book_total()/10u)m->place*=10u;
+    m->view=BOOK_SEEK;m->part_pick=book_parts()>1;
+    m->page_pick=m->part_pick?book_part():book_page();m->place=1;
+    while(m->place<=(m->part_pick?book_parts():book_total())/10u)m->place*=10u;
 }
 static unsigned current_heading(void)
 {
@@ -48,13 +49,21 @@ static void reading_input(model_t *m,button_t key)
     }
     if(m->view==BOOK_SEEK){
         if(!m->place){book_seek_start(m);return;}
-        if(held){m->page_pick=dir<0?1:book_total();m->place=1;}
+        unsigned limit=m->part_pick?book_parts():book_total();
+        if(held){m->page_pick=dir<0?1:limit;m->place=1;}
         else if(dir){
             unsigned digit=m->page_pick/m->place%10u;
             m->page_pick=m->page_pick-digit*m->place+cycle(digit,-dir,10u)*m->place;
         }else if(m->place>1u)m->place/=10u;
-        else if(!m->page_pick || m->page_pick>book_total()){
-            book_seek_start(m);m->note="页码超出范围，请重新选择";
+        else if(!m->page_pick || m->page_pick>limit){
+            m->page_pick=m->part_pick?book_part():book_page();m->place=1;
+            while(m->place<=limit/10u)m->place*=10u;
+            m->note="页码超出范围，请重新选择";
+        }else if(m->part_pick){
+            if(!book_seek_part(m->page_pick)){m->note=book_error();return;}
+            m->part_pick=false;m->page_pick=book_page();m->place=1;
+            while(m->place<=book_total()/10u)m->place*=10u;
+            m->book_save_at=m->now+1600u;
         }else book_go(m,m->page_pick);
         return;
     }

@@ -52,7 +52,7 @@ final class Library {
         String[] pages={"相册","电子书","游戏","其他"};
         for(int i=0;i<4;i++){
             final int k=i;
-            TextView t=a.action(pages[i],page==i?FG:WHITE,page==i?SIGNAL:FG,()->{if(!a.busy){page=k;a.select(FILES);if(k==1&&!a.simulated&&!a.stale)list();}});
+            TextView t=a.action(pages[i],page==i?FG:WHITE,page==i?SIGNAL:FG,()->{if(!a.busy){page=k;a.select(FILES);if(k==1&&!a.simulated&&!a.stale&&!a.state.withoutCard())list();}});
             t.setTextSize(14);t.setPadding(a.dp(3),a.dp(10),a.dp(3),a.dp(10));t.setMinHeight(a.dp(44));
             t.setMaxLines(1);
             t.setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
@@ -102,6 +102,12 @@ final class Library {
         filePanel();
     }
     private void filePanel(){
+        if(!a.simulated&&a.state.withoutCard()){
+            LinearLayout empty=a.panel(12);
+            a.title(empty,"未插入 TF 卡","RAM");
+            a.label(empty,page==0?"可以临时投屏一张照片，设备重启后清除。":"保存文件需要 TF 卡。请完全断电后再插卡。",10);
+            return;
+        }
         boolean shelf=page==1&&!a.simulated&&a.catalog!=null&&a.catalog.catalog();
         LinearLayout files=a.panel(12);
         a.title(files,shelf?"我的书架":"卡片文件",shelf?"TF / "+a.catalog.books()+" 本":"TF");
@@ -279,7 +285,7 @@ final class Library {
         a.choices(file(type,id),names.toArray(new String[0]),i->jobs.get(i).run());
     }
     void remove(int t,int i){
-        if(!a.requireHome())return;
+        if(!a.requireFiles())return;
         Card c=a.device;
         a.confirm("移除 "+file(t,i),"此文件将移出卡片的可用目录。如需保留，请先下载到手机。","移除",()->
             a.run("正在移除文件",()->c.transfer(t,i,null,true,false,a::progress),ok->{a.tell("已移除");list();}));
@@ -309,8 +315,17 @@ final class Library {
             a.confirm("校验通过",message,"选择写入位置",()->upload(type,slot,data,null));
         });
     }
+    void project(byte[] data){
+        if(!a.requireFiles())return;
+        Card c=a.device;
+        a.confirm("临时投屏","发送 "+size(data.length)+" 到相框。只保留最近一张临时照片，重启后清除，不写入 TF。","立即显示",()->
+            a.transfer("正在投屏",()->{c.project(data,a::progress);return true;},done->{
+                a.tell("已显示在相框，未保存到 TF");a.poll();
+            }));
+    }
     void upload(int t,int slot,byte[] data,byte[] jacket){
-        if(!a.requireHome())return;
+        if(!a.requireFiles())return;
+        if(t==PHOTO&&a.state.withoutCard()){project(data);return;}
         if(t==PHOTO&&data.length==Halftone.PACKED&&!a.state.canPrint()){
             a.alert("需要卡片 4.0.5","更新固件，或选择固定黑白格式再写入。");return;
         }
@@ -327,7 +342,7 @@ final class Library {
             boolean overwrite=index.has(t,id),replaceArt=jacket!=null&&index.has(COVER,0);
             int bytes=data.length+(jacket==null?0:jacket.length);
             String prompt=(overwrite?"将替换 ":"将写入 ")+file(t,id)+(jacket!=null?(replaceArt?"，并替换":"，并写入")+" BOOK.ICV":"")
-                +"，共 "+size(bytes)+"。传输时请停留在卡片空气主页。";
+                +"，共 "+size(bytes)+(a.state.modernFiles()?"。传输时请勿拔卡。":"。旧版固件需要停留在空气主页。");
             if(t==MODEL)prompt+="\n建议先下载原模型备份。";
             if(jacket!=null)prompt+="\n正文和封面分别提交。若第二步中断，可单独重传封面。";
             a.confirm("确认写入 TF",prompt,overwrite||replaceArt?"确认替换":"开始写入",()->
@@ -359,16 +374,40 @@ final class Library {
     }
 
 
+    void chooseLargeBook(android.net.Uri uri,String name){
+        if(!a.requireFiles())return;
+        Card c=a.device;
+        a.run("正在校验原书",()->{
+            try(InputStream in=a.getContentResolver().openInputStream(uri)){
+                return Original.inspect(in,format(name));
+            }
+        },book->a.run("正在核对书架",c::list,index->{
+            int slot=index.free(book.type);
+            if(slot<0||index.cut()||index.books()>=128){
+                a.alert("书架没有空位","每种格式最多 8 个传输位置。也可用读卡器拷入 BOOKS 文件夹。");return;
+            }
+            a.confirm("传送原书",name+"\n"+size(book.size)+"   →   "+file(book.type,slot)
+                +"\n请保持应用在前台。大文件建议使用 Wi-Fi。","传到 TF 卡",()->
+                a.transfer("分块写入 "+file(book.type,slot),()->{
+                    try(InputStream in=a.getContentResolver().openInputStream(uri)){
+                        c.uploadBook(in,book,slot,a::progress);
+                    }
+                    return true;
+                },ok->{a.tell("原书已保存");a.catalog=null;if(a.tab==FILES)list();}));
+        }));
+    }
     void bookPage(){
         if(a.simulated)new Proof(a).reader();
         LinearLayout docs=a.panel(12);a.title(docs,"导入原书","EPUB / KINDLE");
         a.label(docs,"可导入未加密的 EPUB、MOBI、AZW3、AZW、PRC、PDB、HTML、FB2、DOCX、MD 和 TXT 文字书。",10);
-        a.btn(docs,"选择原书  ·  4 MiB 以内",true,()->a.open("*/*",LIMIT[10],(data,name)->{
+        boolean fast=!a.simulated&&a.state.modernFiles()&&a.device!=null&&a.device.canPush();
+        if(fast)a.btn(docs,"选择原书  ·  分块传输",true,()->a.chooseOriginal(this::chooseLargeBook));
+        else a.btn(docs,"选择原书  ·  4 MiB 以内",true,()->a.open("*/*",LIMIT[10],(data,name)->{
             int type=format(name);Media.validate(type,data);
             if(a.simulated)a.alert(name,"文件头符合 "+EXT[type-10]+" 格式。连接设备后可将原件放入空位。");
             else upload(type,-1,data,null);
         }));
-        a.label(docs,"较大的书请用读卡器拷到 TF 卡根目录或 BOOKS 文件夹。单本最大 128 MiB，解析后正文不超过 4 MiB。",10);
+        a.label(docs,fast?"原书上限 512 MiB。长篇优先选 UTF-8 文本或分章 EPUB，其他格式仍有解码限制。":"大书请连接 4.0.15 以上固件，也可用读卡器复制到 BOOKS。",10);
         if(!a.simulated){
             TextView info=a.label(docs,"",10);
             LinearLayout flip=a.stack(false);
@@ -566,7 +605,7 @@ final class Library {
             fit=picker(ui,"取景",masterTones==null?new String[]{"完整照片","居中裁切"}:new String[]{"已固定画幅"},0);
             fit.setEnabled(masterTones==null);
             method=picker(ui,"效果",Arrays.copyOfRange(Halftone.METHOD,1,5),masterTones==null?0:data[12]-1);
-            storage=picker(ui,"格式",new String[]{"可调 · BKG4","固定 · BKG1"},a.state.canPrint()?0:1);
+            storage=picker(ui,"格式",new String[]{"可调 · BKG4 · 188 KiB","快速 · BKG1 · 47 KiB"},1);
             storage.setEnabled(a.state.canPrint());
             TextView caption=a.label(ui,"对比度  100%",6);
             contrast=new SeekBar(a);contrast.setMax(30);contrast.setProgress(10);
@@ -578,7 +617,11 @@ final class Library {
                     a.save(file(PHOTO,Math.max(0,index)),"application/octet-stream",fileBytes);
                 }
             });
-            if(!a.simulated)send=a.btn(ui,"写入卡片",true,()->{
+            if(!a.simulated&&a.state.modernFiles()&&!a.state.withoutCard())
+                a.btn(ui,"仅投屏 · 不保存",false,()->{
+                    if(fileBytes!=null){dialog.dismiss();project(fileBytes);}
+                });
+            if(!a.simulated)send=a.btn(ui,a.state.withoutCard()?"临时投屏":"保存到 TF 卡",true,()->{
                 if(fileBytes!=null){dialog.dismiss();upload(PHOTO,index,fileBytes,null);}
             });
             dialog=new AlertDialog.Builder(a).setTitle("相片预览").setView(scrolling(ui))
