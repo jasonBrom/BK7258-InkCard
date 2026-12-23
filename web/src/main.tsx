@@ -55,7 +55,7 @@ function Shell(){
       <footer>
         <div className="localStatus"><ShieldCheck/> 本机处理</div>
         {isNative?<InfoLink path="">项目仓库</InfoLink>:<a href={source} target="_blank" rel="noreferrer"><Github/>项目仓库<ArrowUpRight/></a>}
-        <div className="micro flex items-center justify-between"><span>VER. 4.0.7</span><span>{isNative?'WINDOWS':'WEB'}</span></div>
+        <div className="micro flex items-center justify-between"><span>VER. 4.0.8</span><span>{isNative?'WINDOWS':'WEB'}</span></div>
       </footer>
     </aside>
     <div className="canvas">

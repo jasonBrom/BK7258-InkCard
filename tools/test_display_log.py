@@ -103,6 +103,45 @@ class TestDisplayLog(unittest.TestCase):
             with self.assertRaises(ValueError):
                 report([packet(1, 0), bad, *LOCAL, packet(2, 3000)], 2)
 
+    def test_powered_refresh(self):
+        first, last = packet(1, 3), packet(2, 3003)
+        tick = b'EPSTAT=10,6500000,120431,280,0,0'
+        transfer = b'EPX=10,521,0,1,0,96000,1499,1741'
+        draw = [FULL[0], tick, FULL[1], transfer, *FULL[2:]]
+        for code, reason in [(1, 'scheduled'), (2, 'predictive'), (3, 'photo_return')]:
+            plan = [b'EPSEL=10,48000,48000,0,1,2'] if code == 2 else []
+            lines = [first, f'EPSW=10,{code},1,24'.encode(), *plan, *draw, last]
+            r = report(lines, 2, True)
+            self.assertFalse(r['warnings'])
+            self.assertEqual(r['power']['reset_reasons'], {reason: 1})
+            self.assertEqual(r['power']['reset_setup_ms']['median'], 24)
+            self.assertEqual(r['power']['uncertain_wait_ms'], {'n': 0})
+        self.assertIsNone(report([first, *draw, last], 2)['power'])
+        for line, warning in [(b'EPSW=11,1,1,24', 'reset_mismatch'),
+                              (b'EPSW=10,2,1,24', 'reset_mismatch'),
+                              (b'EPSW=10,1,0,24', 'reset_failure')]:
+            self.assertIn(warning, report([first, line, *draw, last], 2)['warnings'])
+        for block in [[b'EPSW=10,1,1,24'] * 2 + draw, [*draw, b'EPSW=22,1,1,24']]:
+            self.assertIn('unpaired_reset', report([first, *block, last], 2)['warnings'])
+        r = report([first, b'EPSW=10,1,1,24', *LOCAL, last], 2)
+        self.assertIn('reset_mismatch', r['warnings'])
+
+    def test_uncertain_activation_never_becomes_success(self):
+        first, last = packet(1, 3), packet(2, 3003)
+        data = [first, b'EPUNC=247,1,1,1,1398', b'EPUNC=255,0,1,0,15000', *LOCAL, last]
+        r = report(data, 2)
+        self.assertEqual(r['warnings'], {'uncertain_activation': 2})
+        self.assertEqual(r['power']['uncertain_wait_ms']['max'], 15000)
+        self.assertEqual(r['power']['no_spi_ack'], 1)
+        self.assertEqual(r['power']['saw_high'], 2)
+        self.assertEqual(r['power']['released'], 1)
+        for bad in [b'EPUNC=255,2,0,1,98', b'EPUNC=255,1,-1,1,0', b'EPUNC=0,1,0,1,10',
+                    b'EPUNC=255,0,1,1', b'EPUNC=255,0,1,1,-1', b'EPSW=9,0,1,24',
+                    b'EPSW=10,4,1,15', b'EPSW=10,1,2,24', b'EPSW=4294967296,1,1,24',
+                    b'EPSW=10,1,1,-1', b'EPSW=10,1,1']:
+            with self.assertRaises(ValueError):
+                report([first, bad, *LOCAL, last], 2)
+
     def test_after_full_reload(self):
         for warm, size, loads in ((1, 48000, 0), (0, 96000, 1)):
             rows = [packet(1, 0), FULL[0], b'EPSTAT=10,6500000,11031,280,0,0',

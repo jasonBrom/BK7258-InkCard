@@ -25,6 +25,7 @@ cases["control"]=["controller.c","book.c","elevation.c","tag.c"]
 cases["air_readout"]=["elevation.c"]
 cases["epd_care"]=["display.c"]
 cases["epd_bus"]=["display.c"]
+cases["epd_power"]=[]
 with tempfile.TemporaryDirectory() as temp:
     sub=Path(temp)/"regions"
     subprocess.run(common+["-DBOOK_HOST_TEST","-DBADGE_EPD_ENABLE=1","-ffunction-sections","-fdata-sections",
@@ -41,8 +42,9 @@ with tempfile.TemporaryDirectory() as temp:
         if "book.c" in files:files=files+["../../tests/mock/books.c"]
         exe = Path(temp)/(name + (".exe" if os.name == "nt" else ""))
         flags = ["-DBOOK_HOST_TEST"]
+        if name=="epd_power":flags.append("-O2")
         if name=="ui":flags.append("-DINK_LAYOUT_TEST")
-        if name in ("air", "display", "ink", "phase", "epd_care", "epd_bus"):
+        if name in ("air", "display", "ink", "phase", "epd_care", "epd_bus", "epd_power"):
             flags.append("-DBADGE_EPD_ENABLE=1")
         subprocess.run(common + flags + [tests/f"test_{name}.c", ap/"terminal.c", ap/"badge_core.c"]
                        + [ap/f for f in files] + ["-lm","-o", exe], check=True)

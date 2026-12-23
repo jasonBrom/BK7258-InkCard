@@ -1,6 +1,6 @@
 """Verify/rebuild the small label templates used in the offline optical check.
 
-Use INK_FRAMES from the 4.0.6/4.0.7 layout, plus optional 4.0.4 frames.
+Use INK_FRAMES from the 4.0.6–4.0.8 layout, plus optional 4.0.4 frames.
 The input must match the pinned, synthetic IAQ regions. Never use photographs.
 """
 import argparse
@@ -52,7 +52,7 @@ def main():
         dest.write_text(json.dumps(masks, indent=2) + "\n", encoding="utf8")
     elif masks != existing:
         raise ValueError("bundled masks do not match the host test")
-    print("PASS 7 grades", "× 2 layouts" if options.legacy else "on the 4.0.6/4.0.7 layout")
+    print("PASS 7 grades", "× 2 layouts" if options.legacy else "on the 4.0.6–4.0.8 layout")
 
 
 if __name__ == "__main__":

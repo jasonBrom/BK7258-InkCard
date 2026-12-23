@@ -27,7 +27,7 @@ static unsigned text_wave;
  * BK7258 AP uses XTAL / (2 * floor(XTAL/(2*baud))). Requesting an
  * intermediate 10 or 12 MHz still selects 13 MHz on its 26 MHz XTAL.
  * Divisor 2 keeps a nominal 76.9 ns half-cycle on this board. */
-enum { PANEL_SPI_HZ=6500000u, RELEASE_MS=2u };
+enum { PANEL_SPI_HZ=6500000u, RELEASE_MS=2u, SPI_WAIT_MS=100u };
 static uint32_t short_lows,busy_rejects;
 static ink_phase_t *phase;
 static unsigned phase_n;
@@ -127,7 +127,7 @@ static bool send(const uint8_t *data,unsigned n)
     if(board_level(PIN_EPD_BUSY)){busy_rejects++;return false;}
     if(data!=tx)memcpy(tx,data,n);
     return bk_spi_write_bytes_async(SPI_ID_1,tx,n)==BK_OK &&
-           rtos_get_semaphore(&sent,100)==BK_OK;
+           rtos_get_semaphore(&sent,SPI_WAIT_MS)==BK_OK;
 }
 /* Configure the pins once per power-up. Do not disconnect and remap
  * pinmux between every command/data byte. */
@@ -171,9 +171,29 @@ static bool ready(bool driving,bool confirm)
         rtos_delay_milliseconds(hot?1u:3u);
     }
 }
+/* An unacknowledged 20h can still have reached the panel. SSD1677
+ * pp.27,41: do not interrupt a master activation. On this fault path
+ * only, allow one SPI timeout for a late edge, then wait for a stable
+ * release with the existing stuck-line deadline. No command retry,
+ * no additional SPI, and never infer a successful image from BUSY. */
+static bool uncertain_start(uint8_t mode,bool driving,bool tx_failed)
+{
+    uint32_t start=rtos_get_time();
+    bool seen;
+    while(!(seen=board_level(PIN_EPD_BUSY)) &&
+          (uint32_t)(rtos_get_time()-start)<SPI_WAIT_MS)
+        rtos_delay_milliseconds(1);
+    bool released=ready(driving,true);
+    if(!released)blocked=true;
+    BK_LOGI("ink","EPUNC=%u,%u,%u,%u,%u\r\n",(unsigned)mode,(unsigned)tx_failed,
+        (unsigned)seen,(unsigned)released,(unsigned)(rtos_get_time()-start));
+    (void)mode;(void)tx_failed;
+    return false;
+}
 static bool activate(uint8_t mode,bool require_busy)
 {
-    if(!reg(0x22,mode) || !command(0x20,NULL,0))return false;
+    if(!reg(0x22,mode))return false;
+    if(!command(0x20,NULL,0))return uncertain_start(mode,require_busy,true);
     rtos_delay_milliseconds(2);
     if(require_busy){
         /* Don't interpret a late rising edge as an instantaneous update.
@@ -182,7 +202,8 @@ static bool activate(uint8_t mode,bool require_busy)
         uint32_t after=rtos_get_time();
         unsigned grace=(mode==0xCC || mode==0x0C)?3u:18u;
         while(!board_level(PIN_EPD_BUSY)){
-            if((uint32_t)(rtos_get_time()-after)>=grace)return false;
+            if((uint32_t)(rtos_get_time()-after)>=grace)
+                return uncertain_start(mode,true,false);
             rtos_delay_milliseconds(1);
         }
     }
@@ -289,6 +310,17 @@ uint32_t epd_before_wait(uint32_t now,bool allow_awake_cache)
 {
     return epd_service(now,awake_cache && !allow_awake_cache);
 }
+/* The cold and still-powered paths restore the very same registers.
+ * R12h resets the command parameters, not the two RAM planes (SSD1677
+ * p.25). Neither path reuses their pixels for a full refresh. */
+static bool panel_registers(void)
+{
+    if(!command(0x12,NULL,0))return false;
+    rtos_delay_milliseconds(10);
+    const uint8_t soft[]={0xAE,0xC7,0xC3,0xC0,0x80},gate[]={0xDF,1,2};
+    return ready(false,true) && reg(0x18,0x80) && command(0x0C,soft,5) &&
+        command(0x01,gate,3) && reg(0x11,3);
+}
 static bool startup(void)
 {
     if(!sent && rtos_init_semaphore(&sent,1)!=BK_OK)return false;
@@ -311,11 +343,7 @@ static bool startup(void)
     set_pin(PIN_EPD_RST,false);rtos_delay_milliseconds(2);
     set_pin(PIN_EPD_RST,true);rtos_delay_milliseconds(12);
     if(!ready(false,true)){blocked=true;return false;}
-    if(!command(0x12,NULL,0))return false;
-    rtos_delay_milliseconds(10);
-    const uint8_t soft[]={0xAE,0xC7,0xC3,0xC0,0x80},gate[]={0xDF,1,2};
-    return ready(false,true) && reg(0x18,0x80) && command(0x0C,soft,5) &&
-        command(0x01,gate,3) && reg(0x11,3);
+    return panel_registers();
 }
 
 /* A band is one x byte on the panel, eight portrait rows. Minimise
@@ -813,7 +841,17 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
     if(!phase)steps=1u;
     unsigned want=steps>1u?steps:0u;
     bool force=leaving_photo || (policy&EPD_CLEAN) || (needs_clean && (!rapid || phase_n!=want));
-    epd_service(start,force || (powered && custom!=rapid));
+    /* A stock FF/CF has already stopped the analog supply and clock.
+     * For a USB air maintenance pass or a completed photo -> home
+     * transition, a still-live controller can return to F7 by software
+     * reset. Explicit manual clean, fast modes, incomplete repair, CRC
+     * failure, sleep, battery and busy controllers retain cold startup. */
+    bool may_reset=sample && usb && request_base && (passive ||
+        (leaving_photo && !(policy&EPD_CLEAN))) && !needs_clean &&
+        !rapid && !phase_n && !hot && !custom && primed && online_lut &&
+        powered && bus && synced && !unchecked && shown && !repair.armed &&
+        !badge_due(start,cache_until);
+    epd_service(start,(force && !may_reset) || (powered && custom!=rapid));
     /* The last BUSY cycle is over. Within one still-powered burst the
      * previous planes are valid even across a game/text LUT change.
      * Always compare the entire framebuffer on that first transition. */
@@ -852,8 +890,13 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
         if(!play || !rapid)BK_LOGI("ink","paint skip\r\n");
         return true;
     }
+    unsigned reset_path=0;
     if(full){
-        shutdown_panel(true);
+        if(may_reset && powered && synced && (force || projected) &&
+           !badge_due(rtos_get_time(),cache_until) && !board_level(PIN_EPD_BUSY)){
+            reset_path=leaving_photo?3u:projected?2u:1u;
+            primed=online_lut=false;
+        }else shutdown_panel(true);
         memset(previous,0,sizeof previous);
         rapid=false;
     }
@@ -866,7 +909,18 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
     bool warm=primed && !full;
     bool ok=false,mirrored=false;
     synced=repair.armed=false;
-    if(!powered && !startup())goto done;
+    if(reset_path){
+        /* OSPTEK reinitializes before leaving the differential mode.
+         * Keep VCI, never send 10h or assume that R12h clears the RAM.
+         * On error release the panel and retry cold on the next request. */
+        uint32_t reset_at=rtos_get_time();
+        rtos_delay_milliseconds(10);
+        bool configured=ready(false,true) && panel_registers();
+        BK_LOGI("ink","EPSW=%u,%u,%u,%u\r\n",(unsigned)start,reset_path,
+            (unsigned)configured,(unsigned)(rtos_get_time()-reset_at));
+        (void)reset_at;
+        if(!configured)goto done;
+    }else if(!powered && !startup())goto done;
     if(rapid && !continuous){
         const uint8_t ctrl[]={0,0};
         if(!reg(0x3C,0x80) || !command(0x21,ctrl,sizeof ctrl))goto done;

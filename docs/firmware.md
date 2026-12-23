@@ -4,7 +4,7 @@
 
 ![启动和目录，固件主机渲染](assets/navigation.png)
 
-显示版 4.0.7 使用 6.5 MHz 的 SPI 请求值。改其他面板时，请核对 BUSY 极性、时序和 RAM 寻址。参阅[窗口起点、回写与清屏条件](display.md)及[实板日志](validation.md)。
+显示版从 4.0.7 起使用 6.5 MHz 的 SPI 请求值。改其他面板时，请核对 BUSY 极性、时序和 RAM 寻址。参阅[窗口起点、回写与清屏条件](display.md)及[实板日志](validation.md)。
 
 ## 1　取源码
 

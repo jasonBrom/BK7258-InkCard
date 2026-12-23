@@ -18,7 +18,7 @@
 
 打开[网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)，试试拖动卡片、切换相框、[打开书架](https://jasonbrom.github.io/BK7258-InkCard/#reader)或[玩一局熄灯时刻](https://jasonbrom.github.io/BK7258-InkCard/#games)。模拟预览使用示例读数。不登录账号、不接硬件也能用这些功能。
 
-**4.0.7** 更新了[屏幕驱动](docs/display.md)和 Windows 端的空气监测。相框仍用一次原厂差分切入，翻页后趁空闲同步墨水屏上的两份画面。见[实测记录](docs/validation.md)。Android 端沿用 4.0.6。
+**4.0.8** 改了[屏幕的复位和断电时机](docs/display.md)。USB 供电下，满足条件时从相框回到空气页可以少一次电源开关。进入相框仍用一次原厂差分。见[4.0.8 模拟测试与 4.0.7 实板记录](docs/validation.md)。Android 端沿用 4.0.6。
 
 可以直接打开[相片处理](https://jasonbrom.github.io/BK7258-InkCard/#gallery)比较同一张图的四种效果，也可以从[书架](https://jasonbrom.github.io/BK7258-InkCard/#reader)试读三章短篇《雾线以北》。示例由客户端提供，卡片本身不预装电子书。
 

@@ -21,9 +21,9 @@ DRAW = re.compile(
     rb'\bpaint (local|fast|full) windows=(\d+) bytes=(\d+) '
     rb'drive=(\d+) total=(\d+) ok=([01])\b'
 )
-EVENT = re.compile(rb'\b(EPMIR|EPBASE|EPWEAR|EPSTAT|EPSEL|EPX|TF_log)=([^\s\x1b]*)')
+EVENT = re.compile(rb'\b(EPMIR|EPBASE|EPWEAR|EPSTAT|EPSEL|EPX|EPSW|EPUNC|TF_log)=([^\s\x1b]*)')
 FIELDS = {b'EPMIR': 6, b'EPBASE': 5, b'EPWEAR': 5, b'TF_log': 1,
-          b'EPSTAT': 6, b'EPSEL': 6, b'EPX': 8}
+          b'EPSTAT': 6, b'EPSEL': 6, b'EPX': 8, b'EPSW': 4, b'EPUNC': 5}
 
 
 def timings(values):
@@ -74,6 +74,9 @@ def report(lines, samples, require_bus=False):
     counters = None
     bus_deltas = [0, 0]
     selected = None
+    pending_reset = None
+    reset_ms, uncertain_ms = [], []
+    reset_reasons = Counter()
     last_kind = None
     last_full = None
     # EPWEAR belongs to the current draw. A zeroed counter dump follows
@@ -118,13 +121,19 @@ def report(lines, samples, require_bus=False):
         if b'AQD=' in line:
             m = re.search(rb'\bAQD=(\d+),\d+,[01],[01],(\d+),1(?![\w,])', line)
             confirmed = bool(m and tuple(map(int, m.groups())) == preview)
-        if re.search(rb'\b(?:EPQ|EPSEL|EPSTAT|EPX|EPMIR|EPWEAR)=', line):
+        if re.search(rb'\b(?:EPQ|EPSEL|EPSTAT|EPX|EPMIR|EPWEAR|EPSW|EPUNC)=', line):
             drew = True
         if b'paint ' in line:
             drew = True
             p = DRAW.search(line)
             if p:
                 mode, windows, size, drive, total, ok = p.groups()
+                if pending_reset is not None:
+                    reset_tick, reason = pending_reset
+                    if (reset_tick != last_status or mode != b'full' or
+                            (reason == 2) != bool(selected and selected[5])):
+                        flags['reset_mismatch'] += 1
+                    pending_reset = None
                 if ok == b'1':
                     name = mode.decode('ascii')
                     if not (1 <= int(windows) <= 18 and 1 <= int(size) <= 48000
@@ -169,6 +178,30 @@ def report(lines, samples, require_bus=False):
                 status[v[0]] += 1
                 if v[0] != 0:
                     flags['tf_failure'] += 1
+            elif name == b'EPSW':
+                tick, reason, configured, duration = v
+                if (not 0 <= tick <= U32 or reason not in (1, 2, 3)
+                        or configured not in (0, 1) or not 0 <= duration <= U32):
+                    raise ValueError('invalid software reset')
+                if pending_reset is not None:
+                    flags['unpaired_reset'] += 1
+                pending_reset = tick, reason
+                reset_reasons[{1: 'scheduled', 2: 'predictive', 3: 'photo_return'}[reason]] += 1
+                if configured:
+                    reset_ms.append(duration)
+                else:
+                    flags['reset_failure'] += 1
+            elif name == b'EPUNC':
+                mode, tx_failed, seen, released, duration = v
+                if (mode not in (0xF7, 0xFF, 0xCF, 0xCC, 0x0C, 0xB9, 0x03)
+                        or any(x not in (0, 1) for x in v[1:4]) or not 0 <= duration <= U32):
+                    raise ValueError('invalid activation failure')
+                # BUSY eventually going low does not imply a known image.
+                flags['uncertain_activation'] += 1
+                counts['no_spi_ack'] += tx_failed
+                counts['saw_high'] += seen
+                counts['released'] += released
+                uncertain_ms.append(duration)
             elif name == b'EPMIR':
                 if (any(x < 0 or x > U32 for x in v) or v[1] > 1
                         or not 0 < v[2] <= 96000 or not 0 < v[3] <= 800 or not 0 < v[4] <= 480):
@@ -264,6 +297,8 @@ def report(lines, samples, require_bus=False):
     paints = sum(map(len, times.values()))
     if selected is not None:
         flags['unpaired_plan'] += 1
+    if pending_reset is not None:
+        flags['unpaired_reset'] += 1
     transfers = sum(map(len, payload.values()))
     if (require_bus or transfers) and transfers != paints:
         flags['incomplete_plane_transfers'] += 1
@@ -313,6 +348,14 @@ def report(lines, samples, require_bus=False):
             'windows_before': plans['windows_before'],
             'windows_after': plans['windows_after'],
             'predictive_clears': {'flips': plans['projected_flips'], 'tile': plans['projected_tile']},
+        },
+        'power': None if not (reset_reasons or uncertain_ms) else {
+            'reset_reasons': dict(reset_reasons),
+            'reset_setup_ms': timings(reset_ms),
+            'uncertain_wait_ms': timings(uncertain_ms),
+            'no_spi_ack': counts['no_spi_ack'],
+            'saw_high': counts['saw_high'],
+            'released': counts['released'],
         },
         'mirror_ms': timings(mirrors),
         'after_full': counts['after_full'],
