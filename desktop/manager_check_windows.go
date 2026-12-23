@@ -12,6 +12,13 @@ x.dataset.test="checking"
  const pause=()=>new Promise(r=>setTimeout(r,160))
  const names=['设备总览','相框','电子书','游戏模块','气体实验室','NFC 标签','设备设置','固件升级']
  if((await window.mygo.call('Bridge.Current'))!=='null')throw Error('Bridge.Current')
+ // Exercise an actual 256 KiB WebView → Go message without any device.
+ if(await window.mygo.call('Bridge.FileProgress',1)!==-1)throw Error('Bridge.FileProgress')
+ let offline=false
+ try{
+  await window.mygo.call('Bridge.FileWindow',1,'42050a00'+'00'.repeat(16),btoa('a'.repeat(262144)))
+ }catch(e){offline=String(e?.message||e).includes('请先连接卡片')}
+ if(!offline)throw Error('快传分块未到达本机连接检查')
  const marker='ink.test.storage'
  try{
   localStorage.setItem(marker,'ready')

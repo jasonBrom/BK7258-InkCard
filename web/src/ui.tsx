@@ -132,7 +132,7 @@ function Connect(){
   </Popup>
 }
 export function Overlays(){
-  const {modal,setModal,connection,note,notice,busy,abort,meter}=useCard()
+  const {modal,setModal,connection,note,notice,busy,abort,meter,cancelWork}=useCard()
   return <>
     {connection&&<Connect/>}
     {modal&&<Popup title={modal.title} close={()=>setModal(undefined)}><p className="dialogBody">{modal.detail}</p><div className="actions">
@@ -140,11 +140,11 @@ export function Overlays(){
       <button className={'btn '+(modal.risky?'warnBtn':'btn-primary')} onClick={()=>{setModal(undefined);modal.run()}}>{modal.ok}</button>
     </div></Popup>}
     {busy&&<div role="status" className="work"><LoaderCircle className="rot"/>
-      <div className="workInfo"><span>{busy}</span>
-        {meter&&<><div className="transferBar"><progress aria-label="传输进度" className="progress progress-primary" value={meter.percent} max="100"/><strong>{meter.percent}%</strong></div>
+      <div className="workInfo"><span>{busy}{meter?.speed&&` · ${meter.speed}`}</span>
+        {meter&&<><div className="transferBar"><progress aria-label="传输进度" className="progress progress-primary" value={meter.percent} max="100"/><strong>{meter.percent===0&&!meter.position.startsWith('0 /')?'＜1':meter.percent}%</strong></div>
           <div className="transferMeta"><span>{meter.position}</span>{meter.estimate&&<span>{meter.estimate}</span>}</div></>}
       </div>
-      {abort&&<button className="btn btn-sm" onClick={()=>abort.abort()}>取消</button>}</div>}
+      {abort&&<button className="btn btn-sm" onClick={cancelWork}>取消</button>}</div>}
     {note?.message&&!connection&&<div role="status" className={'msg '+note.kind}>
       {note.kind==='ok'?<Check/>:note.kind==='err'?<CircleAlert/>:<Info/>}<span>{note.message}</span>
       <button aria-label="收起消息" onClick={()=>notice('')}><X/></button></div>}

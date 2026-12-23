@@ -363,7 +363,7 @@ func (h *Hub) exchange(ctx context.Context, q Frame, pair bool, show func(string
 		return reply, errors.New("仅允许设备管理和气体实验通道")
 	}
 	timeout := 15 * time.Second
-	if q[0] == 'D' && (q[1] == 6 || q[1] == 7 || q[1] == 13 || (q[1] == 1 && (q[2] == 15 || q[2] == 19 || q[2] == 20 || q[2] == 22))) {
+	if q[0] == 'D' && (q[1] == 6 || q[1] == 7 || q[1] == 13 || q[1] == 16 || (q[1] == 1 && (q[2] == 15 || q[2] == 19 || q[2] == 20 || q[2] == 22))) {
 		timeout = 98 * time.Second
 	}
 	if pair {
@@ -441,7 +441,7 @@ func (h *Hub) lanConnect(ctx context.Context, pair bool, show func(string)) (*la
 }
 func (h *Hub) lanFrame(ctx context.Context, q Frame, pair bool, show func(string), timeout time.Duration) (Frame, error) {
 	var answer Frame
-	bulk := !pair && q[0] == 'D' && (q[1] == 5 || q[1] == 8 || q[1] == 12)
+	bulk := !pair && q[0] == 'D' && (q[1] == 5 || q[1] == 8)
 	pos, size, crc := le.Uint32(q[4:]), le.Uint32(q[8:]), le.Uint32(q[12:])
 	if !bulk || pos != h.last || q[1] != h.op || q[2] != h.typ || q[3] != h.file || size != h.size || crc != h.crc {
 		h.endStream()

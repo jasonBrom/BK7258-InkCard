@@ -1,4 +1,5 @@
 import {bleUpdate} from './ota'
+import {bleFile} from './fileWire'
 import {Link,check,concat,delay,encoder,hex,str,unhex,DeviceError,ShortUsbFrame} from './protocol'
 
 // One non-extractable controller key per browser profile. Only the public
@@ -174,7 +175,7 @@ export class BleWire implements Wire {
       check(a.length===8&&!a[0]&&a[1]===85&&a[2]===this.id&&a[3]===1,'蓝牙进度不匹配')
       const next=a[4]+256*a[5],have=a[6]+256*a[7]
       if(next===seq+1&&!have)return false
-      check(next===seq&&have<=data.length,'蓝牙升级序号不符')
+      check(next===seq&&have<=data.length,'蓝牙分块序号不符')
       if(have===data.length){pos=have;await delay(8);continue}
       check(++loss<=12,'连续丢包，请靠近卡片重试')
       pos=have
@@ -240,7 +241,7 @@ export async function connectWeb(config:Config,show:ProgressUpdate):Promise<Link
     const session=async(q:Uint8Array,pair=false)=>{
       const session=await begin(pair)
       await wire.write(await session.encrypt(q),false)
-      return session.decrypt(await wire.read(208,pair?72500:q[0]===68&&(q[1]===6||q[1]===7||q[1]===13||q[1]===1&&[15,19,20,22].includes(q[2]))?96000:15000))
+      return session.decrypt(await wire.read(208,pair?72500:q[0]===68&&(q[1]===6||q[1]===7||q[1]===13||q[1]===16||q[1]===1&&[15,19,20,22].includes(q[2]))?96000:15000))
     }
     if(config.pair){
       const request=new Uint8Array(192);request.set(encoder.encode('PAIR-LINK-2'))
@@ -251,6 +252,8 @@ export async function connectWeb(config:Config,show:ProgressUpdate):Promise<Link
     }else check(slot>=0 && slot<=3,'请选择上次授权的槽位')
     const update:Link['update']=wire instanceof BleWire?
       (data,pack,install,progress)=>bleUpdate(wire,()=>begin(false),data,pack,install,progress):undefined
-    return {update,name:(config.method==='serial'?'USB':'蓝牙')+' · 槽位 '+(slot+1),exchange:q=>session(q),close:()=>wire.close()}
+    const push:Link['push']=wire instanceof BleWire?
+      (header,bytes,progress)=>bleFile(wire,()=>begin(false),header,bytes,progress):undefined
+    return {update,push,name:(config.method==='serial'?'USB':'蓝牙')+' · 槽位 '+(slot+1),exchange:q=>session(q),close:()=>wire.close()}
   }catch(e){await wire.close();throw e}
 }

@@ -131,7 +131,7 @@ func (p *blePipe) otaPacket(ctx context.Context, seq int, data []byte) ([]byte, 
 	}
 	body, err := base64.StdEncoding.DecodeString(line)
 	if err != nil || len(body) != 48 {
-		return nil, errors.New("蓝牙升级应答不完整")
+		return nil, errors.New("蓝牙分块应答不完整")
 	}
 	return body, nil
 }

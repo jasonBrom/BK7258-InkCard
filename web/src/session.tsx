@@ -131,7 +131,14 @@ function useCardState(){
       return '校验通过，已提交保存'
     },{cancel:true,refresh:false})
   }
-  return {dev,a,log,previewing,isNative,note,issue,notice,refresh,run,busy,meter,abort:task.current,
+  function cancelWork(){
+    if(!task.current)return
+    task.current.abort()
+    task.current=undefined
+    setBusy('正在取消，等待当前分块结束')
+    setMeter(undefined)
+  }
+  return {dev,a,log,previewing,isNative,note,issue,notice,refresh,run,busy,meter,abort:task.current,cancelWork,
     confirm,modal,setModal,install,connection,setConnection,picking,setPicking,action,consent,download,picture,setPicture}
 }
 type Session=ReturnType<typeof useCardState>

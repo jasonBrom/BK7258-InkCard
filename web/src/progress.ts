@@ -1,6 +1,6 @@
 // Report acknowledgments only. Finishing the byte stream is not a receipt
 // for a TF commit, final CRC check or a reboot.
-export type TransferInfo={percent:number,position:string,estimate:string}
+export type TransferInfo={percent:number,position:string,estimate:string,speed?:string}
 export function remaining(seconds:number){
   const s=Math.max(1,Math.ceil(seconds))
   if(s<60)return s+' 秒'
@@ -25,9 +25,16 @@ export function trackTransfer(cycles=false){
     if(!initial&&done<size&&now-sentAt<200)return
     sentAt=now
     const elapsed=(now-started)/1000
+    // Include setup in the average, but avoid extrapolating an entire
+    // book from one or two requests during connection warm-up.
+    const bytes=done-first
+    const stable=cycles||bytes>=Math.min(32768,Math.max(1024,size/128))
+    const rate=elapsed>0?bytes/elapsed:0
     const estimate=done===size?'传输结束，等待确认':
-      elapsed>=4&&done>first?'传输约剩 '+remaining((size-done)*elapsed/(done-first)):''
+      elapsed>=4&&stable&&rate>0?'传输约剩 '+remaining((size-done)/rate):!cycles&&elapsed>=4?'正在测速…':''
     const position=done.toLocaleString('zh-CN')+' / '+size.toLocaleString('zh-CN')+(cycles?' 轮':' B')
-    return {position,percent:Math.floor(done*100/size),estimate}
+    const info:TransferInfo={position,percent:!cycles&&done*100<size?Math.floor(done*1000/size)/10:Math.floor(done*100/size),estimate}
+    if(!cycles&&stable&&elapsed>=4&&done<size)info.speed=rate<1024?Math.round(rate)+' B/s':(rate/1024).toFixed(1)+' KiB/s'
+    return info
   }
 }

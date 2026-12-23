@@ -1,10 +1,11 @@
 import {useEffect,useState} from 'react'
 import {ArrowDownToLine,RefreshCw,Trash2} from 'lucide-react'
 import {useCard,errorText} from './session'
-import {Contents,fileName,Type,check,isOriginal} from './protocol'
+import {Contents,fileName,Type,check,isOriginal,Original,MAX_ORIGINAL} from './protocol'
 import {validate} from './media'
 
 export type Item={t:Type,bytes:Uint8Array,i?:number}
+type Target={t:Type,i?:number}
 export const occupied=(list:Contents|undefined,t:Type,i=0)=>!!list&&(t===1?list.photos.includes(i):t===4?list.games.includes(i):isOriginal(t)?list.slots[t-10].includes(i):!!list.sizes[t])
 export const firstFree=(ids:number[],count:number)=>Array.from({length:count},(_,k)=>k).find(i=>!ids.includes(i))??0
 export function useStorage(){
@@ -27,10 +28,25 @@ export function useStorage(){
   const home=previewing||(!a.page&&!a.view&&!a.running)
   const writable=home||(!a.running&&!!(a.flags&32768))
   const blocked=!!busy||loading||!files||!!error
-  const checkList=async(items:Item[])=>{
+  const checkList=async(items:Target[])=>{
     const now=await dev.list()
     check(files&&files.epoch===now.epoch&&items.every(({i,t})=>occupied(files,t,i)===occupied(now,t,i)),'TF 目录已变化，请刷新后重试')
     return now
+  }
+  const fastBooks=!previewing&&!!(a.flags&32768)&&!!dev.link.push
+  function putBook(t:Original,i:number,file:File,after:()=>void){
+    check(fastBooks&&file.size<=MAX_ORIGINAL,'请通过蓝牙或 Wi-Fi 连接 4.0.15 及以上固件')
+    const dest=fileName(t,i)
+    confirm('原书快传',file.name+' → '+dest+'\n分块写入 TF 卡，校验通过后加入书架。传输期间请保持连接。',()=>
+      run('原书快传 · 校验和写入',async(signal,p)=>{
+        const now=await checkList([{t,i}])
+        check(!occupied(now,t,i)&&!now.cut&&now.books<128,'书架已变化，请刷新')
+        try{
+          await dev.uploadOriginal(t,i,file,p,signal)
+          after()
+          return '设备已确认 · '+dest
+        }finally{reload()}
+      },{cancel:true}),'开始快传')
   }
   function putFiles(items:()=>Promise<Item[]>,overwriteNames:string[],after?:()=>void){
     const title=overwriteNames.length?'替换已有文件':'写入 TF 卡'
@@ -62,7 +78,7 @@ export function useStorage(){
     confirm('移除 '+name,(previewing?'从预览空间移除。':'文件将从卡片的可用目录中移除。需要保留请先导出。')+
       (t===2?' 书封仍可单独管理。':''),()=>{
       run('移除文件',async(s,p)=>{
-        await checkList([{t,i,bytes:new Uint8Array()}])
+        await checkList([{t,i}])
         await dev.transfer(t,i,'remove',p,s)
         reload()
         return '已移除 '+name
@@ -75,6 +91,6 @@ export function useStorage(){
     <button className="btn btn-square btn-sm" aria-label={'导出 '+fileName(t,i)} disabled={blocked} onClick={()=>download(t,i)}><ArrowDownToLine/></button>
     {(t<6||isOriginal(t))&&<button className="btn btn-square btn-sm" aria-label={'移除 '+fileName(t,i)} disabled={blocked||!writable} onClick={()=>remove(t,i)}><Trash2/></button>}
   </div>
-  return {files,state,loading,reload,home,writable,blocked,refetch,tools,putFiles}
+  return {files,state,loading,reload,home,writable,blocked,refetch,tools,putFiles,putBook,fastBooks}
 }
 export type Storage=ReturnType<typeof useStorage>

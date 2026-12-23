@@ -16,6 +16,16 @@ export function originalType(name:string):Original|undefined{
 }
 export const isOriginal=(t:number):t is Original=>Number.isInteger(t)&&t>=10&&t<10+suffixes.length
 export const CHUNK = 176
+export const FILE_WINDOW=256*1024, MAX_ORIGINAL=512*1024*1024
+// One B5 session per window. Positions are absolute, BLE block numbers
+// restart at zero, and a D16 receipt is needed before reusing a book buffer.
+export type Push=(header:Uint8Array,data:Uint8Array,progress:Progress)=>Promise<void>
+function bulkHeader(q:Uint8Array,pos:number,n:number){
+  const h=packet(5,q[2],q[3]);h[0]=66
+  h.set(q.subarray(8,16),8)
+  return put(put(h,4,pos),16,n)
+}
+function bulkReady(r:Uint8Array){return str(r.subarray(16,20))==='B4K1'}
 export const LIMIT = [0,192016,2*1024*1024,19420,256,48,2141,4*1024*1024,4*1024*1024,0,...suffixes.map(()=>4*1024*1024)]
 export const labels = ['空气质量','我的相框','小智助手','电子书','气体识别','连接状态','游戏','功能与设置']
 export const pageFor = (page:number,view:number) =>
@@ -51,8 +61,8 @@ const table=Uint32Array.from({length:256},(_,x)=> {
   for(let i=0;i<8;i++)x=x&1?0xedb88320^(x>>>1):x>>>1
   return x
 })
-export function crc32(q:Uint8Array){
-  let x=0xffffffff
+export function crc32(q:Uint8Array,previous=0){
+  let x=previous^0xffffffff
   for(const y of q)x=(x>>>8)^table[(x^y)&255]
   return (x^0xffffffff)>>>0
 }
@@ -173,6 +183,7 @@ export function fileName(t:Type,i=0){
 }
 export interface Link {
   name:string
+  push?:Push
   update?(image:Uint8Array,pkg:import('./desktop').Package,install:boolean,progress:Progress):Promise<import('./ota').Receipt>
   onReady?(air:Air):void
   exchange(q:Uint8Array):Promise<Uint8Array>
@@ -252,6 +263,43 @@ export class Controller {
     check(!id||u32(a,4)===id,'任务号不一致，请先刷新状态')
     return parseJob(a)
   }
+  uploadOriginal(type:Original,slot:number,book:Blob,progress:Progress,signal?:AbortSignal){
+    return this.ordered(async()=>{
+      const push=this.link.push,size=book.size
+      check(push&&isOriginal(type)&&Number.isInteger(slot)&&slot>=0&&slot<8,'当前连接无法分块写入原书')
+      check(size>0&&size<=MAX_ORIGINAL,'原书为空或超过 512 MiB')
+      const read=async(p:number)=>{
+        signal?.throwIfAborted()
+        const data=new Uint8Array(await book.slice(p,p+FILE_WINDOW).arrayBuffer())
+        check(data.length===Math.min(size-p,FILE_WINDOW),'原书发生变化，请重新选择')
+        signal?.throwIfAborted()
+        return data
+      }
+      let crc=0
+      for(let i=0;i<size;i+=FILE_WINDOW)crc=crc32(await read(i),crc)
+      const q=packet(4,type,slot);q[5]=1;put(q,8,size);put(q,12,crc)
+      const r=await this.checkFrame(q)
+      let committed=false
+      try{
+        check(bulkReady(r)&&r[20]===1&&u32(r,4)===0&&u32(r,8)===size&&u32(r,12)===crc,'卡片未确认分块写入，请核对固件和文件')
+        let sum=0
+        progress(0,size)
+        for(let at=0;at<size;at+=FILE_WINDOW){
+          const data=await read(at),end=at+data.length
+          sum=crc32(data,sum)
+          await push(bulkHeader(q,at,data.length),data,progress)
+          signal?.throwIfAborted()
+          q[1]=16;put(q,4,end)
+          const reply=await this.checkFrame(q)
+          check(u32(reply,4)===end&&u32(reply,8)===size&&u32(reply,12)===crc,'卡片回读的文件位置不符')
+          progress(end,size)
+        }
+        check(sum===crc,'原书已变化，已取消写入')
+        signal?.throwIfAborted()
+        q[1]=6;await this.checkFrame(q);committed=true
+      }finally{if(!committed)await this.checkFrame(packet(10)).catch(()=>{})}
+    })
+  }
   async transfer(t:Type,i:number,src:Uint8Array|'remove'|null,progress:Progress,signal?:AbortSignal,overwrite=false){
     const upload=src instanceof Uint8Array
     check(Number.isInteger(i) && i>=0 && i<(t===1?100:t===4?16:isOriginal(t)?8:1),'文件槽位无效')
@@ -280,7 +328,14 @@ export class Controller {
         }
         const out=upload?src:new Uint8Array(size)
         progress(0,size)
-        for(let pos=0;pos<size;pos+=CHUNK){
+        if(upload&&this.link.push&&bulkReady(a)&&size>=4096){
+          for(let pos=0;pos<size;pos+=FILE_WINDOW){
+            signal?.throwIfAborted()
+            const data=src.subarray(pos,pos+FILE_WINDOW)
+            await this.link.push(bulkHeader(q,pos,data.length),data,progress)
+            progress(pos+data.length,size)
+          }
+        }else for(let pos=0;pos<size;pos+=CHUNK){
           signal?.throwIfAborted()
           put(b,4,pos)
           const end=Math.min(size,pos+CHUNK)

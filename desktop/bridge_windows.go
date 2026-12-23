@@ -29,6 +29,7 @@ type Bridge struct {
 	bundle       *device.Bundle
 	rehearsed    bool
 	progress     atomic.Int64
+	fileProgress atomic.Uint64
 	transferring atomic.Bool
 }
 
@@ -132,7 +133,7 @@ func (b *Bridge) Frame(ctx context.Context, raw string) (string, error) {
 		return "", errors.New("无效管理帧长度")
 	}
 	if _, e := hex.Decode(q[:], []byte(raw)); e != nil || (q[0] != 'D' && q[0] != 'J') ||
-		(q[0] == 'D' && q[1] > 12) || (q[0] == 'J' && (q[1] > 3 || string(q[176:184]) != "INKJOB01")) {
+		(q[0] == 'D' && q[1] > 13 && q[1] != 16) || (q[0] == 'J' && (q[1] > 3 || string(q[176:184]) != "INKJOB01")) {
 		return "", errors.New("仅支持管理与采集请求")
 	}
 	t, stop := context.WithTimeout(ctx, 106*time.Second)
@@ -143,6 +144,40 @@ func (b *Bridge) Frame(ctx context.Context, raw string) (string, error) {
 	}
 	return hex.EncodeToString(a[:]), nil
 }
+
+// Use a per-call ticket so a slow progress poll cannot report the
+// previous file's offset in a new transfer.
+func (b *Bridge) FileProgress(ticket uint32) int {
+	v := b.fileProgress.Load()
+	if ticket == 0 || uint32(v>>32) != ticket {
+		return -1
+	}
+	return int(uint32(v))
+}
+func (b *Bridge) FileWindow(ctx context.Context, ticket uint32, header, body string) (bool, error) {
+	if ticket == 0 || len(header) != 40 || len(body) > base64.StdEncoding.EncodedLen(device.WindowSize) {
+		return false, errors.New("文件分块无效")
+	}
+	var q device.Frame
+	if _, e := hex.Decode(q[:20], []byte(header)); e != nil {
+		return false, errors.New("文件分块信息错误")
+	}
+	data, e := base64.StdEncoding.Strict().DecodeString(body)
+	if e != nil {
+		return false, errors.New("文件分块编码错误")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.hub == nil {
+		return false, errors.New("请先连接卡片")
+	}
+	b.transferring.Store(true)
+	defer b.transferring.Store(false)
+	b.fileProgress.Store(0)
+	e = b.hub.FileWindow(ctx, q, data, func(pos int) { b.fileProgress.Store(uint64(ticket)<<32 | uint64(pos)) })
+	return e == nil, e
+}
+
 func (b *Bridge) PickOTA(ctx context.Context) (string, error) {
 	paths, e := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Title: "选择显示固件 ota.json", Parent: mygo.CallerWindow(ctx), Filters: []mygo.FileFilter{{Name: "InkCard OTA", Extensions: []string{"json"}}},

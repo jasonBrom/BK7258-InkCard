@@ -1,5 +1,5 @@
 import { rememberHost } from './hosts'
-import { Link, check,hex,unhex } from './protocol'
+import { Link, check,hex,unhex,u32,Push } from './protocol'
 import type { Config,ProgressUpdate } from './link'
 declare global {
  interface Window {
@@ -18,8 +18,30 @@ export async function appJSON<T>(m:string,...args:unknown[]):Promise<T>{
 export type HostInfo={method:Config['method'],target:string,slot:number}
 export type BoardPort={Name:string,Known:boolean}
 export type Package={Version:number,Bytes:number,SHA256:string,Target:string,File:string}
+let nextFileTicket=0
+const pushFile:Push=async(header,data,progress)=>{
+  const ticket=nextFileTicket=nextFileTicket%0x7fffffff+1
+  const pos=u32(header,4),size=u32(header,8)
+  const parts:string[]=[]
+  for(let i=0;i<data.length;i+=8192)parts.push(String.fromCharCode(...data.subarray(i,i+8192)))
+  let active=true,polling=false
+  const timer=setInterval(async()=>{
+    if(polling)return
+    polling=true
+    try{
+      const n=await invoke('FileProgress',ticket)
+      if(active&&Number.isInteger(n)&&n>pos&&n<pos+data.length)progress(n,size)
+    }catch{/* The signed window receipt remains mandatory. */}
+    finally{polling=false}
+  },350)
+  try{
+    const done=await invoke('FileWindow',ticket,hex(header.subarray(0,20)),btoa(parts.join('')))
+    check(done===true,'未收到分块回执')
+  }finally{active=false;clearInterval(timer)}
+}
 export const nativeLink=(info:HostInfo):Link=>({
   name:(info.method==='serial'?info.target:info.method==='wifi'?'Wi-Fi':'蓝牙')+' · '+(info.slot===4?'原配对':'槽位 '+(info.slot+1)),
+  push:info.method==='bluetooth'||info.method==='wifi'?pushFile:undefined,
   onReady(air){rememberHost(info,air)},
   async exchange(q){check(q.length===192,'管理帧长度错误');return unhex(await invoke('Frame',hex(q)))},
   async close(){await invoke('Disconnect')}

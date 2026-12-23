@@ -3,13 +3,13 @@ import {BookOpen,ChevronLeft,ChevronRight,HardDrive,Monitor,Upload,X} from 'luci
 import {BitmapView} from './BitmapView'
 import {Box,Choose,Row} from './ui'
 import {useCard,errorText} from './session'
-import {BookEntry,Jacket,check,fileName,isOriginal,LIMIT,Original,originalType,suffixes} from './protocol'
+import {BookEntry,Jacket,check,fileName,LIMIT,MAX_ORIGINAL,Original,originalType,suffixes} from './protocol'
 import {humanSize,validate} from './media'
 import {Storage} from './storage'
 import {Story} from './Story'
 
 const accepts=suffixes.map(s=>'.'+s.toLowerCase()).concat('.htm','.xhtml','.prc','.markdown').join(',')
-type Pick={type:Original,name:string,bytes:Uint8Array}
+type Pick={type:Original,name:string,source:File|Uint8Array}
 const group=6
 export function Books({store:s}:{store:Storage}){
   const {a,dev,previewing,busy,run,action,setPicture}=useCard()
@@ -58,9 +58,18 @@ export function Books({store:s}:{store:Storage}){
     run('检查原书',async()=>{
       const type=originalType(f.name)
       check(type,'请选择 EPUB、MOBI、AZW3 或下方列出的电子书')
-      check(f.size<=LIMIT[type],'此入口最多传 4 MiB。大书请用安卓 4.0.15 分块传输，或复制到 TF 的 BOOKS 目录')
-      choose({type,name:f.name,bytes:validate(type,new Uint8Array(await f.arrayBuffer()))})
+      const cap=s.fastBooks?MAX_ORIGINAL:LIMIT[type]
+      check(f.size>0&&f.size<=cap,s.fastBooks?'原书为空或超过 512 MiB':'当前连接每本最多 4 MiB，请使用新版蓝牙或 Wi-Fi 连接，或复制到 TF 的 BOOKS 目录')
+      const bytes=validate(type,new Uint8Array(await (s.fastBooks?f.slice(0,128):f).arrayBuffer()))
+      choose({type,name:f.name,source:s.fastBooks?f:bytes})
     },{refresh:false})
+  }
+  function send(){
+    if(!pick||slot===undefined)return
+    const {source,type}=pick
+    if(source instanceof Uint8Array)s.putFiles(async()=>[{t:type,i:slot,bytes:source}],[],()=>choose(undefined))
+    else if(s.fastBooks)s.putBook(type,slot,source,()=>choose(undefined))
+    else choose(undefined)
   }
   function inspect(entry:BookEntry){
     if(!list?.jackets)return
@@ -113,7 +122,7 @@ export function Books({store:s}:{store:Storage}){
                 <small>{active?'正在读  ·  ':''}{ext}{row.size?'  /  '+humanSize(row.size):''}
                   {!managed?'  /  读卡器导入':''}</small></span>
               </button>
-              {managed&&s.tools(row.type,row.slot)}
+              {managed&&(row.size>LIMIT[row.type]?<small>请用读卡器拷出或移除</small>:s.tools(row.type,row.slot))}
             </div>
           })}
         </div>:previewing&&list?.books===0?<Story/>:<div className="empty"><BookOpen/>{list?.books?'请在卡片上浏览书架':'还没有书'}<small>原书可以直接复制到 TF 卡。</small></div>)}
@@ -155,19 +164,20 @@ export function Books({store:s}:{store:Storage}){
     </Box>
     <div className="stack">
       <Box heading="导入原书" kicker="EPUB  /  MOBI  /  AZW3">
-        <Choose accept={accepts} disabled={!!busy} pick={load}>{pick?.name||'选择或拖入一本书'}<small>{pick?humanSize(pick.bytes.length):'此入口每本最多传 4 MiB'}</small></Choose>
+        <Choose accept={accepts} disabled={!!busy} pick={load}>{pick?.name||'选择或拖入一本书'}<small>{pick?humanSize(pick.source instanceof Uint8Array?pick.source.length:pick.source.size):s.fastBooks?'分块传输 · 每本最多 512 MiB':'此入口每本最多传 4 MiB'}</small></Choose>
         {pick&&list&&(slot===undefined?<p className="warn">该格式的 8 个位置均已占用，请用读卡器导入。</p>:
           <Row name="新文件">{fileName(pick.type,slot)}</Row>)}
+        {s.fastBooks&&<p>每 256 KiB 写卡校验一次。取消会等当前分块结束，未传完的书不会加入书架。</p>}
         <p>也支持 AZW、PRC、PalmDOC、HTML、FB2、DOCX、MD 和 TXT。请使用无加密的文字书。</p>
         <button className="btn btn-primary" disabled={!pick||!ready||!s.writable||slot===undefined||list?.cut||!list||list.books>=128}
-          onClick={()=>pick&&isOriginal(pick.type)&&slot!==undefined&&s.putFiles(async()=>[{t:pick.type,i:slot,bytes:pick.bytes}],[],()=>choose(undefined))}>
-          <Upload/>{previewing?'添加到预览':'添加到书架'}</button>
+          onClick={send}>
+          <Upload/>{previewing?'添加到预览':s.fastBooks?'快传到书架':'添加到书架'}</button>
       </Box>
       <Box heading="读卡器导入" action={<HardDrive/>}>
         <p>大文件建议直接复制到 TF 卡根目录或 BOOKS 文件夹，保留原文件名。装回卡片后进入电子书，按中键打开书架。</p>
         <Row name="原书 · 固件 4.0.15 起">≤ 512 MiB</Row>
         <Row name="长篇分段阅读">UTF-8 TXT、MD、EPUB</Row>
-        <p>大书也可通过安卓 4.0.15 分块传输。EPUB 单章 XHTML 最多 4 MiB，MOBI、AZW3 等格式提取后的正文最多 4 MiB。</p>
+        <p>Android、Windows 和网页蓝牙快传需要 4.0.15 及以上固件。EPUB 单章 XHTML 最多 4 MiB，MOBI、AZW3 等格式提取后的正文最多 4 MiB。</p>
         <p>支持封面和文字正文，暂不排版内页插图和扫描页。手动拷入的书请用读卡器管理。</p>
       </Box>
     </div>
