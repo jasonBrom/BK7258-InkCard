@@ -20,10 +20,10 @@ bool board_level(unsigned pin)
 {
     assert(!driver && !mapped && (pin==PIN_SD_CMD || pin==PIN_SD_D0));
     if(powered){
-        assert(starts==2 && now-enabled_at>=80u && off_reads==2);
+        assert(starts==2 && now-enabled_at>=240u && off_reads==2);
         on_reads++;
     }else{
-        assert(starts==1 && floating==7u && now-disabled_at>=150u);
+        assert(starts==1 && floating==7u && now-disabled_at>=650u);
         off_reads++;
     }
     return ((powered?on_bus:off_bus)&(pin==PIN_SD_CMD?1u:2u))!=0;
@@ -41,7 +41,7 @@ void board_output(unsigned pin,bool high)
     powered=high;
     if(high){
         assert(!driver && !mapped);
-        if(starts)assert(now-disabled_at>=150);
+        if(starts)assert(now-disabled_at>=650);
         enabled_at=now;starts++;floating=0;
     }else{
         assert(!driver && floating==7u);
@@ -57,7 +57,7 @@ void board_input(unsigned pin)
 static int gpio_sdio_one_line_sel(unsigned mode)
 {
     assert(powered && !mapped && mode==GPIO_SDIO_MAP_MODE1);
-    assert(now-enabled_at>=(starts==1?20u:80u));
+    assert(now-enabled_at>=(starts==1?20u:240u));
     mapped=!fail_pin;return fail_pin?-1:BK_OK;
 }
 static int bk_sd_card_init(void)
@@ -72,13 +72,35 @@ static int bk_sd_card_init(void)
 }
 static int bk_sd_card_rw_sync(void){assert(driver);return BK_OK;}
 static void bk_sd_card_deinit(void){driver=mapped=false;}
+static unsigned wakes,pulls,drives;
+static void tf_wake(uint32_t current)
+{
+    assert(!driver && !mapped && powered && current==epoch && starts==2 && on_bus==3);
+    wakes++;
+}
+static void bk_gpio_pull_up(unsigned pin)
+{
+    if(!mapped){
+        assert(on_bus==3 && starts==2 && powered && (pin==PIN_SD_CMD || pin==PIN_SD_D0));
+        return;
+    }
+    assert(mapped && powered && starts==2 && pin==PIN_SD_CLK+pulls);pulls++;
+}
+static void bk_gpio_set_capacity(unsigned pin,unsigned drive)
+{
+    assert(mapped && powered && starts==2 && pin==PIN_SD_CLK+drives && drive==3);drives++;
+}
+bool card_meter_active(void){return false;}
+void card_meter_stop(void){assert(0);}
 #include "tf_power.inc"
 
 static void run(enum edge e,int first,int second,unsigned count,bool success,bool timeout)
 {
     edge=e;response[0]=first;response[1]=second;now=UINT32_MAX-50u;
-    probes=starts=stops=off_reads=on_reads=0;
+    wakes=pulls=drives=probes=starts=stops=off_reads=on_reads=0;
     assert(card_start()==success);
+    assert(wakes==(count==2 && on_bus==3));
+    assert(pulls==drives && drives==(count==2?3u:0u));
     assert(card_no_reply()==timeout && probes==count);
     assert(driver==success && powered==success);
     assert(off_reads==(starts==2?2u:0u) && on_reads==(count==2?2u:0u));

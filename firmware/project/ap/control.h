@@ -7,7 +7,7 @@ enum { CONTROL_FRAMESIZE=192, CONTROL_PEERS=4, CONTROL_LEGACY=4,
        C_CHANGED=7, C_POWER=8, C_CONSENT=9, C_MEMORY=10, C_RANGE=11,
        C_TIMEOUT=12, C_NO_SLOTS=13, C_UNSUPPORTED=14, C_OCCUPIED=15 };
 void control_init(void);
-void control_request(uint8_t data[192],unsigned peer);
+void control_request(uint8_t data[192],unsigned peer,bool wired);
 bool control_tick(model_t *m,bool idle,bool *redraw);
 bool control_peer(unsigned index,uint8_t public_key[65]);
 bool control_pairing(void);

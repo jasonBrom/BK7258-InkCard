@@ -260,7 +260,7 @@ static void indicators(int v,int n,int b)
 {
     /* Active low. The LEDs can update without disturbing DMA or refreshing the panel. */
     board_output(PIN_LED_R, v!=VOICE_ERROR && n!=NOSE_SENSOR_ERROR && n!=NOSE_UNSTABLE && b!=NET_ERROR);
-    board_output(PIN_LED_G, v!=VOICE_LISTENING && v!=VOICE_FOLLOW && n!=NOSE_RUNNING);
+    board_output(PIN_LED_G, v!=VOICE_LISTENING && v!=VOICE_FOLLOW && n!=NOSE_RUNNING && !card_meter_active());
     board_output(PIN_LED_B, v!=VOICE_TEXT && v!=VOICE_PLAYING && v!=VOICE_THINKING && b!=NET_PAIRING && b!=NET_CONFIRM);
 }
 
@@ -312,7 +312,7 @@ static void task(void *arg)
     /* Silent boot. Status LEDs are driven only by explicit operations. */
     if (!controls_start()) {BK_LOGE("ink","GPIO/input failed\r\n"); return;}
     sensors_start();
-    BK_LOGI("ink","INKCARD-BK7258 4.0.9 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
+    BK_LOGI("ink","INKCARD-BK7258 4.0.12 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
     net_init();
     if(!monitor_start())BK_LOGW("ink","BSEC unavailable, raw mode only\r\n");
     air_trim_t settings={.air_only=1u};
@@ -623,6 +623,11 @@ static void task(void *arg)
             app.last_air=rtos_get_time()-BADGE_BAT_LIVE_MS;
             app.air_phased=false;
             indicators(v,n,b);
+        }
+        static bool tf_light;
+        if(tf_light!=card_meter_active()){
+            tf_light=card_meter_active();
+            if(!metering && !app.music)indicators(v,n,b);
         }
         bool talking=app_voice_active(v) || metering || app.music==8;
         if(previous_music!=app.music)

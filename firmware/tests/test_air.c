@@ -6,6 +6,7 @@
 #include "../project/ap/badge_app.c"
 #undef main
 void control_init(void){}
+bool card_meter_active(void){return false;}
 bool control_tick(model_t *m,bool idle,bool *redraw){(void)m;(void)idle;(void)redraw;return false;}
 uint32_t sensors_identity(void){return 7;}
 void net_beacon(bool enabled,uint16_t mv){(void)enabled;(void)mv;}

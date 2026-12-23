@@ -6,6 +6,10 @@ bool board_level(unsigned pin);
 bool card_present(void);
 uint32_t card_change_count(void);
 bool card_start(void);
+bool card_meter_start(void);
+bool card_meter_active(void);
+void card_meter_stop(void);
+uint32_t card_meter_poll(bool allow);
 /* Snapshot of the last completed card start. No GPIO access. */
 bool card_no_reply(void);
 bool card_sync(void);

@@ -1,6 +1,7 @@
 #include "board_io.h"
 #include <os/os.h>
 #include <driver/gpio.h>
+#include <driver/aon_rtc.h>
 #include <driver/pwm.h>
 #include <driver/sd_card.h>
 #include <driver/sdio_host_types.h>
@@ -26,6 +27,10 @@ void board_input(unsigned pin)
 bool board_level(unsigned pin) { return bk_gpio_get_input(pin) != 0; }
 bool card_present(void) { return !board_level(PIN_TF_CD); }
 
+extern void bk_delay_us(uint32_t us);
+static bool same_socket(uint32_t epoch);
+#include "tf_wake.inc"
+#include "tf_meter.inc"
 #include "tf_power.inc"
 
 void board_light_test(void)

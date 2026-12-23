@@ -131,6 +131,22 @@ static unsigned perform(model_t *m,bool idle,bool *redraw)
 {
     const uint8_t *q=mailbox.request;uint8_t *a=mailbox.answer;
     if(q[1]==SNAPSHOT){snapshot(m,a);return C_OK;}
+    if(q[1]==TF_METER){
+        if(!mailbox.wired)return C_UNSUPPORTED;
+        if(memcmp(q+4,"TF-RAIL1",8) || q[2]>2 || q[3])return C_INPUT;
+        if(q[2]==0)card_meter_stop();
+        if(q[2]==1){
+            if(!(m->status&1u))return C_POWER;
+            if(!idle || m->page!=ENV_PAGE || m->view!=ROOT || m->quick_pages ||
+               active_reset || transfer.p || job_busy() || inference_active() ||
+               m->hp_pending || card_meter_active())return C_BUSY;
+            if(!card_meter_start())return C_POWER;
+        }
+        uint32_t left=card_meter_poll(true);
+        a[4]=left!=0;a[5]=card_present();set32(a+8,left);
+        return C_OK;
+    }
+    if(card_meter_active())return C_BUSY;
     if(q[1]==CLOSE)return file_action(m,q,mailbox.peer,a,redraw);
     if(!idle || active_reset || m->view==REMOTE_CONFIRM || m->view==DIRECT_OPTIONS ||
        m->view==PAIR || m->view==TAG_WRITE || m->view==TRIM_CONFIRM || m->view==FORGET ||
@@ -169,6 +185,8 @@ bool control_pending(void)
 }
 bool control_tick(model_t *m,bool idle,bool *redraw)
 {
+    if(card_meter_active())
+        (void)card_meter_poll(idle && (m->status&1u) && m->page==ENV_PAGE && m->view==ROOT);
     bool changed=pairing_tick(m);
     if(finish_consent(m))changed=true;
     if(changed)*redraw=true;
@@ -189,7 +207,7 @@ bool control_tick(model_t *m,bool idle,bool *redraw)
         __atomic_store_n(&mailbox.state,IDLE,__ATOMIC_RELEASE);
     return true;
 }
-void control_request(uint8_t d[192],unsigned peer)
+void control_request(uint8_t d[192],unsigned peer,bool wired)
 {
     unsigned op=d[1],state=IDLE;
     for(int attempt=0;attempt<4;attempt++){
@@ -205,7 +223,7 @@ void control_request(uint8_t d[192],unsigned peer)
         __atomic_store_n(&mailbox.state,IDLE,__ATOMIC_RELEASE);
         return;
     }
-    mailbox.peer=peer;memcpy(mailbox.request,d,192);
+    mailbox.wired=wired;mailbox.peer=peer;memcpy(mailbox.request,d,192);
     __atomic_store_n(&mailbox.state,QUEUED,__ATOMIC_RELEASE);controls_notify();
     uint32_t start=rtos_get_time();
     for(;;){

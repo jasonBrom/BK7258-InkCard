@@ -33,7 +33,7 @@ import (
 //go:embed frontend/assets frontend/lab
 var frontend embed.FS
 
-const Version = "4.0.9"
+const Version = "4.0.12"
 
 // Reset only the system idle timer on each fresh capture receipt. Deliberately
 // omit ES_CONTINUOUS and ES_DISPLAY_REQUIRED. No persistent power-policy change.

@@ -2,6 +2,7 @@
  * Snapshotting, navigation and all removable-media operations run on the
  * foreground task. A timed-out client never leaves a stack pointer there. */
 #include "control.h"
+#include "board_io.h"
 #include <components/system.h>
 #include "storage.h"
 #include "book.h"
@@ -18,11 +19,12 @@
 #include <string.h>
 
 enum { IDLE,QUEUED,HANDLING,COMPLETE,ABANDONED,STREAMING };
-enum { SNAPSHOT,ACT,OPTION,LIST,PUT,APPEND,COMMIT,GET,FETCH,REMOVE,CLOSE,RESET,CATALOG,JACKET };
+enum { SNAPSHOT,ACT,OPTION,LIST,PUT,APPEND,COMMIT,GET,FETCH,REMOVE,CLOSE,RESET,CATALOG,JACKET,TF_METER };
 enum { PHOTO=1,TXT,COVER,GAME,NFC_FILE,MODEL,AIR_LOG,CLIMATE_LOG,DISPLAY,ORIGINAL,ORIGINAL_END=ORIGINAL+10,JACKET_DATA=20 };
 enum { CHUNK=176,MAX_BOOK=2097152,MAX_LOG=4194304 };
 static struct {
     unsigned state,peer;
+    bool wired;
     uint8_t request[192],answer[192];
 } mailbox;
 static struct {

@@ -97,8 +97,13 @@ static uint8_t q[192],a[192];
 static void start(unsigned op,unsigned kind,unsigned slot){
     memset(q,0,sizeof q);q[0]='D';q[1]=op;q[2]=kind;q[3]=slot;
 }
+static bool test_wired,test_active;
+bool card_meter_active(void){return test_active;}
+bool card_meter_start(void){test_active=true;return true;}
+void card_meter_stop(void){test_active=false;}
+uint32_t card_meter_poll(bool allow){test_active&=allow;return test_active?59000u:0u;}
 static void ask(unsigned peer,unsigned err){
-    memcpy(a,q,192);control_request(a,peer);
+    memcpy(a,q,192);control_request(a,peer,test_wired);
     assert(a[0]=='D' && a[2]==q[1] && a[1]==err && a[3]==1);
 }
 static void enroll(int button,unsigned err){
@@ -166,6 +171,16 @@ static void file_test(void){
 }
 int main(void){
     m.mv=3950;m.status=1;m.page=ENV_PAGE;
+    start(TF_METER,1,0);ask(0,C_UNSUPPORTED);
+    test_wired=true;ask(0,C_INPUT);memcpy(q+4,"TF-RAIL1",8);
+    m.status=0;ask(0,C_POWER);m.status=1;
+    busy=true;ask(0,C_BUSY);busy=false;
+    ask(0,C_OK);assert(a[4] && le(a+8)==59000);
+    ask(0,C_BUSY);q[2]=2;ask(0,C_OK);assert(a[4]);
+    start(LIST,0,0);ask(0,C_BUSY);
+    start(TF_METER,0,0);memcpy(q+4,"TF-RAIL1",8);ask(0,C_OK);
+    assert(!a[4] && !test_active);test_wired=false;
+    puts("PASS meter USB only, power gate, busy, status, no timer extension, no writes");
     profile_test();
     start(SNAPSHOT,0,0);ask(0,0);
     assert(le(a+4)==UP_VERSION && (le(a+16)&3)==3 && le(a+28)==(uint32_t)-125);
