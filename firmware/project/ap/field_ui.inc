@@ -141,7 +141,12 @@ static void field_choice(int y,int h,unsigned i,const char *name,const char *inf
             hatch(148+w-6,y+14,15,5);
         }else box(77,y-10,1,20);
         put(42,y,id,24,0,!hi || outline);
-        symbol(92,y,i==DIR_HA?0:(i==DIR_OWNER || i==DIR_DIRECT)?5:i,!hi || outline);
+        if(i==DIR_PC){
+            bool black=!hi || outline;
+            badge_rect(fb,93,y-10,22,16,black);badge_rect(fb,95,y-8,18,12,!black);
+            badge_rect(fb,103,y+6,2,3,black);badge_rect(fb,98,y+9,12,2,black);
+            for(int k=0;k<3;k++)badge_rect(fb,98+5*k,y-2*k,2,2+2*k,black);
+        }else symbol(92,y,i==DIR_HA?0:(i==DIR_OWNER || i==DIR_DIRECT)?5:i,!hi || outline);
         pair_text(148,442,y,name,28,info,24,true);
         return;
     }

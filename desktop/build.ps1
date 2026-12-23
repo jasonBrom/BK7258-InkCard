@@ -50,7 +50,9 @@ try {
     & ./out/Manager-check.exe --self-test
   }
   & go build -trimpath -buildvcs=false -ldflags '-s -w -H=windowsgui' -o out/InkCard.exe .
-  $files = @('licenses/MiSans.txt','licenses/MiSans-Agreement.pdf','out/InkCard.exe','out/InkBle.exe','THIRD_PARTY.txt','../web/public/WEB_LICENSES.txt','../LICENSE')
+  & go build -trimpath -buildvcs=false -ldflags '-s -w' -o out/InkMeter.exe ./cmd/inkmeter
+  Compress-Archive -LiteralPath @('out/InkMeter.exe','out/InkBle.exe','../docs/pc-monitor.md','THIRD_PARTY.txt','../LICENSE') -DestinationPath out/InkMeter-Windows-x64.zip -Force
+  $files = @('out/InkMeter.exe','licenses/MiSans.txt','licenses/MiSans-Agreement.pdf','out/InkCard.exe','out/InkBle.exe','THIRD_PARTY.txt','../web/public/WEB_LICENSES.txt','../LICENSE')
   Compress-Archive -LiteralPath $files -DestinationPath out/InkCard-Windows-x64.zip -Force
   Get-FileHash -LiteralPath out/InkCard-Windows-x64.zip
 } finally {

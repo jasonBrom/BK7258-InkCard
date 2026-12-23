@@ -42,6 +42,7 @@ public final class ManagerActivity extends Paper {
     final Overview overview=new Overview(this);
     final Library library=new Library(this);
     final Tools tools=new Tools(this);
+    final HeightAssist altitude=new HeightAssist(this);
     final Laboratory lab=new Laboratory(this);
     TextView badge,status,banner;
     boolean pendingTap;
@@ -210,7 +211,7 @@ public final class ManagerActivity extends Paper {
     }
     void select(int id){
         if(busy||destroyed)return;
-        tab=id;note="";refreshView=()->{};
+        altitude.cancel();tab=id;note="";refreshView=()->{};
         page.removeAllViews();page.setPadding(dp(16),dp(16),dp(16),dp(30));
         nav();scroll.scrollTo(0,0);
         switch(id){
@@ -247,7 +248,7 @@ public final class ManagerActivity extends Paper {
             history.add(a);received.add(time);
             if(history.size()>1200){history.remove(0);received.remove(0);}
         }
-        state=a;stale=false;failures=0;
+        state=a;stale=false;failures=0;altitude.sample();
     }
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);entry(i);}
     void entry(Intent i){
@@ -261,10 +262,10 @@ public final class ManagerActivity extends Paper {
     }
     @Override protected void onResume(){
         super.onResume();front=true;main.removeCallbacks(tick);main.postDelayed(tick,450);
-        handleGrant();
+        handleGrant();altitude.resume();
     }
     @Override protected void onPause(){
-        front=false;main.removeCallbacks(tick);super.onPause();
+        front=false;altitude.pause();main.removeCallbacks(tick);super.onPause();
     }
     @Override protected void onDestroy(){
         destroyed=true;unregisterReceiver(permission);main.removeCallbacksAndMessages(null);
@@ -276,7 +277,7 @@ public final class ManagerActivity extends Paper {
         if(tab==UPDATE)select(TOOLS);else if(tab!=HOME)select(HOME);else super.onBackPressed();
     }
     void closeChannel(){
-        attempt++;
+        altitude.cancel();attempt++;
         Channel c=connection;connection=null;device=null;
         if(c!=null)c.close();
         GattPort g=scanning;scanning=null;if(g!=null)g.close();
@@ -442,14 +443,15 @@ public final class ManagerActivity extends Paper {
             sample(air,System.currentTimeMillis());refreshView.run();updateHeader();tell("已发送至卡片");
         });
     }
+    void settingSent(){
+        state.raw[79]=1;note="等待卡片确认，请在屏幕上核对操作";updateHeader();poll();
+    }
     void setting(int kind,String name,int...values){
         if(!requireHome())return;
         String action=kind>4?"设备需要再次确认。TF 文件和模型保留。":"请在 45 秒内到卡片上核对内容并短按中键确认。";
         confirm(name,action,"发送申请",()->{
             Card c=device;
-            run("发送设置请求",()->{c.setting(kind,values);return true;},ok->{
-                state.raw[79]=1;note="等待卡片确认，请在屏幕上核对操作";updateHeader();poll();
-            });
+            run("发送设置请求",()->{c.setting(kind,values);return true;},ok->settingSent());
         });
     }
     private final BroadcastReceiver permission=new BroadcastReceiver(){
@@ -470,6 +472,7 @@ public final class ManagerActivity extends Paper {
     @Override public void onRequestPermissionsResult(int id,String[] names,int[] result){
         super.onRequestPermissionsResult(id,names,result);
         if(id==BLE){pendingBle=true;handleGrant();}
+        if(id==HeightAssist.REQUEST)altitude.grant();
     }
     void connectPanel(){
         headingPage("连接设备","INKCARD  /  LINK");

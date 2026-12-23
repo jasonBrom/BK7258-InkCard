@@ -5,27 +5,28 @@
 #include "module.h"
 #include "monitor.h"
 #include "elevation.h"
+#include "pc_panel.h"
 #include "tag.h"
 #include "inference.h"
 
 #define HISTORY_POINTS 288u
 typedef enum { ROOT, TREND, ALBUM, READING, BOOK_MENU, SMELL_MENU, SMELL_RESULT,
-               SETTINGS, PAIR, TAG, DEVICE, AXES, FORGET, FORGET_RESULT, MIC_CHECK, TRANSCRIBE, HP_RESULT, PLAY, SPEED_PROMPT, DIRECTORY, DISPLAY_OPTIONS, KEY_GUIDE, TRIM_LIST, TRIM_EDIT, TRIM_CONFIRM, ALT_VIEW, ALT_MENU, ALT_EDIT, TAG_DETAIL, TAG_WRITE, TAG_RESULT, BOOK_CONTENTS, BOOK_SEEK, TRIM_COMPARE, ASSIST_PREFS, MODULE_PLAY, HA_OPTIONS, OWNER_REQUEST, REMOTE_CONFIRM, DIRECT_OPTIONS, BOOK_LIST, FRAME_OPTIONS } view_t;
+               SETTINGS, PAIR, TAG, DEVICE, AXES, FORGET, FORGET_RESULT, MIC_CHECK, TRANSCRIBE, HP_RESULT, PLAY, SPEED_PROMPT, DIRECTORY, DISPLAY_OPTIONS, KEY_GUIDE, TRIM_LIST, TRIM_EDIT, TRIM_CONFIRM, ALT_VIEW, ALT_MENU, ALT_EDIT, TAG_DETAIL, TAG_WRITE, TAG_RESULT, BOOK_CONTENTS, BOOK_SEEK, TRIM_COMPARE, ASSIST_PREFS, MODULE_PLAY, HA_OPTIONS, OWNER_REQUEST, REMOTE_CONFIRM, DIRECT_OPTIONS, BOOK_LIST, FRAME_OPTIONS, PC_VIEW } view_t;
 enum { ENV_STRATEGY=TRIM_COUNT, ENV_COMPARE, ENV_SAVE, ENV_RESET, ENV_OPTIONS };
 enum { PREF_WAKE, PREF_LIGHT, PREF_FOLLOW, PREF_VOICE, PREF_DATA, PREF_SAVE, PREF_COUNT };
 enum { BOOK_TOC_ROWS=6 };
 enum { QUICK_BALANCED, QUICK_LIGHT, QUICK_DEEP, QUICK_PROFILES };
 enum { DISPLAY_STANDARD, DISPLAY_TRIAL, DISPLAY_CLEAR, DISPLAY_KEYS, DISPLAY_CHAT, DISPLAY_COUNT };
-enum { DIR_NFC=7, DIR_TRIM, DIR_HEIGHT, DIR_DISPLAY, DIR_ASSISTANT, DIR_HA, DIR_OWNER, DIR_DIRECT, DIRECTORY_COUNT };
+enum { DIR_NFC=7, DIR_TRIM, DIR_HEIGHT, DIR_DISPLAY, DIR_ASSISTANT, DIR_HA, DIR_OWNER, DIR_DIRECT, DIR_PC, DIRECTORY_COUNT };
 static inline bool setting_entry(unsigned id){
-    return id==STATUS_PAGE || id==DIR_TRIM || id==DIR_DISPLAY || id>=DIR_ASSISTANT;
+    return id==STATUS_PAGE || id==DIR_TRIM || id==DIR_DISPLAY || (id>=DIR_ASSISTANT && id<=DIR_DIRECT);
 }
 static inline unsigned menu_entry(bool settings,unsigned k){
-    static const uint8_t functions[]={NOSE_PAGE,DIR_HEIGHT,DIR_NFC,GAME_PAGE,ENV_PAGE,CARD_PAGE,VOICE_PAGE,BOOK_PAGE};
+    static const uint8_t functions[]={NOSE_PAGE,DIR_HEIGHT,DIR_PC,DIR_NFC,GAME_PAGE,ENV_PAGE,CARD_PAGE,VOICE_PAGE,BOOK_PAGE};
     static const uint8_t options[]={STATUS_PAGE,DIR_OWNER,DIR_DIRECT,DIR_DISPLAY,DIR_ASSISTANT,DIR_TRIM,DIR_HA};
     return settings?options[k%sizeof options]:functions[k%sizeof functions];
 }
-static inline unsigned menu_size(bool settings){return settings?7u:8u;}
+static inline unsigned menu_size(bool settings){return settings?7u:9u;}
 static inline unsigned menu_position(unsigned id){
     bool settings=setting_entry(id);
     for(unsigned n=0;n<menu_size(settings);n++)if(menu_entry(settings,n)==id)return n;
@@ -47,6 +48,7 @@ typedef struct {
     bool reply_pinned;
     tag_ui_t tag;
     elevation_t height;
+    pc_panel_t pc;
     air_trim_t trim_draft,trim_saved;
     reference_t comparison;
     uint32_t compare_due;

@@ -600,9 +600,28 @@ int main(void)
     key(KEY_PREV);assert(m.page==HUB_PAGE && m.focus==1);snap("hub_settings");
     key(KEY_PREV);assert(m.page==HUB_PAGE && !m.focus);snap("hub_functions");
     key(KEY_OK);assert(m.view==DIRECTORY && m.focus==NOSE_PAGE);snap("directory");
-    for(unsigned i=0;i<8;i++){
+    for(unsigned i=0;i<menu_size(false);i++){
         assert(m.focus==menu_entry(false,i));snap(NULL);key(KEY_NEXT);
     }
+    m.focus=DIR_PC;key(KEY_OK);assert(m.view==PC_VIEW && !m.pc.live);snap("pc_wait");
+    m.pc=(pc_panel_t){.live=true,.data={{312,687,998,592,720,241},{11256,16384,110000,19620,6453,24}}};
+    for(unsigned i=0;i<PC_HISTORY;i++){
+        pc_metrics_t sample=m.pc.data;
+        sample.value[PC_RX]=(i*673u+i*i*103u)%7200u;
+        pc_record(&m.pc,&sample);
+    }
+    snap("pc_live");m.pc.count=0;
+    /* Optional offline preview from the Windows integration test. */
+    const char *pcfile=getenv("INKMETER_TEST_FRAME");
+    if(pcfile && *pcfile){
+        uint8_t buf[192];FILE *input=fopen(pcfile,"rb");
+        assert(input && fread(buf,1,sizeof buf,input)==sizeof buf && fgetc(input)==EOF);
+        fclose(input);
+        assert(buf[0]=='D' && buf[1]==15 && pc_decode(buf,&m.pc.data));
+        pc_record(&m.pc,&m.pc.data);snap("pc_host");
+    }
+    m.pc.data=(pc_metrics_t){{1000,1000,65535,65535,65535,65535},{67108864,67108864,1048575,0,0xffffffff,0xfffffffe}};
+    snap("pc_missing");key(KEY_OK);assert(m.view==DIRECTORY && m.focus==DIR_PC && !m.pc.live);
     m.focus=GAME_PAGE;key(KEY_OK);assert(m.page==GAME_PAGE && !m.quick_pages);snap("game_empty");
     key(KEY_OK);assert(m.view==ROOT && !m.games.count);
     {

@@ -312,7 +312,7 @@ static void task(void *arg)
     /* Silent boot. Status LEDs are driven only by explicit operations. */
     if (!controls_start()) {BK_LOGE("ink","GPIO/input failed\r\n"); return;}
     sensors_start();
-    BK_LOGI("ink","INKCARD-BK7258 4.0.13 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
+    BK_LOGI("ink","INKCARD-BK7258 4.0.14 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
     net_init();
     if(!monitor_start())BK_LOGW("ink","BSEC unavailable, raw mode only\r\n");
     air_trim_t settings={.air_only=1u};
@@ -325,6 +325,7 @@ static void task(void *arg)
     app.tf=-1;
     uint32_t media_epoch=card_change_count();
     app_media(&app);
+    bool pc_opened=false;
     uint32_t sample_at=rtos_get_time(),cool_until=0;
     bool env_cooling=false,mic_shown=false,trial_shown=false;
     bool usb_scan=false,usb_showing=false;
@@ -499,6 +500,14 @@ static void task(void *arg)
                 !app.sensor_owned && !app.sulfur_auto && !app_voice_active(voice_state()) &&
                 !net_pair_active() && !app.quick_pages))changed=true;
             (void)control_tick(&app,available,&changed);
+            if(app.view==PC_VIEW){
+                if(!net_lab_window() && !net_pair_active() && !direct_running(app.direct))
+                    pc_opened=net_lab_open();
+                if(pc_expire(&app.pc,app.now))changed=true;
+            }else if(pc_opened){
+                if(net_lab_window())net_cancel();
+                pc_opened=false;
+            }
             if(direct_paint(&app))changed=true;
             if(changed)pending=interactive=true;
         }
@@ -991,7 +1000,7 @@ static void task(void *arg)
             timeout=soonest(timeout,remaining_ms(now,sulfur_due));
         if(merging)timeout=soonest(timeout,remaining_ms(now,merge_until));
         if(report_due)timeout=soonest(timeout,remaining_ms(now,report_at));
-        if (radio || app.music) timeout=soonest(timeout,150);
+        if (radio || app.music || app.view==PC_VIEW) timeout=soonest(timeout,150);
         if(aux.running)timeout=soonest(timeout,remaining_ms(now,aux.next));
         if(app.view==SPEED_PROMPT)timeout=soonest(timeout,1200u);
         if(height_page(app.view))timeout=soonest(timeout,height_timeout(&app,now));

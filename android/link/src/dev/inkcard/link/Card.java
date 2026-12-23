@@ -117,7 +117,7 @@ final class Card {
         String screen(){
             switch(view){
                 case 1:return "空气趋势";case 7:return "设置";case 25:return "海拔计";
-                case 40:return "书架";case 36:return "Home Assistant";case 37:return "设备管理";case 38:return "等待确认";
+                case 42:return "电脑副屏";case 40:return "书架";case 36:return "Home Assistant";case 37:return "设备管理";case 38:return "等待确认";
                 default:return PAGES[page];
             }
         }

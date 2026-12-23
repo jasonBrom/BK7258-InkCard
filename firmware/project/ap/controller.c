@@ -69,6 +69,7 @@ static unsigned cycle(unsigned index,int dir,unsigned len)
 
 static void leave(model_t *m)
 {
+    if(m->view==PC_VIEW)m->pc=(pc_panel_t){0};
     height_fix_cancel(&m->height,m->now);
     if(m->via_direct){
         m->via_direct=false;m->clean_request=true;
@@ -93,6 +94,7 @@ static void tag_home(model_t *m);
 static void back(model_t *m)
 {
     switch (m->view) {
+    case PC_VIEW:m->pc=(pc_panel_t){0};m->view=DIRECTORY;m->focus=DIR_PC;break;
     case FRAME_OPTIONS:m->view=ALBUM;m->focus=0;break;
     case MODULE_PLAY:m->view=ROOT;game_list(m);break;
     case HA_OPTIONS:m->page=HUB_PAGE;m->view=DIRECTORY;m->focus=DIR_HA;break;
@@ -229,6 +231,9 @@ static void directory_open(model_t *m)
     if(i<=GAME_PAGE){
         change_page(m,(page_t)i);
         if(i==STATUS_PAGE)open_root(m);
+    }else if(i==DIR_PC){
+        change_page(m,HUB_PAGE);m->view=PC_VIEW;m->focus=0;
+        m->quick_pages=0;m->pc=(pc_panel_t){0};
     }else if(i==DIR_HA){
         change_page(m,HUB_PAGE);m->view=HA_OPTIONS;m->focus=0;
     }else if(i==DIR_DIRECT){
@@ -302,6 +307,7 @@ void app_input(model_t *m,button_t key,bool can_confirm)
         }
         back(m); return;
     }
+    if(m->view==PC_VIEW){if(key==KEY_OK)back(m);return;}
     if(m->view==REMOTE_CONFIRM){
         if(key==KEY_OK && can_confirm)m->remote_accept=true;
         return;
@@ -422,7 +428,7 @@ void app_input(model_t *m,button_t key,bool can_confirm)
     int dir=key==KEY_PREV?-1:(key==KEY_NEXT||key==KEY_AUTO)?1:0;
     if (!dir && key!=KEY_OK) return;
     switch (m->view) {
-    case DIRECT_OPTIONS:case REMOTE_CONFIRM:case OWNER_REQUEST:case HA_OPTIONS:case MODULE_PLAY:case PLAY: case SPEED_PROMPT: case TRIM_LIST: case TRIM_COMPARE: case TRIM_EDIT: case TRIM_CONFIRM: case ALT_VIEW: case ALT_MENU: case ALT_EDIT: break;
+    case PC_VIEW:case DIRECT_OPTIONS:case REMOTE_CONFIRM:case OWNER_REQUEST:case HA_OPTIONS:case MODULE_PLAY:case PLAY: case SPEED_PROMPT: case TRIM_LIST: case TRIM_COMPARE: case TRIM_EDIT: case TRIM_CONFIRM: case ALT_VIEW: case ALT_MENU: case ALT_EDIT: break;
     case DIRECTORY:
         if(dir){
             bool settings=setting_entry(m->focus);

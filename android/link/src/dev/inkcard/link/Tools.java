@@ -50,7 +50,7 @@ final class Tools {
         TextView change=a.btn(beacon,"",true,()->a.setting(2,a.state.beacon?"关闭家庭助理广播":"开启家庭助理广播",a.state.beacon?0:1));
         LinearLayout alt=a.panel(12);a.title(alt,"海拔基准","ALT");
         TextView now=a.label(alt,"",12);
-        a.label(alt,"已知海拔可在卡片「功能 → 海拔计」校准。也可填写当地海平面气压，范围 800–1100 hPa。",8);
+        a.altitude.layout(alt);
         EditText qnh=a.field(alt,"海平面气压 / hPa",fmt("%.2f",a.state.qnh/100.0),NUMBER,7);
         a.both(alt,"恢复标准",()->a.setting(3,"恢复标准气压",0),"更新基准",()->{
             Integer b=number(qnh,80000,110000);if(b!=null)a.setting(3,"使用 "+fmt("%.2f",b/100.0)+" hPa",b);
@@ -74,7 +74,7 @@ final class Tools {
         });
         a.row(reset,"恢复默认设置","保留 TF",()->a.setting(6,"恢复设备默认设置"));
         a.row(reset,"撤销全部管理授权","所有客户端",()->a.setting(7,"撤销全部客户端授权并断开"));
-        a.put("山岚随行   /   4.0.12    ·    BK7258 InkCard\n本软件使用 MiSans 字体。",12,DIM,18);
+        a.put("山岚随行   /   4.0.14    ·    BK7258 InkCard\n本软件使用 MiSans 字体。",12,DIM,18);
         a.refresh(()->{
             Air s=a.state;byte[] b=s.raw;
             info.setText(a.simulated?"当前为模拟预览。所有设备写入操作均需连接。":
@@ -85,7 +85,7 @@ final class Tools {
                     "已接入路由器    "+s.ip+"\n"+(a.channel.startsWith("Wi-Fi")?"无线管理通信正常":"无线管理可达性未验证")));
             change.setText(s.beacon?"申请关闭广播":"申请开启广播");
             now.setText("已用基准    "+(b[70]==1?fmt("本地 %.1f m",get(b,128)/10.0):b[70]==2?fmt("%.2f hPa",s.qnh/100.0):"标准气压")
-                +((s.flags&512)!=0?" · 需要复核":""));
+                +((s.flags&512)!=0?" · 需要复核":"")+((s.flags&1024)!=0?" · 保存失败":""));
         });
     }
     Integer number(EditText field,int min,int max){

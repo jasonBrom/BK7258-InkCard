@@ -84,7 +84,7 @@ static unsigned paint_mode(bool interactive)
         (app.view==ROOT || app.view==BOOK_LIST);
     if((app.status&1u) &&
        (shelf || photo_role() || (app.page==ENV_PAGE && (app.view==ROOT || app.view==TREND || app.view==TRIM_COMPARE)) ||
-        (app.page==NOSE_PAGE && app.view==ROOT) || app.view==ALT_VIEW))
+        (app.page==NOSE_PAGE && app.view==ROOT) || app.view==ALT_VIEW || app.view==PC_VIEW))
         return EPD_BURST|EPD_USB_CACHE;
     return interactive?EPD_BURST:0;
 }

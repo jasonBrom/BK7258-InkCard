@@ -117,7 +117,7 @@ static void launcher(void)
             }
         }
         put(57,y+101,i?"设置":"功能",48,0,true);
-        left(57,y+167,i?"连接  /  屏幕  /  环境":"气体识别  /  海拔计  /  游戏");
+        left(57,y+167,i?"连接  /  屏幕  /  环境":"气体识别  /  海拔  /  副屏");
         if(hi)for(int j=0;j<11;j++)box(423+j,y+159+j,1,22-2*j);
     }
     hints("上下选择  中键进入","长按回首页");
@@ -125,16 +125,16 @@ static void launcher(void)
 static void directory(void)
 {
     static const char *const names[]={"空气质量","我的相框","小智助手","电子书","气体识别","无线与设备",
-        "游戏","NFC 标签","环境设置","海拔计","刷新与按键","小智设置","家庭助理","设备管理","临时直连"};
+        "游戏","NFC 标签","环境设置","海拔计","刷新与按键","小智设置","家庭助理","设备管理","临时直连","电脑副屏"};
     static const char *const help[]={"实时与趋势","照片轮播","语音对话","TF 卡","采集与推理",
-        "配网","TF 卡","读写","校准","高度与校准","显示","语音与数据","BTHome","授权","Wi-Fi"};
+        "配网","TF 卡","读写","校准","高度与校准","显示","语音与数据","BTHome","授权","Wi-Fi","蓝牙"};
     _Static_assert(COUNT(names)==DIRECTORY_COUNT && COUNT(help)==DIRECTORY_COUNT,"directory");
     bool settings=setting_entry(s->focus);
     header(settings?"设置":"功能");
     eyebrow(121,settings?"SYSTEM":"FUNCTIONS",settings?"02":"01");
     for(unsigned j=0;j<menu_size(settings);j++){
         unsigned id=menu_entry(settings,j);
-        field_choice((settings?191:186)+(settings?79:68)*j,48,id,names[id],help[id]);
+        field_choice((settings?191:182)+(settings?79:61)*j,48,id,names[id],help[id]);
     }
     hints("上下选择  中键打开","长按返回");
 }

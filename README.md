@@ -18,6 +18,8 @@
 
 打开[网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)，试试拖动卡片、切换相框、[打开书架](https://jasonbrom.github.io/BK7258-InkCard/#reader)或[玩一局熄灯时刻](https://jasonbrom.github.io/BK7258-InkCard/#games)。模拟预览使用示例读数。不登录账号、不接硬件也能用这些功能。
 
+**4.0.14** 在「功能」里加了[电脑副屏](docs/pc-monitor.md)。运行 Windows 小程序 InkMeter，就能在卡片上看 CPU、显卡、内存、磁盘和网络。安卓端可[按已知高度或手机卫星定位校准海拔](docs/altitude.md)。
+
 **4.0.13** 在 TF 初始化超时后检查引脚状态，再独立发送 CMD8 和 CMD55。遇到「TF 卡未响应」，先看[读卡排查](docs/reader.md#读不到卡时)与[实板对照](docs/validation.md)。需要测量电压时，可用 [USB 供电检查](docs/firmware.md#用万用表测-tf-供电)。
 
 可以直接打开[相片处理](https://jasonbrom.github.io/BK7258-InkCard/#gallery)比较同一张图的四种效果，也可以从[书架](https://jasonbrom.github.io/BK7258-InkCard/#reader)试读三章短篇《雾线以北》。示例由客户端提供，卡片本身不预装电子书。
@@ -38,7 +40,7 @@ Windows 和网页共用一套 React、daisyUI 和 Three.js 界面。桌面外壳
 
 - 向下拨是下一页，向上拨是上一页。从空气首页向下依次是相框、小智、电子书、控制中心。
 - 短按中键进入或确认。在首页长按约 1 秒打开控制中心，子页长按返回，按住约 2 秒回首页。
-- 「功能」里有气体识别、海拔计、NFC 标签和游戏。海拔计可以输入已知海拔或海平面气压，重启后保留参考值。
+- 「功能」里有气体识别、海拔计、电脑副屏、NFC 标签和游戏。海拔计可以输入已知海拔或海平面气压，重启后保留参考值。
 - 「设置」里能配网、授权设备、开启临时直连、修改刷屏和语音选项。家庭助理使用 BTHome v2，默认关闭。
 - 相框内置两张图。自己的相片放到 FAT32 卡的 `PHOTOS`，原书放到 `BOOKS`。游戏库初始为空。
 

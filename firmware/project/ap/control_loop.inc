@@ -131,6 +131,24 @@ static unsigned perform(model_t *m,bool idle,bool *redraw)
 {
     const uint8_t *q=mailbox.request;uint8_t *a=mailbox.answer;
     if(q[1]==SNAPSHOT){snapshot(m,a);return C_OK;}
+    if(q[1]==PC_SAMPLE){
+        /* A separate, explicit view is the only input gate. Never
+         * navigate the card, change settings, or queue a late sample. */
+        if(m->page!=HUB_PAGE || m->view!=PC_VIEW)return C_CONSENT;
+        if(active_reset || transfer.p || m->music || job_busy())return C_BUSY;
+        pc_metrics_t next={0};
+        if(!pc_decode(q,&next))return C_INPUT;
+        pc_panel_t *p=&m->pc;
+        if(pc_expire(p,m->now))*redraw=true;
+        if(p->live && p->owner!=mailbox.peer)return C_OCCUPIED;
+        if(p->live && (uint32_t)(m->now-p->received)<PC_THROTTLE)return C_BUSY;
+        if(!p->live || memcmp(&next,&p->data,sizeof next))*redraw=true;
+        pc_record(p,&next);
+        p->received=m->now;p->data=next;p->owner=mailbox.peer;
+        p->live=true;p->disconnected=false;
+        memcpy(a+4,q+4,4);
+        return C_OK;
+    }
     if(q[1]==TF_METER){
         if(!mailbox.wired)return C_UNSUPPORTED;
         if(memcmp(q+4,"TF-RAIL1",8) || q[2]>2 || q[3])return C_INPUT;

@@ -171,6 +171,32 @@ static void file_test(void){
 }
 int main(void){
     m.mv=3950;m.status=1;m.page=ENV_PAGE;
+    _Static_assert(HUB_PAGE==7 && PC_VIEW==42 && PC_SAMPLE==15,"D15 wire compatibility");
+    start(PC_SAMPLE,1,0);ask(0,C_CONSENT);
+    m.page=HUB_PAGE;m.view=PC_VIEW;
+    ask(0,C_INPUT);memcpy(q+44,"PC01",4);set32(q+4,42);set32(q+20,100);set32(q+24,99);
+    ask(0,C_INPUT);set32(q+24,200);q[9]=4;ask(0,C_INPUT);q[9]=0;
+    q[14]=q[15]=255;ask(0,C_OK);
+    assert(le(a+4)==42 && m.pc.live && m.pc.data.value[PC_TOTAL]==200 && m.pc.data.gauge[PC_CPU_TEMP]==UINT16_MAX);
+    ask(0,C_BUSY);ms+=2000;ask(1,C_OCCUPIED);ask(0,C_OK);
+    assert(!pc_expire(&m.pc,ms+9499));ms+=9500;ask(1,C_OK);assert(m.pc.owner==1);
+    m.pc.received=UINT32_MAX-500;
+    assert(!pc_expire(&m.pc,1000) && pc_expire(&m.pc,9000) && !m.pc.live && m.pc.disconnected);
+    assert(!m.pc.data.value[PC_USED] && !writes && !allocations);
+    /* The same golden frame as desktop/cmd/inkmeter TestFrame. */
+    const uint8_t pc_vector[]={0x44,15,1,0,42,0,0,0,0x38,1,0xaf,2,0xe6,3,0xff,0xff,
+        0xd0,2,0xf1,0,0xf8,0x2b,0,0,0,0x40,0,0,0xb0,0xad,1,0,0xa4,0x4c,0,0,
+        0x35,0x19,0,0,24,0,0,0,'P','C','0','1'};
+    memcpy(q,pc_vector,sizeof pc_vector);ask(1,C_OK);
+    const pc_metrics_t expected={{312,687,998,65535,720,241},{11256,16384,110000,19620,6453,24}};
+    assert(!memcmp(&m.pc.data,&expected,sizeof expected));
+    assert(m.pc.count==1 && m.pc.traffic[0]==6477);
+    for(unsigned j=0;j<45;j++){
+        pc_metrics_t d={0};d.value[PC_RX]=j;pc_record(&m.pc,&d);
+    }
+    assert(m.pc.count==PC_HISTORY && m.pc.traffic[0]==15 && m.pc.traffic[29]==44);
+    m.page=ENV_PAGE;m.view=ROOT;m.pc=(pc_panel_t){0};ms=10000;
+    puts("PASS D15 page, format, ownership, throttle, timer wrap and data expiry");
     start(TF_METER,1,0);ask(0,C_UNSUPPORTED);
     test_wired=true;ask(0,C_INPUT);memcpy(q+4,"TF-RAIL1",8);
     m.status=0;ask(0,C_POWER);m.status=1;
