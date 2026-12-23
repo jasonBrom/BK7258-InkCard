@@ -4,6 +4,7 @@
 #include <driver/aon_rtc.h>
 #include <driver/pwm.h>
 #include <driver/sd_card.h>
+#include <modules/pm.h>
 #include <driver/sdio_host_types.h>
 #include "gpio_driver.h"
 
@@ -29,6 +30,7 @@ bool card_present(void) { return !board_level(PIN_TF_CD); }
 
 extern void bk_delay_us(uint32_t us);
 static bool same_socket(uint32_t epoch);
+#include "tf_pads.inc"
 #include "tf_wake.inc"
 #include "tf_meter.inc"
 #include "tf_power.inc"

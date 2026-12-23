@@ -21,6 +21,14 @@ bool board_level(unsigned pin)
     assert(powered && (pin==PIN_SD_CMD || pin==PIN_SD_D0 || pin==PIN_TF_EN));
     return (lines&(pin==PIN_SD_CMD?1u:pin==PIN_SD_D0?2u:4u))!=0;
 }
+static unsigned faulty;
+static unsigned bk_gpio_get_value(unsigned pin)
+{
+    if(faulty==pin)return 0xffffffffu;
+    if(pin==PIN_SD_CLK)return 0x48u;
+    return (pin==PIN_TF_EN?6u:12u)|(unsigned)board_level(pin);
+}
+#include "tf_pads.inc"
 static void bk_gpio_enable_input(unsigned pin){assert(pin==PIN_TF_EN && powered);}
 #include "tf_meter.inc"
 int main(void)
@@ -28,6 +36,11 @@ int main(void)
     assert(!card_meter_start() && !starts);
     usb=true;
     for(lines=0;lines<7;lines++)assert(!card_meter_start() && !powered);
+    assert(card_meter_start());assert(tf_mux_mask()==1);
+    faulty=PIN_TF_EN;assert(!card_meter_poll(true) && !powered);
+    faulty=PIN_SD_D0;assert(!card_meter_start() && !powered);
+    faulty=PIN_SD_CMD;assert(!card_meter_start() && !powered);
+    faulty=0;
     now=UINT32_MAX-250;
     assert(card_meter_start() && powered && card_meter_active());
     assert(!card_meter_start() && card_meter_poll(true)==59920);

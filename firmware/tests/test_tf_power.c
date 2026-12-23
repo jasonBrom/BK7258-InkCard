@@ -10,7 +10,7 @@ enum {GPIO_SDIO_MAP_MODE1=1,BK_OK=0,BK_ERR_SDIO_HOST_CMD_RSP_TIMEOUT=-0x3902};
 enum edge { NONE, INITIAL, PROBING, BETWEEN, SECOND, REMOVED, REPLACED, LAST };
 static enum edge edge;
 static uint32_t epoch,now,enabled_at,disabled_at;
-static bool inserted,powered,mapped,driver,fail_pin;
+static bool inserted,powered,mapped,driver,fail_pin,bad_enable,bad_mux,clock_low;
 static unsigned probes,starts,stops,floating,off_reads,on_reads;
 static unsigned off_bus,on_bus;
 static int response[2];
@@ -50,13 +50,23 @@ void board_output(unsigned pin,bool high)
 }
 void board_input(unsigned pin)
 {
-    assert(!driver && powered);
+    assert(!driver && (!mapped || powered));
     assert(pin==PIN_SD_CMD || pin==PIN_SD_CLK || pin==PIN_SD_D0);
     floating|=1u<<(pin-PIN_SD_CLK);
 }
+static void bk_gpio_set_output_low(unsigned pin){assert(!powered && pin==PIN_SD_CLK);clock_low=true;}
+static void bk_gpio_enable_output(unsigned pin){assert(!powered && pin==PIN_SD_CLK && clock_low);}
+static void bk_gpio_enable_input(unsigned pin){assert(powered && pin==PIN_TF_EN);}
+static unsigned bk_gpio_get_value(unsigned pin)
+{
+    if(pin==PIN_TF_EN)return powered && !bad_enable?7u:0u;
+    if(mapped)return (bad_mux && pin==PIN_SD_D0)?12u:0x48u;
+    return 12u|(unsigned)board_level(pin);
+}
+#include "tf_pads.inc"
 static int gpio_sdio_one_line_sel(unsigned mode)
 {
-    assert(powered && !mapped && mode==GPIO_SDIO_MAP_MODE1);
+    assert(powered && !mapped && clock_low && mode==GPIO_SDIO_MAP_MODE1);clock_low=false;
     assert(now-enabled_at>=(starts==1?20u:240u));
     mapped=!fail_pin;return fail_pin?-1:BK_OK;
 }
@@ -84,7 +94,7 @@ static void bk_gpio_pull_up(unsigned pin)
         assert(on_bus==3 && starts==2 && powered && (pin==PIN_SD_CMD || pin==PIN_SD_D0));
         return;
     }
-    assert(mapped && powered && starts==2 && pin==PIN_SD_CLK+pulls);pulls++;
+    assert(mapped && powered && starts==2 && pin==PIN_SD_CMD+pulls);pulls++;
 }
 static void bk_gpio_set_capacity(unsigned pin,unsigned drive)
 {
@@ -100,7 +110,7 @@ static void run(enum edge e,int first,int second,unsigned count,bool success,boo
     wakes=pulls=drives=probes=starts=stops=off_reads=on_reads=0;
     assert(card_start()==success);
     assert(wakes==(count==2 && on_bus==3));
-    assert(pulls==drives && drives==(count==2?3u:0u));
+    assert(pulls==(count==2?2u:0u) && drives==(count==2?3u:0u));
     assert(card_no_reply()==timeout && probes==count);
     assert(driver==success && powered==success);
     assert(off_reads==(starts==2?2u:0u) && on_reads==(count==2?2u:0u));
@@ -118,6 +128,8 @@ int main(void)
     run(NONE,0,0,1,true,false); /* no stale timeout */
     run(NONE,miss,-3,2,false,false);
     run(NONE,-3,0,1,false,false);
+    bad_enable=true;run(NONE,0,0,0,false,false);bad_enable=false;
+    bad_mux=true;run(NONE,0,0,0,false,false);bad_mux=false;
     fail_pin=true;run(NONE,0,0,0,false,false);fail_pin=false;
     run(INITIAL,0,0,0,false,false);
     run(PROBING,0,0,1,false,false);
@@ -132,6 +144,6 @@ int main(void)
         run(NONE,miss,miss,2,false,true);
         run(NONE,miss,0,2,true,false);
     }
-    puts("PASS TF preflight, one cold retry before mount, 16 power/error/removal paths, 32 line states");
+    puts("PASS TF preflight, one cold retry before mount, 18 power/error/removal paths, 32 line states");
     return 0;
 }

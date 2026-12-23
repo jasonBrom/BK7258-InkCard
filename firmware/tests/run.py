@@ -31,6 +31,7 @@ cases["tf_power"]=[]
 cases["tf_wake"]=[]
 cases["tf_meter"]=[]
 subprocess.run([sys.executable, "-B", tests/"test_tf_meter_tool.py"], check=True)
+subprocess.run([sys.executable, "-B", tests/"test_tf_check_tool.py"], check=True)
 with tempfile.TemporaryDirectory() as temp:
     sub=Path(temp)/"regions"
     subprocess.run(common+["-DBOOK_HOST_TEST","-DBADGE_EPD_ENABLE=1","-ffunction-sections","-fdata-sections",

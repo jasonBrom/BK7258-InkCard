@@ -272,6 +272,10 @@ typedef unsigned int uint32;
     subprocess.run([*cc,'-I'+str(fat),'-include',fat/'shim.h',fat/'names.c',fat/'ffunicode.c',
                     ap/'book_storage.c',here/'test_book_fat.c',*objs,'-o',folder/'fat'],cwd=folder,check=True)
     subprocess.run([folder/'fat'],cwd=folder,check=True,timeout=20)
+    subprocess.run([*cc,'-I'+str(fat),'-include',fat/'shim.h',fat/'names.c',fat/'ffunicode.c',
+                    ap/'storage.c',here/'test_tf_exfat.c','-ffunction-sections','-Wl,--gc-sections',
+                    '-o',folder/'exfat'],cwd=folder,check=True)
+    subprocess.run([folder/'exfat'],cwd=folder,check=True,timeout=20)
 
 if __name__=='__main__':
     cli=argparse.ArgumentParser()

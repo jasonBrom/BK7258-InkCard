@@ -18,7 +18,7 @@
 
 打开[网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)，试试拖动卡片、切换相框、[打开书架](https://jasonbrom.github.io/BK7258-InkCard/#reader)或[玩一局熄灯时刻](https://jasonbrom.github.io/BK7258-InkCard/#games)。模拟预览使用示例读数。不登录账号、不接硬件也能用这些功能。
 
-**4.0.12** 增加 [USB 供电检查](docs/firmware.md#用万用表测-tf-供电)。书架显示「TF 卡未响应」时，可以先区分卡槽开关、供电和命令超时，再决定是否需要检查分区。见[实板记录](docs/validation.md)和[读卡排查](docs/reader.md#读不到卡时)。
+**4.0.13** 在 TF 初始化超时后检查引脚状态，再独立发送 CMD8 和 CMD55。遇到「TF 卡未响应」，先看[读卡排查](docs/reader.md#读不到卡时)与[实板对照](docs/validation.md)。需要测量电压时，可用 [USB 供电检查](docs/firmware.md#用万用表测-tf-供电)。
 
 可以直接打开[相片处理](https://jasonbrom.github.io/BK7258-InkCard/#gallery)比较同一张图的四种效果，也可以从[书架](https://jasonbrom.github.io/BK7258-InkCard/#reader)试读三章短篇《雾线以北》。示例由客户端提供，卡片本身不预装电子书。
 

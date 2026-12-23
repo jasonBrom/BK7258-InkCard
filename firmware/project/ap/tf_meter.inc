@@ -18,8 +18,7 @@ void card_meter_stop(void)
 
 static unsigned tf_meter_lines(void)
 {
-    return (board_level(PIN_TF_EN)?4u:0u) |
-           (board_level(PIN_SD_D0)?2u:0u) | (board_level(PIN_SD_CMD)?1u:0u);
+    return (tf_enable_high()?4u:0u) | tf_idle_lines();
 }
 
 uint32_t card_meter_poll(bool allow)
