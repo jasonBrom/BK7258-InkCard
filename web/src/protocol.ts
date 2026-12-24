@@ -113,7 +113,15 @@ export function parseIdle(a:Uint8Array){
     check(Number.isSafeInteger(total)&&times.slice(7).every(n=>n<=total),'电池统计超过了记录时长')
     return {ongoing:a[47]===1,total,levels,requested:times[7],drive:times[8],permitted:times[9],activations:u32(a,128)}
   }
-  return {votes:u32(a,8),skipped:u32(a,12),alarms:u32(a,16),longest:u32(a,24),seconds,
+  // WAK1 is cumulative. A short unplug can register keys even when
+  // there's no completed battery period. Never bind it to a single period.
+  const wake=decoder.decode(a.subarray(132,136))==='WAK1'?{
+    keyIrqs:u32(a,136),actions:u32(a,140),levelEdges:u32(a,144),usbIrqs:u32(a,148),
+    samples:u32(a,152),warnings:u32(a,156),maxLate:u32(a,160),
+    batterySamples:u32(a,164),batteryWarnings:u32(a,168),batteryMaxLate:u32(a,172),
+    batteryActions:u32(a,176)
+  }:undefined
+  return {wake,votes:u32(a,8),skipped:u32(a,12),alarms:u32(a,16),longest:u32(a,24),seconds,
     hasPeriodStats:a[46]===1,period:decodePeriod()}
 }
 

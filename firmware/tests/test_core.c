@@ -51,9 +51,6 @@ int main(void)
     assert(refresh_wait(&r,(uint32_t)(0xffffff00u+30000u))==0);
     refresh_result(&r,100,true);
     assert(!r.pending && refresh_wait(&r,210)==29890);
-    assert(can_vote_sleep(false,true,true,true));
-    assert(!can_vote_sleep(true,true,true,true) && !can_vote_sleep(false,true,true,false));
-    assert(!can_vote_sleep(false,false,true,true) && !can_vote_sleep(false,true,false,true));
     memset(buf,0xff,sizeof(buf));
     uint8_t *pixels=buf+1;
     badge_pixel(pixels,0,0,true); badge_pixel(pixels,479,799,true);
@@ -83,5 +80,5 @@ int main(void)
     badge_rect(pixels,INT32_MIN,INT32_MIN,INT32_MAX,INT32_MAX,true);
     assert(!memcmp(pixels,ref,sizeof ref));
     puts("PASS 2000 clipped rectangles bit-identical to pixel reference");
-    puts("PASS core: key bounce/hold/release and wrap, navigation, divider, voltage gate, gas flags, refresh retry/throttle, sleep gate, image header/CRC, frame bounds");
+    puts("PASS core: key bounce/hold/release and wrap, navigation, divider, voltage gate, gas flags, refresh retry/throttle, image header/CRC, frame bounds");
 }

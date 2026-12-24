@@ -72,10 +72,21 @@ final class Card {
     static String elapsed(long millis){
         return millis<60000 ? fmt("%.1f 秒",millis/1000.0) : fmt("%d 分 %02d 秒",millis/60000,millis/1000%60);
     }
+    static String sampleTiming(byte[] d,int offset){
+        long n=unsigned(get(d,offset));
+        return n==0?"还没有定时采样":"采样 "+n+" 次，时序告警 "+unsigned(get(d,offset+4))+
+            " 次\n最大延迟 "+unsigned(get(d,offset+8))+" ms";
+    }
     static String batteryPeriod(byte[] d)throws IOException{
         require(d.length==192&&d[0]=='D'&&d[1]==0&&d[2]==17&&d[3]==1&&d[4]==1&&
             u(d,5)<3&&u(d,6)<2&&u(d,7)<2&&u(d,44)<5&&u(d,45)<2,"卡片未返回有效的休眠统计");
-        String live="开机以来允许休眠的等待时间\n"+elapsed(duration(d,28));
+        // WAK1 spans every battery interval since boot, not just the last.
+        boolean wake=d[132]=='W'&&d[133]=='A'&&d[134]=='K'&&d[135]=='1';
+        String live=wake?"本次开机 · 所有电池时段\n"+sampleTiming(d,164)+
+            "\n拨轮和中键 "+unsigned(get(d,176))+" 次\n\n含 USB 的开机总计\n"+sampleTiming(d,152)+
+            "\n拨轮和中键 "+unsigned(get(d,140))+" 次\n按键中断 "+unsigned(get(d,136))+
+            " 次，轮询捕获 "+unsigned(get(d,144))+" 次\nUSB 电平中断 "+unsigned(get(d,148))+" 次":
+            "开机以来允许休眠的等待时间\n"+elapsed(duration(d,28));
         if(d[46]!=1)return live+"\n\n升级到 4.0.18 后可查看电池运行记录。";
         require(u(d,47)<3,"无法识别电池统计区间");
         if(d[47]==0)return live+"\n\n本次开机还没有持续的电池供电记录。";
@@ -90,7 +101,7 @@ final class Card {
         require(total<(1L<<53)&&Math.max(wifi,Math.max(drive,sleep))<=total,"电池统计超过了记录时长");
         return (d[47]==1?"本次电池供电    ":"上次电池供电    ")+elapsed(total)+list+
             "\n\n墨水屏刷新    "+unsigned(get(d,128))+" 次，驱动 "+elapsed(drive)+
-            "\n请求联网    "+elapsed(wifi)+"\n允许休眠的等待    "+elapsed(sleep)+
+            "\n请求联网    "+elapsed(wifi)+(wake?"\n\n"+live:"\n允许休眠的等待    "+elapsed(sleep))+
             "\n\n按工作时间统计，未测量电流。重启清零。";
     }
 

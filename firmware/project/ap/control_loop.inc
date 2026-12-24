@@ -154,6 +154,15 @@ static unsigned perform(model_t *m,bool idle,bool *redraw)
             }
             set32(a+128,b->activations);
         }
+        /* Optional, backwards-compatible D17 extension. Only counts, no
+         * input sequences. Measure cadence on battery without a USB lead. */
+        monitor_timing_t t=monitor_timing();
+        memcpy(a+132,"WAK1",4);
+        set32(a+136,p.key_irqs);set32(a+140,p.key_actions);
+        set32(a+144,p.key_fallback);set32(a+148,p.supply_irqs);
+        set32(a+152,t.samples);set32(a+156,t.warnings);set32(a+160,t.max_late_ms);
+        set32(a+164,t.battery_samples);set32(a+168,t.battery_warnings);
+        set32(a+172,t.battery_max_late_ms);set32(a+176,p.battery_actions);
         return C_OK;
     }
     if(q[1]==HOME_PREVIEW){

@@ -88,6 +88,7 @@ static bool air_changed(const env_report_t *a,const env_report_t *b,bool usb)
     if(od_notice(&a->study)!=od_notice(&b->study))return true;
     if(a->recovering!=b->recovering || a->climate!=b->climate ||
        a->env.valid!=b->env.valid || a->env.gas!=b->env.gas ||
+       (a->q.control==AIR_TIMING_WARNING)!=(b->q.control==AIR_TIMING_WARNING) ||
        iaq_ready(&a->q)!=iaq_ready(&b->q) || eco2_ready(&a->q)!=eco2_ready(&b->q) ||
        tvoc_ready(&a->q)!=tvoc_ready(&b->q))return true;
     unsigned k=usb?1u:2u;
@@ -350,7 +351,7 @@ static void task(void *arg)
     /* Silent boot. Status LEDs are driven only by explicit operations. */
     if (!controls_start()) {BK_LOGE("ink","GPIO/input failed\r\n"); return;}
     sensors_start();
-    BK_LOGI("ink","INKCARD-BK7258 4.0.18 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
+    BK_LOGI("ink","INKCARD-BK7258 4.0.19 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
     energy_load(&app);
     energy_policy_t power={.used_at=rtos_get_time()};
     bool paper_idle=false;
@@ -1143,7 +1144,7 @@ static void task(void *arg)
             timeout=soonest(timeout>cost?timeout-cost:0u,next_sync);
         }
         /* Compare the unmodified timeout so an EPD lease cannot itself
-         * keep this task out of low-voltage sleep. */
+         * turn a long event wait into a polling loop. */
         bool allow_awake=timeout<=150u && awake_mode(online)!=0;
         uint32_t sleep_ms=epd_before_wait(rtos_get_time(),allow_awake);
         timeout=soonest(timeout,epd_base_wait(rtos_get_time()));

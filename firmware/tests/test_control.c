@@ -103,7 +103,10 @@ static void pump(void){
 }
 void controls_notify(void){if(!freeze)pump();}
 energy_stats_t energy_stats(void){
-    return (energy_stats_t){5,1,3,2890,30000,UINT64_C(0x10000abcd)};
+    return (energy_stats_t){5,1,3,2890,30000,UINT64_C(0x10000abcd),21,10,1,2,4};
+}
+monitor_timing_t monitor_timing(void){
+    return (monitor_timing_t){543,2,7100,123,1,7012};
 }
 void rtos_delay_milliseconds(unsigned t){ms+=freeze?1000:t;if(!freeze)pump();}
 static uint8_t q[192],a[192];
@@ -329,6 +332,10 @@ int main(void){
     assert(le(a+8)==5 && le(a+12)==1 && le(a+16)==3 && le(a+20)==2890 &&
            le(a+24)==30000 && le(a+28)==0xabcd && le(a+32)==1 && le(a+40)==m.status);
     assert(a[46]==1 && !a[47]);
+    assert(!memcmp(a+132,"WAK1",4) && le(a+136)==21 && le(a+140)==10 &&
+           le(a+144)==1 && le(a+148)==2 && le(a+152)==543 && le(a+156)==2 &&
+           le(a+160)==7100 && le(a+164)==123 && le(a+168)==1 &&
+           le(a+172)==7012 && le(a+176)==4);
     m.battery_time.active=true;
     start(ENERGY_STATS,0,0);ask(0,0);
     assert(a[47]==1 && !le(a+48));

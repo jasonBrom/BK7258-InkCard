@@ -61,5 +61,10 @@ void monitor_pause(void);
 bool monitor_paper(bool enter);
 void monitor_resume(void);
 void monitor_resume_reference(void);
-uint32_t monitor_sleep_lock(uint32_t timeout);
-void monitor_sleep_unlock(void);
+/* Boot counters for normal LP scheduling. Intentional pauses and the
+ * first conversion after a pause are excluded. No sensor history here. */
+typedef struct {
+    uint32_t samples, warnings, max_late_ms;
+    uint32_t battery_samples, battery_warnings, battery_max_late_ms;
+} monitor_timing_t;
+monitor_timing_t monitor_timing(void);

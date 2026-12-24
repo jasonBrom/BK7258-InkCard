@@ -12,5 +12,6 @@ void wait_for_event(uint32_t timeout);
 typedef struct {
     uint32_t votes, refused, rtc_events, last_ms, longest_ms;
     uint64_t voted_ms;
+    uint32_t key_irqs, key_actions, key_fallback, supply_irqs, battery_actions;
 } energy_stats_t;
 energy_stats_t energy_stats(void);

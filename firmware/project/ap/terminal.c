@@ -75,8 +75,3 @@ uint32_t refresh_wait(const refresh_t *r, uint32_t now)
 {
     return r->limited ? remaining_ms(now, r->next) : 0;
 }
-
-bool can_vote_sleep(bool usb, bool pins_ready, bool rtc_ready, bool unchanged)
-{
-    return !usb && pins_ready && rtc_ready && unchanged;
-}

@@ -45,8 +45,37 @@ function BatteryPeriod({stats}:{stats:ReturnType<typeof parseIdle>}){
     <Row name="屏幕刷新">{p.activations} 次</Row>
     <Row name="屏幕驱动用时">{elapsed(p.drive)}</Row>
     <Row name="请求联网">{elapsed(p.requested)}</Row>
-    <Row name="允许休眠的等待">{elapsed(p.permitted)}</Row>
-    <p>联网、驱动和等待时间与上面的各档时长重合。接回 USB 后保留最近一段，重启清零。</p>
+    {!stats.wake&&<Row name="允许休眠的等待">{elapsed(p.permitted)}</Row>}
+    <p>以上用时会重叠。接回 USB 后保留最近一段，重启清零。</p>
+  </section>
+}
+
+function SamplingStats({stats}:{stats:ReturnType<typeof parseIdle>}){
+  const w=stats.wake
+  if(!w)return <>
+    <Row name="开机以来允许休眠的等待">{(stats.seconds/60).toFixed(1)} 分钟</Row>
+    <Row name="单次最长等待">{(stats.longest/1000).toFixed(2)} 秒</Row>
+    <Row name="申请成功 / 中止">{stats.votes} / {stats.skipped} 次</Row>
+    <Row name="定时器回调">{stats.alarms} 次</Row>
+    <p>统计主循环在允许休眠时的等待时间。无线模块可能仍在运行，实际耗电量需要另测。</p>
+  </>
+  return <section className="batteryPeriod" aria-label="采样和按键">
+    <header>本次开机 · 所有电池时段</header>
+    <Row name="空气采样">{w.batterySamples} 次</Row>
+    <Row name="采样时序告警">{w.batterySamples?w.batteryWarnings+' 次':'—'}</Row>
+    <Row name="最大延迟">{w.batterySamples?w.batteryMaxLate+' ms':'—'}</Row>
+    <Row name="拨轮和中键">{w.batteryActions} 次</Row>
+    <details>
+      <summary>查看含 USB 的开机总计</summary>
+      <Row name="空气采样">{w.samples} 次</Row>
+      <Row name="采样时序告警">{w.samples?w.warnings+' 次':'—'}</Row>
+      <Row name="最大延迟">{w.samples?w.maxLate+' ms':'—'}</Row>
+      <Row name="拨轮和中键">{w.actions} 次</Row>
+      <Row name="按键中断">{w.keyIrqs} 次</Row>
+      <Row name="轮询捕获电平变化">{w.levelEdges} 次</Row>
+      <Row name="USB 电平中断">{w.usbIrqs} 次</Row>
+    </details>
+    <p>断开 USB 后正常使用，再接回读取。采样统计跳过启动和暂停恢复的首轮。按键计数只含卡片接受的操作。</p>
   </section>
 }
 
@@ -92,16 +121,12 @@ export function Preferences(){
         {a.inkBeacon&&<Box heading="电池与续航" kicker="POWER">
           <Row name="卡片偏好">{['节能监测','持续联网','长时阅读'][a.powerMode]??'未知'}</Row>
           <Row name="当前状态">{a.usb?'USB 供电':a.paperIdle?'暂停监测与记录':['常规运行','节能刷新','环境稳定','跟随读数变化','低电量节能'][a.pace]??'未知'}</Row>
-          {!previewing&&<button className="btn" disabled={!!busy} onClick={()=>run('读取休眠统计',async()=>{
+          {!previewing&&<button className="btn" disabled={!!busy} onClick={()=>run('读取本次开机统计',async()=>{
             setCounters({device:dev,up:a.uptime,values:await dev.idleStats()})
           },{refresh:false})}>读取本次开机统计</button>}
           {stats&&<>
             <BatteryPeriod stats={stats}/>
-            <Row name="开机以来允许休眠的等待">{(stats.seconds/60).toFixed(1)} 分钟</Row>
-            <Row name="单次最长等待">{(stats.longest/1000).toFixed(2)} 秒</Row>
-            <Row name="申请成功 / 中止">{stats.votes} / {stats.skipped} 次</Row>
-            <Row name="定时器回调">{stats.alarms} 次</Row>
-            <p>统计主循环在允许休眠时的等待时间。无线模块可能仍在运行，实际耗电量需要另测。</p>
+            <SamplingStats stats={stats}/>
           </>}
           <p>在卡片「设置 → 电池与续航」切换。开启环境广播后，长时阅读仍会保留监测。</p>
         </Box>}

@@ -35,7 +35,16 @@ def parse(raw: bytes) -> dict:
                 "activations": struct.unpack_from("<I", raw, 128)[0],
             }
     values = struct.unpack_from("<5IQII", raw, 8)
+    wake = None
+    if raw[132:136] == b"WAK1":
+        wake = dict(zip((
+            "key_irqs", "actions", "level_edges", "usb_irqs",
+            "samples", "timing_warnings", "max_late_ms",
+            "battery_samples", "battery_timing_warnings", "battery_max_late_ms",
+            "battery_actions",
+        ), struct.unpack_from("<11I", raw, 136), strict=True))
     return {
+        "since_boot": wake,
         "battery_period": period,
         "mode": ("节能监测", "持续联网", "长时阅读")[raw[5]],
         "display": ("常规", "节能", "稳定", "变化跟随", "低电量")[raw[44]],

@@ -32,4 +32,3 @@ uint32_t remaining_ms(uint32_t now, uint32_t deadline);
 typedef struct { bool pending, limited; uint32_t next; } refresh_t;
 void refresh_result(refresh_t *r, uint32_t now, bool success);
 uint32_t refresh_wait(const refresh_t *r, uint32_t now);
-bool can_vote_sleep(bool usb, bool pins_ready, bool rtc_ready, bool unchanged);

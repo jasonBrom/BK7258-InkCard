@@ -30,6 +30,21 @@ test('D17 preserves multi-week idle counters and rejects unknown rates',()=>{
   b[44]=5;assert.throws(()=>parseIdle(b))
 })
 
+test('D17 WAK1 covers all battery intervals even without a period',()=>{
+  const b=new Uint8Array(192);b[4]=1
+  const counts=[100,15,3,4,650,5,7500,231,2,7012,8]
+  counts.forEach((n,i)=>put(b,136+4*i,n))
+  assert.equal(parseIdle(b).wake,undefined)
+  b.set([87,65,75,49],132)
+  const s=parseIdle(b)
+  assert.equal(s.period,undefined)
+  assert.deepEqual(s.wake,{keyIrqs:100,actions:15,levelEdges:3,usbIrqs:4,
+    samples:650,warnings:5,maxLate:7500,batterySamples:231,
+    batteryWarnings:2,batteryMaxLate:7012,batteryActions:8})
+  put(b,136,0xffffffff);assert.equal(parseIdle(b).wake!.keyIrqs,4294967295)
+  b[135]=50;assert.equal(parseIdle(b).wake,undefined)
+})
+
 test('Home Assistant and battery capabilities use flags, never the firmware label',()=>{
   const a=simulated(0)
   a[68]=1

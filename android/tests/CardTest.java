@@ -260,6 +260,17 @@ public final class CardTest {
         String summary=batteryPeriod(d);
         assert summary.contains("上次电池供电    4 分 30 秒")&&summary.contains("54 次");
         assert summary.contains("暂停监测    2 分 30 秒");
+        assert summary.contains("允许休眠的等待");
+        d[132]='W';d[133]='A';d[134]='K';d[135]='1';
+        assert batteryPeriod(d).contains("还没有定时采样");
+        int[] counts={-1,15,3,4,650,5,7500,231,2,7012,8};
+        for(int i=0;i<counts.length;i++)put(d,136+i*4,counts[i]);
+        String total=batteryPeriod(d);
+        assert !total.contains("允许休眠") && total.contains("4294967295 次");
+        assert total.contains("采样 231 次，时序告警 2 次\n最大延迟 7012 ms\n拨轮和中键 8 次");
+        assert total.contains("采样 650 次，时序告警 5 次\n最大延迟 7500 ms\n拨轮和中键 15 次");
+        d[47]=0;assert batteryPeriod(d).contains("所有电池时段");
+        d[135]='2';assert !batteryPeriod(d).contains("所有电池时段");
         d[47]=1;put(d,52,1);assert batteryPeriod(d).contains("本次电池供电");
         put(d,124,2);
         try{batteryPeriod(d);throw new AssertionError("corrupt energy counter");}

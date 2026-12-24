@@ -40,6 +40,21 @@ static air_plan_t plan;
 static uint32_t due, serial, started, target;
 static bool enabled, suspended, converting, reset_pending, paper_idle;
 static unsigned failures;
+static bool track_due;
+static monitor_timing_t timing;
+
+static void count_deadline(int control)
+{
+    uint32_t late=started-target;
+    timing.samples++;
+    if(control==AIR_TIMING_WARNING)timing.warnings++;
+    if(late>timing.max_late_ms)timing.max_late_ms=late;
+    if(board_level(PIN_USB_PRESENT_N)){
+        timing.battery_samples++;
+        if(control==AIR_TIMING_WARNING)timing.battery_warnings++;
+        if(late>timing.battery_max_late_ms)timing.battery_max_late_ms=late;
+    }
+}
 
 bool baseline_load(unsigned slot,void *data,unsigned size)
 {
@@ -59,9 +74,9 @@ static void report(reading_t r,bool attempted)
     int setting=0,heat=0,pcb=0;
     bool tracking=scan_heat.active;
     int ctrl=air_result().control;
-    if(tracking && (!attempted || (ctrl && (ctrl!=100 || scan_heat.step))))
+    if(tracking && (!attempted || (ctrl && (ctrl!=AIR_TIMING_WARNING || scan_heat.step))))
         scan_heat_stop(&scan_heat,SH_CONTROL);
-    if(scan_heat.active && ctrl==100){
+    if(scan_heat.active && ctrl==AIR_TIMING_WARNING){
         /* The first measurement after the pause can carry the timing
          * warning. Its temperature establishes a starting point only. */
         setting=climate_heat(&climate,!board_level(PIN_USB_PRESENT_N),started);
@@ -198,12 +213,15 @@ static uint32_t work(uint32_t now)
             memset(&od_study,0,sizeof od_study);
             smoother=(air_filter_t){0};stable_ohms=0;
             lp_heat=(lp_heat_t){0};scan_heat=(scan_heat_t){0};
+            track_due=false;
             reset_pending=!air_init();
             now=due=rtos_get_time();
         }
         started=now;target=due;
         uint32_t ms=0;
         bool need=air_plan(now,&plan);
+        if(track_due)count_deadline(air_result().control);
+        track_due=true;
         if(need && sensors_lp_begin(&plan,&ms)){
             converting=true;
             due=rtos_get_time()+ms;
@@ -248,6 +266,7 @@ bool monitor_paper(bool enter)
     rtos_lock_mutex(&guard);
     if(enter && !suspended){
         suspended=paper_idle=true;
+        track_due=false;
         pause_time=rtos_get_time();
         if(converting)nose_sensor_cancel();
         converting=false;
@@ -283,6 +302,7 @@ void monitor_pause(void)
     if(!suspended){
         scan_heat=(scan_heat_t){0};
         ref_log=(reference_log_t){0};
+        track_due=false;
         pause_time=rtos_get_time();
         suspended=true;
         memset(&od_study,0,sizeof od_study);
@@ -339,15 +359,11 @@ bool monitor_get(env_report_t *out)
     return ok;
 }
 
-/* The battery sleep path temporarily uninstalls I2C. Hold off the worker
- * until the bus is back. Wake a little before its next deadline. */
-uint32_t monitor_sleep_lock(uint32_t timeout)
+monitor_timing_t monitor_timing(void)
 {
-    if(!enabled)return timeout;
+    if(!enabled)return (monitor_timing_t){0};
     rtos_lock_mutex(&guard);
-    if(suspended)return timeout;
-    uint32_t to=remaining_ms(rtos_get_time(),due);
-    to=to>50u?to-50u:0u;
-    return timeout<to?timeout:to;
+    monitor_timing_t snapshot=timing;
+    rtos_unlock_mutex(&guard);
+    return snapshot;
 }
-void monitor_sleep_unlock(void){if(enabled)rtos_unlock_mutex(&guard);}

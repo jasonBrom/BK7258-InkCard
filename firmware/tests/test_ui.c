@@ -294,6 +294,9 @@ int main(void)
     m.air.q=(air_result_t){.enabled=true,.valid=true,.tvoc=true,.iaq10=500,.tvoc_ppb=50};
     m.air.odor=(odor_view_t){.state=ODOR_LEARN,.learning=63};
     snap("air_calibrate");assert(!iaq_ready(&m.air.q)&&!tvoc_ready(&m.air.q));
+    m.air.q.control=AIR_TIMING_WARNING;m.air.q.valid=false;
+    snap("air_delayed");assert(!iaq_ready(&m.air.q));
+    m.air.q.control=0;m.air.q.valid=true;
     m.air.q.stabilized=m.air.q.run_in=true;m.air.q.accuracy=3;m.air.q.tvoc_accuracy=2;
     m.air.q.iaq10=786;m.air.q.tvoc_ppb=174;
     m.air.q.eco2=true;m.air.q.eco2_accuracy=2;m.air.q.eco2_ppm=824;

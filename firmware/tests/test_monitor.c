@@ -74,7 +74,8 @@ int rtos_create_thread(beken_thread_t *p,unsigned pr,const char *nm,void(*fp)(vo
 int bk_get_env_enhance(const char *key,void *dst,int n){(void)key;(void)dst;(void)n;return -1;}
 int bk_set_env_enhance(const char *key,const void *dst,int n){(void)key;(void)dst;(void)n;++writes;return -1;}
 uint32_t sensors_identity(void){return 1234;}
-bool board_level(unsigned pin){assert(pin==PIN_USB_PRESENT_N);return false;}
+static bool battery;
+bool board_level(unsigned pin){assert(pin==PIN_USB_PRESENT_N);return battery;}
 unsigned sensors_adc(void){return mode==1?1023:412;}
 unsigned sensors_range(void){return 7;}
 unsigned sensors_flags(void){return 176;}
@@ -127,9 +128,9 @@ int main(void)
 #endif
     unsigned wait=tick();
     assert(wait>2000 && converting);
-    assert(monitor_sleep_lock(100000)==wait-50);monitor_sleep_unlock();
+    assert(!monitor_timing().samples && !locked);
     t+=wait;
-    assert(monitor_sleep_lock(1000)==0);monitor_sleep_unlock();
+    assert(!locked);
     wait=tick();assert(monitor_get(&v) && v.serial==1 && v.q.valid);
     assert(!iaq_ready(&v.q) && v.q.accuracy==0);
     t+=wait;wait=tick();assert(converting);
@@ -268,16 +269,38 @@ int main(void)
     unsigned old_cancels=cancels;
     assert(monitor_paper(true) && !converting && cancels==old_cancels+1);
     assert(monitor_paper(true) && !monitor_get(&v) && tick()==BEKEN_NEVER_TIMEOUT);
-    assert(monitor_sleep_lock(30000u)==30000u);monitor_sleep_unlock();
+    monitor_timing_t paused=monitor_timing();assert(!locked);
     t+=7200000u;
     assert(!monitor_paper(false) && !suspended && reset_pending && due==t && !settling.active);
     assert(!monitor_get(&v));wait=tick();assert(wait && converting);
+    assert(monitor_timing().samples==paused.samples);
     t+=wait;wait=tick();assert(monitor_get(&v) && v.published==t && !v.recovering);
+    /* Reproduce the field failure using the real BSEC library. The
+     * foreground went missing for 10 s instead of a scheduled 3 s.
+     * Late frames must never be labelled as calibrated. */
+    battery=true;
+    for(unsigned i=0;i<6;i++){
+        t+=wait+7000u;t+=tick();wait=tick();
+        assert(monitor_get(&v) && v.env.valid && v.env.gas==GAS_VALID);
+        assert(v.q.control==AIR_TIMING_WARNING && !v.q.valid && !iaq_ready(&v.q));
+    }
+    monitor_timing_t missed=monitor_timing();
+    assert(missed.battery_samples==6 && missed.battery_warnings==6 && missed.battery_max_late_ms==7000);
+    /* The display can stay asleep through all of these independent
+     * sensor deadlines without blocking the sampler or erasing state. */
+    for(unsigned i=0;i<600;i++){
+        t+=wait;t+=tick();wait=tick();
+        assert(monitor_get(&v) && !v.q.control && v.q.valid);
+    }
+    assert(iaq_ready(&v.q) && monitor_timing().battery_samples==606);
+    assert(monitor_timing().battery_warnings==6 && !locked);
+    puts("PASS BSEC 100 reproduced for six late cycles, then 600 punctual battery samples with IAQ recovery");
+    battery=false;
     assert(monitor_paper(true));monitor_pause();
     assert(!monitor_paper(false) && suspended && reset_pending);
     monitor_resume();assert(tick()==GAS_COOLDOWN_MS);
     puts("PASS paper idle: heater released, no synthetic samples, 2 h wake and exclusive HP ownership");
     assert(!locked && !critical);
-    printf("PASS real BSEC LP worker, %u telemetry packets, max %u bytes, CRC, wrap, priority, I2C hold, USB veto, stale, checkpoint failure, ADC edge, retry and recovery\n",telemetry,maximum);
+    printf("PASS real BSEC LP worker, %u telemetry packets, max %u bytes, CRC, wrap, priority, pause, USB veto, stale, checkpoint failure, ADC edge, retry and recovery\n",telemetry,maximum);
     return 0;
 }

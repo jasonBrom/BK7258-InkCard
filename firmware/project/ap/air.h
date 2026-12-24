@@ -1,5 +1,7 @@
 #pragma once
 #include "terminal.h"
+/* BSEC_W_SC_CALL_TIMING_VIOLATION, verified against the linked library. */
+enum { AIR_TIMING_WARNING=100 };
 typedef struct {
     uint16_t temperature, duration;
     uint8_t os_t, os_h, os_p;

@@ -65,7 +65,8 @@ static void air(void)
         number(22,192,v,index>=1000?84:112);
     }else{
         const char *msg=s->sulfur_auto?"扫描中":e.gas==GAS_COOLING?"散热中":!e.valid?(s->air.serial?"传感异常":"采集中"):
-            !q->enabled?"原始读数":!q->valid?"待稳定":"校准中";
+            !q->enabled?"原始读数":q->control==AIR_TIMING_WARNING && !a->recovering?"采样超时":
+            !q->valid?"待稳定":"校准中";
         text_box(26,190,msg,40,0,true,212);
     }
     /* Always rate the number on the left. A raw BSEC sample can cross

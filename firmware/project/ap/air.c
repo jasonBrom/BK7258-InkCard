@@ -6,6 +6,8 @@
 #include "bsec_interface.h"
 #include "bsec_selectivity.h"
 
+_Static_assert((int)BSEC_W_SC_CALL_TIMING_VIOLATION == AIR_TIMING_WARNING, "BSEC timing warning changed");
+
 #define N(a) (sizeof(a)/sizeof((a)[0]))
 #define NS_PER_MS 1000000LL
 #define SAVE_PERIOD_NS (21600000LL * NS_PER_MS)

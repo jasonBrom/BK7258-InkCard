@@ -240,6 +240,10 @@ try{
           const view=new DataView(frame.buffer)
           ;[60000,30000,320000,45000,45000,20000,130000,90000,8800,601000].forEach((ms,i)=>view.setUint32(48+8*i,ms,true))
           view.setUint32(128,11,true);view.setUint32(28,601000,true)
+          if(window.showWake){
+            frame.set([87,65,75,49],132)
+            ;[31,15,3,4,650,5,7500,231,2,7012,8].forEach((v,i)=>view.setUint32(136+i*4,v,true))
+          }
           return Array.from(frame,x=>x.toString(16).padStart(2,'0')).join('')
         }
         frame.set([68,0,0,1,18,0,4,0])
@@ -279,15 +283,26 @@ try{
   await p.setViewportSize({width:1380,height:960})
   await navigate('settings')
   await button('读取本次开机统计').click()
-  const period=p.locator('.batteryPeriod')
+  const period=p.getByRole('region',{name:'电池供电记录'})
   await period.getByText('10 分 50 秒',{exact:true}).waitFor()
   assert.equal(await period.locator('.batteryLevel').count(),7)
   assert.match(await period.innerText(),/11 次/)
   assert.match(await period.innerText(),/8\.8 秒/)
+  assert.match(await period.innerText(),/允许休眠的等待/)
+  await p.evaluate(()=>{window.showWake=true})
+  await button('读取本次开机统计').click()
+  const wake=p.getByRole('region',{name:'采样和按键'})
+  await wake.getByText('7012 ms',{exact:true}).waitFor()
+  assert.doesNotMatch(await period.innerText(),/允许休眠的等待/)
+  assert.match(await wake.innerText(),/231 次/)
+  assert.match(await wake.innerText(),/8 次/)
+  await wake.locator('summary').click()
+  await wake.getByText('7500 ms',{exact:true}).waitFor()
   for(const width of [1366,840,412,320]){
     await p.setViewportSize({width,height:820})
     await p.waitForTimeout(50)
     assert.ok(await period.evaluate(e=>e.scrollWidth<=e.clientWidth+1),'power panel overflow '+width)
+    assert.ok(await wake.evaluate(e=>e.scrollWidth<=e.clientWidth+1),'wake panel overflow '+width)
     if(width===1366||width===320)await shot('power-'+width)
   }
   console.log('PASS D17 last battery session, 7 rates, panel/lease/sleep and 4 device widths')
