@@ -1,9 +1,10 @@
 """Synthetic DC-only baseline JPEGs. No host codec or camera files required."""
 import struct
+import zlib
 import subprocess
 
 
-def four_fields(direction, w=48, h=32, order='<', *, broken=False, progressive=False):
+def four_fields(direction, w=48, h=32, order='<', *, broken=False, progressive=False, stripes=False):
     assert w%16==0 and h%16==0
     def marker(kind, body):
         return bytes([255, kind])+struct.pack('>H',len(body)+2)+body
@@ -23,6 +24,7 @@ def four_fields(direction, w=48, h=32, order='<', *, broken=False, progressive=F
     for y in range(0,h,8):
         for x in range(0,w,8):
             tone=((-96,-32),(24,80))[2*y>=h][2*x>=w]
+            if stripes:tone=96 if (x//8)%2 else -96
             diff=tone-last
             last=tone
             if diff not in codes:
@@ -59,9 +61,26 @@ def check_camera(folder):
     for jpeg in [four_fields(7,broken=True),four_fields(9),four_fields(0)]:
         assert decode(jpeg)[:2]==(48,32)
     decode(four_fields(1,progressive=True),False)
+    # Each output pixel covers two opposite input pixels on both axes.
+    # Picking a single input pixel makes this periodic image solid black.
+    def chunk(name,data):
+        return struct.pack('>I',len(data))+name+data+struct.pack('>I',zlib.crc32(name+data))
+    head=struct.pack('>IIBBBBB',1920,128,8,0,0,0,0)
+    grid=(b'\0'+b'\0\xff'*960+b'\0'+b'\xff\0'*960)*64
+    check=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',head)+chunk(b'IDAT',zlib.compress(grid))+chunk(b'IEND',b'')
+    w,h,_,_,pixels=decode(check)
+    assert (w,h)==(960,64) and set(pixels)=={128}
+    # A stripe boundary falls a third of the way through a camera pixel.
+    # For orientation 6 the same transition runs across rows.
+    for rotate in (1,6):
+        w,h,_,_,pixels=decode(four_fields(rotate,2880 if rotate==1 else 4800,240,stripes=True))
+        axis=range(1,18) if rotate==1 else (j*w for j in range(1,18))
+        for x,index in enumerate(axis,1):
+            expected=sum(224 if (j//8)%2 else 32 for j in range(x*3,x*3+3))/3
+            assert abs(pixels[index]-expected)<=2,(rotate,w,h,x,pixels[index],expected)
     mobile=four_fields(6,4096,3072)
     w,h,reads,values,_=decode(mobile)
     assert (w,h)==(960,1280) and reads>=4 and values[0]>values[1]
     decode(mobile,False,True)
     decode(mobile[:len(mobile)//2],False)
-    print('PASS 8 Exif orientations × 2 byte orders, 12 MP streamed JPEG, header fallback, interrupted TF and truncated frame',flush=True)
+    print('PASS integer PNG/JPEG reduction, 8 Exif orientations × 2 byte orders, 12 MP streamed JPEG, header fallback, interrupted TF and truncated frame',flush=True)

@@ -87,52 +87,58 @@ final class Drawing {
     }
     static final class Plot extends View {
         final ManagerActivity app;final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-        int metric;
+        Trend series;
         Plot(ManagerActivity a){super(a);app=a;app.quiet(this);}
         @Override protected void onDraw(Canvas c){
-            float left=app.dp(48),right=getWidth()-app.dp(8),top=app.dp(13),base=getHeight()-app.dp(24);
-            int n=app.history.size(),from=n;
-            long end=n>0?app.received.get(n-1):0,start=end-300000;
-            while(from>0&&app.received.get(from-1)>=start)from--;
-            float min=Float.POSITIVE_INFINITY,max=-min;
-            int valid=0;
-            for(int i=from;i<n;i++){
-                String v=app.history.get(i).metric(metric);if("—".equals(v))continue;
-                float x=Float.parseFloat(v);min=Math.min(min,x);max=Math.max(max,x);valid++;
-            }
             p.setTextSize(app.dp(11));p.setColor(DIM);p.setTextAlign(Paint.Align.LEFT);
-            if(valid<2){c.drawText("等待下一组有效读数",0,getHeight()/2f,p);return;}
-            int digits=(metric>=1&&metric<=3||metric==7)?1:0;
-            float center=(max+min)/2,span=Math.max((max-min)*.65f,digits==1?.2f:2);
-            min=center-span;max=center+span;
+            if(series==null||series.points.isEmpty()){c.drawText("等待有效读数",0,getHeight()/2f,p);return;}
+            String pattern="%."+series.digits+"f";
+            float left=Math.max(app.dp(48),app.dp(7)+Math.max(p.measureText(fmt(pattern,series.top)),
+                    p.measureText(fmt(pattern,series.bottom))));
+            float right=getWidth()-app.dp(8),top=app.dp(13),base=getHeight()-app.dp(24);
+            if(right<=left||base<=top)return;
             p.setStrokeWidth(1.5f);
             for(int i=0;i<3;i++){
                 float y=top+(base-top)*i/2;
                 p.setColor(LIGHT);c.drawLine(left,y,right,y,p);p.setColor(DIM);
-                p.setTextAlign(Paint.Align.RIGHT);c.drawText(fmt("%."+digits+"f",max-i*span),left-app.dp(6),y+app.dp(4),p);
+                p.setTextAlign(Paint.Align.RIGHT);
+                c.drawText(fmt(pattern,series.top-i*(series.top-series.bottom)/2),left-app.dp(6),y+app.dp(4),p);
             }
-            java.text.SimpleDateFormat time=new java.text.SimpleDateFormat("HH:mm",Locale.ROOT);
-            p.setTextAlign(Paint.Align.LEFT);c.drawText(time.format(new Date(start)),left,getHeight()-app.dp(3),p);
-            p.setTextAlign(Paint.Align.RIGHT);c.drawText(time.format(new Date(end)),right,getHeight()-app.dp(3),p);
-            Path stroke=new Path(),shade=new Path();float x=0,y=0,first=0;long last=0;
-            boolean active=false;
-            for(int i=from;i<=n;i++){
-                String value=i==n?"—":app.history.get(i).metric(metric);
-                long t=i==n?end:app.received.get(i);
-                if(active&&("—".equals(value)||t-last>14000)){
-                    shade.lineTo(x,base);shade.lineTo(first,base);shade.close();active=false;
+            boolean single=series.start==series.end;
+            String clock=!single&&series.end-series.start<1000?"HH:mm:ss.SSS":"HH:mm:ss";
+            java.text.SimpleDateFormat time=new java.text.SimpleDateFormat(clock,Locale.ROOT);
+            float baseline=getHeight()-app.dp(3);
+            String start=time.format(new Date(series.start)),end=time.format(new Date(series.end));
+            if(single){
+                p.setTextAlign(Paint.Align.CENTER);c.drawText(start,(left+right)/2,baseline,p);
+            }else{
+                if(p.measureText(start)+p.measureText(end)+app.dp(6)<right-left){
+                    p.setTextAlign(Paint.Align.LEFT);c.drawText(start,left,baseline,p);
                 }
-                if("—".equals(value))continue;
-                x=left+(right-left)*(t-start)/300000f;
-                y=base-(base-top)*(Float.parseFloat(value)-min)/(max-min);
-                if(active){stroke.lineTo(x,y);shade.lineTo(x,y);}
-                else{stroke.moveTo(x,y);shade.moveTo(x,y);active=true;first=x;}
-                last=t;
+                p.setTextAlign(Paint.Align.RIGHT);c.drawText(end,right,baseline,p);
             }
-            p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(0,top,0,base,0xbafff100,0x06fff100,Shader.TileMode.CLAMP));
+            Path stroke=new Path(),shade=new Path();
+            int count=series.points.size();
+            float first=0;
+            for(int i=0;i<count;i++){
+                Trend.Point pt=series.points.get(i);
+                float x=left+(right-left)*series.x(pt),y=top+(base-top)*series.y(pt);
+                if(pt.join){stroke.lineTo(x,y);shade.lineTo(x,y);}
+                else{stroke.moveTo(x,y);shade.moveTo(x,y);first=x;}
+                if(i==count-1||!series.points.get(i+1).join){
+                    shade.lineTo(x,base);shade.lineTo(first,base);shade.close();
+                }
+            }
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new LinearGradient(0,top,0,base,0xbafff100,0x06fff100,Shader.TileMode.CLAMP));
             c.drawPath(shade,p);p.setShader(null);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(app.dp(1.7f));p.setColor(FG);
             c.drawPath(stroke,p);p.setStyle(Paint.Style.FILL);
-            c.drawCircle(x,y,app.dp(5),p);p.setColor(SIGNAL);c.drawCircle(x,y,app.dp(3),p);
+            for(int i=0;i<count;i++)if(series.dot(i)){
+                Trend.Point pt=series.points.get(i);
+                float x=left+(right-left)*series.x(pt),y=top+(base-top)*series.y(pt);
+                c.drawCircle(x,y,app.dp(i==count-1?5:3),p);
+                if(i==count-1){p.setColor(SIGNAL);c.drawCircle(x,y,app.dp(3),p);}
+            }
         }
     }
     static final class Model extends View {

@@ -10,26 +10,30 @@ static void pressure_string(char *buf,size_t n,unsigned p)
 static void height_trail(const elevation_t *z)
 {
     corners(28,335,422,218,14);
-    if(z->count<2){
+    if(!z->count){
         center(446,"等待更多气压样本",24);return;
     }
-    int32_t lo=z->history[0],hi=lo;
-    for(unsigned i=1;i<z->count;i++){
-        if(z->history[i]>hi)hi=z->history[i];
-        if(z->history[i]<lo)lo=z->history[i];
-    }
-    if(hi-lo<10){int mid=(hi+lo)/2;hi=mid+5;lo=mid-5;}
-    for(int i=0;i<3;i++)for(int x=45;x<441;x+=8)box(x,362+82*i,2,1);
+    trend_extent_t scale={0};
+    unsigned first=(z->cursor+HEIGHT_HISTORY-z->count)%HEIGHT_HISTORY;
+    for(unsigned i=0;i<z->count;i++)
+        trend_include(&scale,z->count-1-i,z->history[(first+i)%HEIGHT_HISTORY]);
+    trend_grid(362,41);
     int px=0,py=0;
     for(unsigned i=0;i<z->count;i++){
-        int v=z->history[(z->cursor+HEIGHT_HISTORY-z->count+i)%HEIGHT_HISTORY];
-        int x=435-(int)(z->count-1-i)*10;
-        int y=525-(int)((v-lo)*162/(hi-lo));
+        int32_t v=z->history[(first+i)%HEIGHT_HISTORY];
+        int x=trend_x(&scale,z->count-1-i,40,440);
+        int y=trend_y(&scale,v,10,444,82);
         if(i)line(px,py,x,y);
-        box(x-2,y-2,5,5);px=x;py=y;
+        if(!i || z->count<=24)trend_dot(x,y,false);
+        px=x;py=y;
     }
-    char a[32],b[32];height_string(a,sizeof a,lo,true);height_string(b,sizeof b,hi,true);
-    pair_text(28,452,584,a,24,b,24,true);
+    trend_dot(px,py,z->count<=24);
+    char a[32],b[32],low[40],high[40];
+    height_string(a,sizeof a,scale.low,true);
+    height_string(b,sizeof b,scale.high,true);
+    if(z->count==1){center(584,a,24);return;}
+    snprintf(low,sizeof low,"最低 %s",a);snprintf(high,sizeof high,"最高 %s",b);
+    pair_text(28,452,584,low,24,high,24,true);
 }
 static void height_view(void)
 {
@@ -111,7 +115,8 @@ static void height_view(void)
         put(449,232,"m",32,2,true);
     }else center(211,"等待稳定气压",32);
     if(chart){
-        eyebrow(297,"相对高度变化","最近 40 次 / m");
+        snprintf(a,sizeof a,"%u 个样本 / m",(unsigned)z->count);
+        eyebrow(297,"相对高度变化",a);
         height_trail(z);
     }else{
         box(28,298,424,2);

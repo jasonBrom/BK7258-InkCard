@@ -6,11 +6,11 @@
 #include "../jacket_tone.h"
 /* One JPEG MCU strip is at most 16 rows high. The extra row spans two
  * strips. PNG uses the same accumulator one scanline at a time. */
-enum { AREA_ROWS=17 };
+enum { JPEG_STRIP=16 };
 typedef struct {
     byte *cover,*tone;
     uint32_t *area;
-    unsigned done;
+    unsigned done,area_rows;
     unsigned width,height;
     bool luminance;
     doc_stop_t *stop;
@@ -52,17 +52,25 @@ static bool canvas(image_target_t *d,unsigned width,unsigned height)
         if(d->cover){
             d->tone=d->cover+bytes;
             memset(d->tone,255,(w*h+1u)/2u);
-            if(w<=width && h<=height && (w<width || h<height)){
-                unsigned span=d->orientation>=5u?h:w;
-                d->area=doc_malloc(AREA_ROWS*span*sizeof(uint32_t));
-                if(d->area)memset(d->area,0,AREA_ROWS*span*sizeof(uint32_t));
-            }
         }
     }
     /* Low-memory path still produces a readable, binary book cover. */
     if(!d->cover)d->cover=doc_malloc(bytes);
     if(!d->cover)return false;
     memset(d->cover,255,bytes);
+    /* Average before the first reduction. Sampling a single camera pixel
+     * here would alias fine patterns before the final panel resize.
+     * Allocate only the rows touched by one horizontal strip. The decoder
+     * can still take the low-memory path if this allocation fails. */
+    if((d->tone || d->luminance) && w<=width && h<=height && (w<width || h<height)){
+        bool rotated=d->orientation>=5u;
+        unsigned span=rotated?h:w,rows=rotated?w:h,source=rotated?width:height;
+        unsigned block=d->orientation?JPEG_STRIP:1u;
+        d->area_rows=1u+(block*rows+source-1u)/source;
+        size_t size=d->area_rows*span*sizeof(uint32_t);
+        d->area=doc_malloc(size);
+        if(d->area)memset(d->area,0,size);
+    }
     return true;
 }
 static void shade_pixel(image_target_t *d,unsigned x,unsigned y,unsigned gray)
@@ -72,7 +80,9 @@ static void shade_pixel(image_target_t *d,unsigned x,unsigned y,unsigned gray)
     else if(d->tone){
         unsigned shift=(at&1)*4;
         byte *v=d->tone+(at>>1);
-        *v=(byte)((*v&~(15u<<shift))|(((gray+8u)/17u)<<shift));
+        unsigned level=(gray*31u+127u)/255u;
+        *v=(byte)((*v&~(15u<<shift))|((level>>1)<<shift));
+        if(!(level&1u))d->cover[y*((d->width+7u)>>3)+(x>>3)]&=(byte)~(128u>>(x&7));
     }else if(gray<128)
         d->cover[y*((d->width+7u)>>3)+(x>>3)]&=(byte)~(128u>>(x&7));
 }
@@ -84,7 +94,7 @@ static void oriented_pixel(image_target_t *d,unsigned x,unsigned y,unsigned gray
     shade_pixel(d,i,j,gray);
 }
 /* In units of 1/(w*h) source pixels. Destination cells have area rw*rh;
- * 255 * 4,194,304 + rounding fits comfortably in uint32_t. */
+ * Even 255 * 16,777,216 + half the area fits in uint32_t. */
 static inline unsigned overlap(unsigned a,unsigned b,unsigned c,unsigned d)
 {
     return (b<d?b:d)-(a>c?a:c);
@@ -95,7 +105,7 @@ static void finish_strip(image_target_t *d,unsigned rows,unsigned rw,unsigned rh
     unsigned h=d->orientation>=5?d->width:d->height;
     unsigned den=rw*rh;
     while(d->done<h && (d->done+1)*rh<=rows*h){
-        uint32_t *row=d->area+(d->done%AREA_ROWS)*w;
+        uint32_t *row=d->area+(d->done%d->area_rows)*w;
         for(unsigned x=0;x<w;x++){
             oriented_pixel(d,x,d->done,(row[x]+den/2)/den);
             row[x]=0;
@@ -112,9 +122,14 @@ static void finish_bitmap(image_target_t *d)
     for(unsigned y=0;y<d->height;y++){
         if(!(y%4u) && doc_stopped(d->stop))break;
         byte *p=d->cover+y*pitch;
-        if(filter)memcpy(p,jacket_row(filter,&src,y,false),pitch);
-        else for(unsigned x=0;x<d->width;x++)
-            if(jacket_light(&src,x,y)<128)p[x>>3]&=(byte)~(128u>>(x&7));
+        if(filter){
+            memcpy(p,jacket_scan(filter,&src,y,false,d->cover),pitch);
+            jacket_retain(d->tone,filter->gray[y%3u],d->width,y);
+        }else{
+            memset(p,255,pitch);
+            for(unsigned x=0;x<d->width;x++)
+                if(jacket_light(&src,x,y)<128)p[x>>3]&=(byte)~(128u>>(x&7));
+        }
     }
     if(filter)doc_free(filter);
 }
@@ -175,9 +190,9 @@ static int block_pixels(JDEC *decoder,void *rgb,JRECT *rect)
     unsigned pitch=rect->right-rect->left+1u;
     unsigned limit=((rect->bottom+1u)*h+rh-1)/rh;
     if(d->area){
-        if(limit>d->done+AREA_ROWS || rect->top*h/rh<d->done)return 0;
+        if(limit>d->done+d->area_rows || rect->top*h/rh<d->done)return 0;
         for(unsigned y=rect->top*h/rh;y<limit;y++){
-            uint32_t *sum=d->area+(y%AREA_ROWS)*w;
+            uint32_t *sum=d->area+(y%d->area_rows)*w;
             unsigned t=y*rh,b=t+rh;
             for(unsigned j=t/h<rect->top?rect->top:t/h;j<=rect->bottom && j*h<b;j++){
                 unsigned dy=overlap(t,b,j*h,(j+1)*h);
@@ -265,15 +280,20 @@ static bool jpeg(image_target_t *d,const byte *bytes,unsigned n,const doc_source
     return ok;
 }
 #include "png.inc"
+static bool finish_area(image_target_t *target,bool ok)
+{
+    if(target->area){
+        ok=ok && target->done==(target->orientation>=5?target->width:target->height);
+        doc_free(target->area);target->area=NULL;
+    }
+    return ok;
+}
 static bool decode_image(image_target_t *target,const byte *bytes,unsigned n)
 {
     if(!bytes || n<12)return false;
     bool ok=bytes[0]==255 && bytes[1]==216 ? jpeg(target,bytes,n,NULL,NULL) :
             !memcmp(bytes,"\x89PNG\r\n\x1a\n",8) && png(target,bytes,n);
-    if(target->area){
-        ok=ok && target->done==(target->orientation>=5?target->width:target->height);
-        doc_free(target->area);target->area=NULL;
-    }
+    ok=finish_area(target,ok);
     if(ok)finish_bitmap(target);
     if(target->stop && target->stop->stopped)ok=false;
     if(!ok && target->cover){
@@ -313,6 +333,7 @@ bool original_read(const doc_source_t *src,photo_light_t *out)
     if(ok && is_jpeg){
         image_target_t t={.luminance=true};
         ok=jpeg(&t,p,n,src,p);
+        ok=finish_area(&t,ok);
         if(ok){
             out->pixels=t.cover;out->w=t.width;out->h=t.height;
         }else if(t.cover)doc_free(t.cover);

@@ -103,8 +103,8 @@ function amSource(a){
 }
 function amTrend(){
  const d=airDesk,k=d.key,v=airColumns[k],p=d.points;
- const end=Date.now(),start=Math.max(end-d.span*60000,Math.min((p[0]?.stamp||end)-1000,end-60000));
- const pts=p.filter(a=>a.stamp>=start&&a.stamp<=end+2000);
+ const now=Date.now(),cutoff=now-d.span*60000;
+ const pts=p.filter(a=>a.stamp>=cutoff&&a.stamp<=now+2000);
  const a=pts.filter(x=>airFinite(x[k]));
  const values=a.map(x=>x[k]), small=values.length?Math.min(...values):0, large=values.length?Math.max(...values):0;
  const dual=v.second&&pts.some(x=>airFinite(x[v.second]));
@@ -115,30 +115,36 @@ function amTrend(){
  const sub=`<div class="amTrendFoot"><span>${a.length} 个有效点</span>${stats}</div>`;
  if(!values.length)return `<div class="amNoData">${icon('breeze')}<b>等待${v.label}数据</b><span>缺失或未通过检查的读数不会按 0 绘制。</span></div>`+sub;
  if(dual)for(const x of pts)if(airFinite(x[v.second]))values.push(x[v.second]);
+ const visible=dual?pts.filter(q=>airFinite(q[k])||airFinite(q[v.second])):a;
+ const start=visible[0].stamp,end=visible[visible.length-1].stamp,single=start===end;
  const lo=Math.min(...values),hi=Math.max(...values),viewSpan=Math.max(v.step,(hi-lo)*1.25);
  let bottom=(lo+hi-viewSpan)/2;
  if(k!=='t')bottom=Math.max(0,bottom);
  const w=884,h=229,l=70,r=862,t=20,b=195;
- const X=n=>l+Math.min(1,Math.max(0,(n-start)/(end-start)))*(r-l),Y=n=>b-(b-t)*(n-bottom)/viewSpan;
+ const X=n=>single?(l+r)/2:l+Math.min(1,Math.max(0,(n-start)/(end-start)))*(r-l),Y=n=>b-(b-t)*(n-bottom)/viewSpan;
  const grid=Array.from({length:5},(_,i)=>{
    const yy=t+i*(b-t)/4,stamp=start+i*(end-start)/4;
+   const show=single?i===2:i===0||i===4||(visible.length>=3&&end-start>=2000&&i===2)||(visible.length>=5&&end-start>=4000);
+   const label=airClock(stamp).slice(0,end-start<300000?8:5)
+     +(!single&&end-start<1000?'.'+String(Math.round(stamp)%1000).padStart(3,'0'):'');
    return `<path d="M${l} ${yy}H${r}" stroke="#d6d9de" stroke-dasharray="3 4"/>
     <text x="${l-12}" y="${yy+4}" text-anchor="end">${airFmt(bottom+viewSpan*(4-i)/4,v.digits)}</text>
-    <text x="${X(stamp)}" y="220" text-anchor="${i===0?'start':i===4?'end':'middle'}">${airClock(stamp).slice(0,end-start<300000?8:5)}</text>`
+    ${show?`<text x="${X(stamp)}" y="220" text-anchor="${i===0?'start':i===4?'end':'middle'}">${label}</text>`:''}`
  }).join('');
  const shape=(key,color,dash)=>{
-  let path='',prev=null,marks='',tail=null,first=false;
+  let path='',prev=null,marks='',tail=null,markTail=false;
+  const sparse=visible.length<=12;
   const dot=(xy,rad)=>`<circle cx="${xy.x}" cy="${xy.y}" r="${rad}" fill="${color}" stroke="#fff" stroke-width="1"/>`;
   for(const q of pts){
-    if(!airFinite(q[key])){if(prev&&first)marks+=dot(prev,2.8);prev=null;continue}
-    let connect=prev&&q.stamp-prev.stamp<=8500&&((q.ms-prev.ms)>>>0)<=8500&&((q.seq-prev.seq)>>>0)===1;
-    if(!connect&&prev&&first)marks+=dot(prev,2.8);
-    first=!connect;
+    if(!airFinite(q[key])){prev=null;continue}
+    const connect=prev&&q.stamp>prev.stamp&&q.stamp-prev.stamp<=8500&&((q.ms-prev.ms)>>>0)<=8500&&((q.seq-prev.seq)>>>0)===1;
     const xy={x:X(q.stamp).toFixed(2),y:Y(q[key]).toFixed(2),stamp:q.stamp,ms:q.ms,seq:q.seq};
     path+=(connect?'L':'M')+xy.x+' '+xy.y;
+    if(markTail)marks+=dot(tail,2.8);
+    markTail=sparse||!connect;
     tail=prev=xy;
   }
-  return `<path d="${path}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" ${dash?'stroke-dasharray="5 4"':''}/>${marks}${tail&&prev?dot(tail,3.7):''}`;
+  return `<path d="${path}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" ${dash?'stroke-dasharray="5 4"':''}/>${marks}${tail?dot(tail,3.7):''}`;
  };
  return `<div class="amTipRow">${cap}<span id="amHover" class="mono">${v.unit}　·　移动鼠标查看读数</span></div>
  <svg class="amPlot" data-begin="${start}" data-end="${end}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${v.label}，${a.length} 个有效点">${grid}${shape(k,'#191c20',false)}${dual?shape(v.second,'#ba652c',true):''}
@@ -212,10 +218,10 @@ document.addEventListener('pointermove',event=>{
  let l=0,h=p.length;
  while(l<h){let mid=(l+h)>>1;if(p[mid].stamp<goal)l=mid+1;else h=mid}
  const x=[p[l-1],p[l]].filter(Boolean).sort((a,b)=>Math.abs(a.stamp-goal)-Math.abs(b.stamp-goal))[0];
- if(!x||Math.abs(x.stamp-goal)>4800||x.stamp<t0||goal<t0||goal>t1||!airFinite(x[id])){
+ if(!x||Math.abs(x.stamp-goal)>4800||x.stamp<t0||x.stamp>t1||goal<t0||goal>t1||!airFinite(x[id])){
    cursor.setAttribute('visibility','hidden');tip.textContent=airClock(goal)+'　无有效读数';return
  }
- cursor.setAttribute('d','M'+(70+(x.stamp-t0)/(t1-t0)*792)+' 20V195');
+ cursor.setAttribute('d','M'+(t1===t0?466:70+(x.stamp-t0)/(t1-t0)*792)+' 20V195');
  cursor.setAttribute('visibility','visible');
  tip.textContent=airClock(x.stamp)+'　'+airFmt(x[id],v.digits)+' '+v.unit+(v.second&&airFinite(x[v.second])?'　显示 '+airFmt(x[v.second],v.digits):'')
 });

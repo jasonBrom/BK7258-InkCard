@@ -11,8 +11,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 FW = ROOT / 'firmware'
 AP = FW / 'project/ap'
-SAMPLE = '83f8808b98db62f29f408bcab52b5c4d5b6e54f6d33b371087666a6208f60868'
-MONO = '99a9534acd613430b8326a747ed524ba9f6d633f9c559937569c4b29a48f725b'
+SAMPLE = 'e8a5c2e07af2c3055b6759d153ec82c86043ec0dfba15c8069b6ed07f2e1ef0d'
+MONO = '8ade10945166a73c6c3b2a622efeb1beae5d0bf1f057d89bd0dacc4edce341d6'
 
 
 def check_blocks(folder, kind, names, size, count):
@@ -47,6 +47,37 @@ def make_chart(folder):
     return len(pixels)
 
 
+def sample_luma():
+    # Independent input for all three packers, before reducing to four bits.
+    from PIL import Image, ImageOps
+    with Image.open(ROOT / 'examples/frame/ridgeline.png') as photo:
+        rgba = ImageOps.exif_transpose(photo).convert("RGBA")
+        paper = Image.new("RGB", rgba.size, "white")
+        paper.paste(rgba, (0, 0), rgba.getchannel("A"))
+        src = paper.convert("L", (54/256, 183/256, 19/256, 0))
+        return ImageOps.fit(src, (480, 800), method=Image.Resampling.LANCZOS).tobytes()
+
+
+def coverage(luma, bits, side):
+    """RMS error across all square windows, including off-grid ones."""
+    width = 480
+    above = [0] * width
+    errors = [0] * (side * width)
+    total = 0
+    for i, v in enumerate(luma):
+        y, x = divmod(i, width)
+        j = i % len(errors)
+        err = (255 if bits[i//8] & (128 >> (i % 8)) else 0) - v
+        above[x] += err - errors[j]
+        errors[j] = err
+        row = above[x] if x == 0 else row + above[x]
+        if x >= side:
+            row -= above[x-side]
+        if x+1 >= side and y+1 >= side:
+            total += row * row
+    return (total / ((width-side+1)*(800-side+1))) ** .5 / side ** 2
+
+
 def main(folder):
     def call(*args):
         run(args, cwd=folder, check=True)
@@ -55,8 +86,16 @@ def main(folder):
     if not tsx.is_file():
         raise SystemExit('Run npm ci in web/ first.')
     count = make_chart(folder)
+    source = sample_luma()
+    (folder/'source.luma').write_bytes(source)
     call(sys.executable, '-B', FW/'tools/make_album.py', ROOT/'examples/frame/ridgeline.png',
          '--packed', '--output', '.')
+    call(sys.executable, '-B', FW/'tools/make_album.py', ROOT/'examples/frame/ridgeline.png',
+         '--output', '.')
+    fixed = (folder/'IMG002.BIN').read_bytes()
+    if fixed[:4] != b'BKG1' or zlib.crc32(fixed[12:]) != int.from_bytes(fixed[8:12], 'little'):
+        raise ValueError('Incorrect fixed image')
+    (folder/'cli.fixed').write_bytes(fixed[12:])
     call('node', tsx, HERE/'Web.mts', '.')
     call('javac', '-encoding', 'UTF-8', '-sourcepath', ROOT/'android/link/src',
          '-d', '.', HERE/'Phone.java')
@@ -65,12 +104,25 @@ def main(folder):
     call(os.environ.get('CC', 'gcc'), '-std=c11', '-O2', '-DBOOK_HOST_TEST',
          '-I', FW/'tests/mock', '-I', AP, HERE/'card.c', AP/'terminal.c', AP/'badge_core.c',
          '-lm', '-o', exe)
-    call(exe, 'web.bkg', 'card.mono')
+    call(exe, 'web.bkg', 'card.mono', 'source.luma', 'card.fixed', 'nearest.mono')
+    check_blocks(folder, 'fixed', ['cli', 'web', 'phone', 'card'], 48000, 1)
     check_blocks(folder, 'luma', ['ref', 'web', 'phone'], count, 31)
     check_blocks(folder, 'bkg', ['web', 'phone'], 192016, 124)
     image = check_blocks(folder, 'mono', ['web', 'phone', 'card'], 48000, 124)
     samples = [image[k:k+48000] for k in range(0, len(image), 48000)]
     print('100% CRC32:', ' '.join(f'{zlib.crc32(x):08X}' for x in samples[40:44]))
+    def measure(label, bits):
+        errors = [coverage(source, bits, n) for n in (8, 20)]
+        print(label, "8x8 and 20x20 RMS:", *(f"{e:.4f}" for e in errors))
+        return errors
+
+    control = measure("Nearest-level BKG4", (folder/'nearest.mono').read_bytes())
+    errors = measure("Current BKG4", samples[40])
+    direct = measure("Direct BKG1", fixed[12:])
+    if errors[0] >= 4.1 or errors[1] >= 1.6 or any(a >= b for a, b in zip(errors, control)):
+        raise ValueError("Diffuse coverage outside reference bounds")
+    if direct[0] >= 4 or direct[1] >= 1.4:
+        raise ValueError("Direct conversion lost tonal detail")
     digest = sha256(image).hexdigest()
     print('SHA256', digest, 'distinct frames', len(set(samples)))
     if sha256((folder/'IMG001.BIN').read_bytes()).hexdigest() != SAMPLE:

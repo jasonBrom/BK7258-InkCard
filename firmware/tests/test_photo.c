@@ -94,7 +94,7 @@ int main(int argc,char **argv)
         assert(tprint[0]==0xa5 && tprint[48001]==0xa5);
         assert(photo_raster(compact,60,480,800,(photo_source_t){pixels,480,800,8},mode,&errors));
         assert(!memcmp(tprint+1,compact,48000));
-        static const uint32_t target[]={0,0x1e565196u,0x7a2529c3u,0x87d0bfbeu,0xda4a5161u};
+        static const uint32_t target[]={0,0xb6dc47fbu,0x7a2529c3u,0x87d0bfbeu,0xda4a5161u};
         checks[mode]=badge_crc32(compact,48000);
         assert(checks[mode]==target[mode]);
         printf("mode %u %08lx\n",mode,(unsigned long)checks[mode]);

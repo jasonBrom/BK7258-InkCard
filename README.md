@@ -18,11 +18,13 @@
 
 打开[网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)，试试拖动卡片、切换相框、[打开书架](https://jasonbrom.github.io/BK7258-InkCard/#reader)或[玩一局熄灯时刻](https://jasonbrom.github.io/BK7258-InkCard/#games)。模拟预览使用示例读数。不登录账号、不接硬件也能用这些功能。
 
+**4.0.23** 开机只采到三个点，也能看清这十分钟的变化。断采的位置会留白。书封和相框也换了网点算法，浅色背景的分层更轻。[怎么看趋势图](docs/trends.md) · [对照三个点](https://jasonbrom.github.io/BK7258-InkCard/compare.html#trend) · [看同一张书封](https://jasonbrom.github.io/BK7258-InkCard/compare.html#cover) · [相框原图对照](https://jasonbrom.github.io/BK7258-InkCard/compare.html#photo)
+
 **4.0.22** 从空气页拨到电子书，预读好的封面和书名一起显示，图片没出来也能继续拨动。按中键读书，直接沿用这张封面。[第一次进书架](docs/reader.md#第一次进书架)
 
 **4.0.19** 修复用电池一段时间后拨轮无响应、插回 USB 仍不更新、空气页一直显示「待稳定」的问题。接回电脑可以查电池供电时卡片收到了多少次按键、空气采样有没有超时。[查看方法](docs/power.md#拨轮和采样是否正常)
 
-**4.0.18** 在电池上会根据读数变化安排刷新。读数稳定时屏幕少动，空气有变化时加快更新。接回电脑还能查看这段时间刷了几次、Wi-Fi 请求了多久。[电池与续航](docs/power.md) · [看字重与书封对照](https://jasonbrom.github.io/BK7258-InkCard/compare.html) · [切换柔和与纯黑白](docs/reader.md#看封面时卡片做了什么)
+**4.0.18** 在电池上会根据读数变化安排刷新。读数稳定时屏幕少动，空气有变化时加快更新。接回电脑还能查看这段时间刷了几次、Wi-Fi 请求了多久。[电池与续航](docs/power.md) · [看字重对照](https://jasonbrom.github.io/BK7258-InkCard/compare.html#font) · [切换柔和与纯黑白](docs/reader.md#看封面时卡片做了什么)
 
 **4.0.17** 可以把温湿度、气压、IAQ、供电等 12 项数据发给 Home Assistant。[安装方法](docs/home-assistant.md) · [下载集成 ZIP](https://jasonbrom.github.io/BK7258-InkCard/InkCard-Home-Assistant.zip)
 

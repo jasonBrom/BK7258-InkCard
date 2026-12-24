@@ -2,6 +2,7 @@
 /* Offline-style halftoning on the card. Output is always 1 bit; this
  * never selects a different waveform, VCOM or supply setting. */
 #include "terminal.h"
+#include "ink_halftone.h"
 #include <string.h>
 
 typedef struct {
@@ -70,6 +71,9 @@ static bool photo_raster(uint8_t *dst,unsigned pitch,unsigned w,unsigned h,
     if(flow && !e)return false;
     if(flow)memset(e,0,sizeof *e);
     static const uint8_t matrix[16]={0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5};
+    /* A one-bit source already contains a halftone. Keep its original
+     * area reprint and the two compressed factory previews bit-exact. */
+    bool smooth=mode==PRINT_DIFFUSE && src.depth!=1;
     unsigned n=(w+7)/8;
     unsigned ratio=src.w!=480 || src.h!=800?0:w==432 && h==720?9:w==384 && h==640?4:0;
     uint8_t reduced[432];
@@ -77,12 +81,17 @@ static bool photo_raster(uint8_t *dst,unsigned pitch,unsigned w,unsigned h,
         if(ratio)print_panel_row(reduced,src,y,ratio);
         int16_t *r=flow?e->row[y%3]:NULL,*next=flow?e->row[(y+1)%3]:NULL;
         int step=flow && (y&1u)?-1:1;
+        uint32_t phase=0x9e3779b9u*(y+1u);
         uint8_t line[60];
         memset(line,255,n);
         for(unsigned j=0;j<w;j++){
             unsigned x=step>0?j:w-j-1;
             int k=(int)x+2;
             int tone=ratio?(int)reduced[x]:(int)photo_area(src,x,y,w,h);
+            if(smooth){
+                if(ink_diffuse(tone,r+k,next+k,step,&phase))line[x/8]&=(uint8_t)~(128u>>(x&7u));
+                continue;
+            }
             if(flow)tone+=r[k]/16;
             int pivot=mode==PRINT_BAYER?8+16*matrix[(y%4)*4+(x%4)]:128;
             if(tone<pivot)line[x/8]&=(uint8_t)~(128u>>(x&7u));

@@ -26,7 +26,7 @@
 
 ### 字的粗细和书封网点
 
-[打开 4.0.16 和 4.0.18 的原尺寸对照](https://jasonbrom.github.io/BK7258-InkCard/compare.html)。手机上可以在左图和右图间切换。看笔画时选「字重 → 1×」，看点阵时选 2×。两版用的是同一段文字、同一张自制灰阶测试封面。它和仓库示例 EPUB 里的灯塔线稿不同。
+[看 4.0.22 和 4.0.23 的原尺寸书封](https://jasonbrom.github.io/BK7258-InkCard/compare.html#cover)。手机上点「左图」「右图」切换，选 1× 查看原始像素。样书《雾线以北》使用自制的灰阶测试图，便于比较天空的渐变、山脊和小字。另有[早期字重和排版对照](https://jasonbrom.github.io/BK7258-InkCard/compare.html#font)。
 
 <p>
 <img src="assets/print/before.png" width="300" alt="4.0.16 的 5 档标签和 9 档正文">
@@ -81,9 +81,9 @@
 <img src="assets/print/418/lighthouse_ink.png" width="225" alt="4.0.18 纯黑白，深浅层次减少">
 </p>
 
-从左到右为旧版、柔和、纯黑白。原生支持的 JPEG、PNG 封面按块或逐行解码，按覆盖面积缩到不超过 384 × 400 像素。卡片在内存中保留每像素 4 位的亮度数据，最多 75 KiB。列表、小封面和大封面各自按目标尺寸取样。旧的黑白封面文件没有这些亮度信息，不能还原原图的层次。
+从左到右为旧版、柔和、纯黑白。原生支持的 JPEG、PNG 封面按块或逐行解码，按覆盖面积缩到不超过 384 × 400 像素。4.0.23 在生成第一次书封时，暂借即将写入的黑白位图多存一位亮度。每行用完再写入网点。之后保留每像素 4 位的缩略图底图，最多 75 KiB。列表、小封面和大封面各自按目标尺寸取样。旧的黑白封面文件没有这些亮度信息，不能还原原图的层次。
 
-柔和模式把一个像素没表示完的明暗分给邻近像素，逐行交替方向。这样能减轻规则格纹。纯黑白直接按明暗分界，去掉模拟灰度的网点，也会舍去中间调细节。两种方式最后都输出一位黑白，沿用原厂驱动，没有更改 VCOM 或加载自定义波形。可参看[蛇形误差扩散论文](https://www.imaging.org/common/uploaded%20files/pdfs/Papers/1999/RP-0-93/1796.pdf)、[屏厂规格书](https://admin.osptek.com/uploads/EPD_0426_A02_f14fa2c9ce.pdf)以及[卡片逐行处理实现](../firmware/project/ap/jacket_tone.h)。
+柔和模式把一个像素没表示完的明暗分给邻近像素，逐行交替方向。4.0.23 按亮度选择扩散权重，平缓渐变少锐化，明显的字边才加强。这样能减轻规则格纹。纯黑白直接按明暗分界，去掉模拟灰度的网点，也会舍去中间调细节。两种方式最后都输出一位黑白，沿用原厂驱动，没有更改 VCOM 或加载自定义波形。可参看[蛇形误差扩散论文](https://www.imaging.org/common/uploaded%20files/pdfs/Papers/1999/RP-0-93/1796.pdf)、[屏厂规格书](https://admin.osptek.com/uploads/EPD_0426_A02_f14fa2c9ce.pdf)以及[卡片逐行处理实现](../firmware/project/ap/jacket_tone.h)。
 
 借鉴 [KOReader 的网格书架](https://github.com/koreader/koreader/blob/master/plugins/coverbrowser.koplugin/mosaicmenu.lua)和[书目信息缓存](https://github.com/koreader/koreader/blob/master/plugins/coverbrowser.koplugin/bookinfomanager.lua)，卡片把浏览和打开分成两步。列表先显示文件名，空闲时先补选中书的图，再逐本补同一屏的其余书。内存里最多缓存一屏的六本预览。换卡后不用旧图。
 

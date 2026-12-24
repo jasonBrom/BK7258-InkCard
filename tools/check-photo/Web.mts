@@ -2,11 +2,14 @@
 import assert from 'node:assert/strict'
 import {readFileSync,closeSync,openSync,writeFileSync,writeSync} from 'node:fs'
 import {join} from 'node:path'
-import {luminance,readPrint,reprint,makePrint,methods} from '../../web/src/print.ts'
+import {luminance,readPrint,reprint,makePrint,methods,raster} from '../../web/src/print.ts'
 
 const dir=process.argv[2]
 const img=readFileSync(join(dir,'IMG001.BIN'))
 const initial=readPrint(img)
+const master=new Uint8Array(readFileSync(join(dir,'source.luma')))
+assert.ok(img.equals(makePrint(master,'dither')))
+writeFileSync(join(dir,'web.fixed'),raster(master,480,800,'dither'))
 const rgba=new Uint8ClampedArray(readFileSync(join(dir,'input.rgba')))
 const values:Uint8Array[]=[]
 const raw=openSync(join(dir,'web.bkg'),'w')

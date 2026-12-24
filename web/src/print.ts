@@ -27,7 +27,14 @@ export function luminance(rgba:Uint8ClampedArray,contrast=1){
   return v
 }
 
-// Match photo_raster.h row order, guard cells and division toward zero.
+// Same tone bands and integer rounding as ink_halftone.h and Halftone.java.
+const taps=new Uint8Array([
+  9,3,1,4,8,6,1,4,8,6,1,4,6,4,1,4,
+  6,7,2,4,7,5,0,4,5,5,1,8,7,7,1,4,
+  6,7,2,8,6,3,0,8,5,4,1,13,6,5,0,4,
+  7,4,0,4,8,4,0,4,6,5,0,4,6,4,1,28
+])
+
 // In each output byte the leftmost pixel is the MSB, white = 1.
 export function raster(luma:Uint8Array,w:number,h:number,method:Method){
   check(Number.isInteger(w)&&Number.isInteger(h)&&w>0&&h>0&&w<=480&&h<=800&&luma.length===w*h,'像素缓冲区尺寸错误')
@@ -37,21 +44,34 @@ export function raster(luma:Uint8Array,w:number,h:number,method:Method){
   const flow=method==='dither'||method==='atkinson'
   for(let y=0;y<h;y++){
     const line=row[y%3], next=row[(y+1)%3], last=row[(y+2)%3], step=flow&&(y&1)?-1:1
+    let phase=Math.imul(0x9e3779b9,y+1)
     for(let j=0;j<w;j++){
       const x=step>0?j:w-j-1,k=x+2
-      const v=luma[y*w+x]+Math.trunc(line[k]/16)
+      const c=luma[y*w+x]
+      if(method==='dither'){
+        let black=c===0
+        if(c!==0&&c!==255||line[k]!==0){
+          const i=(Math.min(c,255-c)>>3)*4,spread=taps[i+3]
+          phase^=phase<<13;phase^=phase>>>17;phase^=phase<<5
+          const pivot=128-spread+(((phase>>>24)*spread)>>>7)
+          const q=16*c+line[k]
+          if(c!==0&&c!==255)black=q<16*pivot
+          const e=Math.max(-2656,Math.min(2656,q-(black?0:4080)))
+          const front=(e*taps[i]+8)>>4,back=(e*taps[i+1]+8)>>4,ahead=(e*taps[i+2]+8)>>4
+          line[k+step]+=front
+          next[k-step]+=back;next[k]+=e-front-back-ahead;next[k+step]+=ahead
+        }
+        if(black)bits[y*pitch+(x>>3)]&=~(128>>(x&7))
+        continue
+      }
+      const v=c+Math.trunc(line[k]/16)
       const pivot=method==='bayer'?8+16*matrix[(y%4)*4+x%4]:128
       if(v<pivot)bits[y*pitch+(x>>3)]&=~(128>>(x&7))
       if(!flow)continue
       const e=v-(v>=128?255:0)
-      if(method==='dither'){
-        line[k+step]+=7*e
-        next[k-step]+=3*e;next[k]+=5*e;next[k+step]+=e
-      }else{
-        line[k+step]+=2*e;line[k+2*step]+=2*e
-        next[k-step]+=2*e;next[k]+=2*e;next[k+step]+=2*e
-        last[k]+=2*e
-      }
+      line[k+step]+=2*e;line[k+2*step]+=2*e
+      next[k-step]+=2*e;next[k]+=2*e;next[k+step]+=2*e
+      last[k]+=2*e
     }
     line.fill(0)
   }
@@ -71,7 +91,18 @@ export function makePrint(luma:Uint8Array,method:Method){
   const b=new Uint8Array(PACKED)
   b.set([66,75,71,52,224,1,32,3])
   b[12]=1+methods.indexOf(method)
-  for(let i=0;i<luma.length;i+=2)b[16+(i>>1)]=(Math.round(luma[i]/17)<<4)|Math.round(luma[i+1]/17)
+  // One master for all modes. Carry sub-level light across each row,
+  // keeping the line-art split exact. Existing multiples of 17 round-trip.
+  for(let y=0;y<800;y++){
+    let carry=((Math.imul(y+1,0x9e3779b9)>>>16)*17)>>>16
+    for(let j=0;j<480;j++){
+      const i=y*480+((y&1)?479-j:j)
+      const v=luma[i],a=v+carry,level=Math.floor(a/17)
+      carry=a-level*17
+      const q=v>119&&v<136?Math.round(v/17):level
+      b[16+(i>>1)]|=q<<((i&1)?0:4)
+    }
+  }
   put(b,8,crc32(b.subarray(12)))
   return b
 }

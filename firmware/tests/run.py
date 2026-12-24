@@ -32,6 +32,8 @@ cases["epd_power"]=[]
 cases["tf_power"]=[]
 cases["tf_wake"]=[]
 cases["tf_meter"]=[]
+cases["trend"]=[]
+cases["dots"]=[]
 subprocess.run([sys.executable, "-B", tests/"test_tf_meter_tool.py"], check=True)
 subprocess.run([sys.executable, "-B", tests/"test_tf_check_tool.py"], check=True)
 with tempfile.TemporaryDirectory() as temp:

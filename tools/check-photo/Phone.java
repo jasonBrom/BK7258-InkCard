@@ -11,6 +11,9 @@ public final class Phone {
         Path dir = Path.of(args[0]);
         byte[] img = Files.readAllBytes(dir.resolve("IMG001.BIN"));
         byte[] master = Halftone.unpack(img);
+        byte[] source = Files.readAllBytes(dir.resolve("source.luma"));
+        if (!Arrays.equals(img, Halftone.pack(source,1))) throw new AssertionError("BKG4 packer mismatch");
+        Files.write(dir.resolve("phone.fixed"), Halftone.raster(source,480,800,1));
         ByteBuffer bytes = ByteBuffer.wrap(Files.readAllBytes(dir.resolve("input.rgba")));
         int[] argb = new int[bytes.remaining() / 4];
         for (int i = 0; i < argb.length; i++) argb[i] = Integer.rotateRight(bytes.getInt(), 8);

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-<title>山岚 · 电子书显示对照</title>
+<title>山岚 · 趋势与图像对照</title>
 <style>
 *{box-sizing:border-box}
 :root{--ink:#1d2021;--dim:#616361;--sulfur:#f8e747;--paper:#edeee9;--rule:#c8cac3}
@@ -29,9 +29,9 @@ button:focus-visible,.frame:focus-visible{outline:3px solid #3a70ea;outline-offs
 .controls button{font-size:14px;padding:8px 15px;font-weight:600}
 button:hover{background:#fafbf8}
 .controls [aria-pressed=true]{color:white;background:var(--ink)}
-#topics{display:grid;grid-template-columns:repeat(5,1fr);border-bottom:2px solid var(--ink)}
-#topics button{text-align:left;font-weight:700;padding:14px 16px;font-size:16px;display:flex;gap:10px;align-items:center;justify-content:flex-start}
-#topics button+button{border-left:1px solid var(--rule)}
+#topics{display:grid;grid-template-columns:repeat(6,1fr);border-bottom:2px solid var(--ink)}
+#topics button{text-align:left;font-weight:700;padding:12px 10px;font-size:15px;display:flex;gap:10px;align-items:center;justify-content:flex-start}
+#topics button{border-left:1px solid var(--rule);border-top:1px solid var(--rule)}
 #topics small{color:var(--dim);font-weight:400}
 #topics [aria-pressed=true]{background:var(--ink);color:white;clip-path:polygon(0 0,calc(100% - 13px) 0,100% 13px,100% 100%,0 100%)}
 #topics [aria-pressed=true] small{color:var(--sulfur)}
@@ -64,14 +64,15 @@ footer .mono{white-space:nowrap}
  main,.wrap{width:calc(100% - 24px)}
  header .wrap{height:48px;gap:9px}
  header .word{display:none}
- #topics button{font-size:13px;padding:12px 0}
+ #topics{grid-template-columns:repeat(3,1fr)}
+ #topics button{font-size:13px;padding:9px 0}
  #topics [aria-pressed=true]{clip-path:none}
  .toolbar{justify-content:space-between;width:100%;gap:8px}
  .controls button{padding:8px 11px;font-size:13px}
  #note{font-size:14px;margin:12px 0 15px}
  #sheets.one[data-zoom="0"] .frame{height:auto}
  #sheets:not(.one) .tag{display:none}
- #sheets:not(.one) figcaption{font-size:12px;justify-content:center}
+ #sheets:not(.one) figcaption{font-size:12px;justify-content:center;padding:9px 3px}
  footer{display:block;font-size:12px}
  footer span{display:block;margin-top:8px}
 }
@@ -79,49 +80,58 @@ footer .mono{white-space:nowrap}
 </style>
 </head>
 <body>
-<header><div class="wrap"><span class="brand" aria-hidden="true"></span><b>山岚</b><span class="word mono">INKCARD / READER</span><span class="mono right">480 × 800　1 BIT</span></div></header>
+<header><div class="wrap"><span class="brand" aria-hidden="true"></span><b>山岚</b><span class="word mono">INKCARD / DISPLAY</span><span class="mono right">480 × 800　1 BIT</span></div></header>
 <main>
 <div class="intro">
- <div><div class="mono kicker">DISPLAY STUDY　/　4.0.18</div><h1>电子书显示对照</h1></div>
+ <div><div class="mono kicker">DISPLAY STUDY　/　4.0.23</div><h1>趋势与图像对照</h1></div>
  <div class="toolbar">
   <div id="side" class="controls" role="group" aria-label="选择左右样张"><button>并排</button><button>左图</button><button>右图</button></div>
   <div id="zoom" class="controls" role="group" aria-label="缩放"><button>适应</button><button>1×</button><button>2×</button></div>
  </div>
 </div>
-<nav id="topics" aria-label="比较内容">
-<button><small class="mono">01</small>书封</button>
-<button><small class="mono">02</small>缩略图</button>
-<button><small class="mono">03</small>黑白模式</button>
-<button><small class="mono">04</small>字重</button>
-<button><small class="mono">05</small>正文</button>
-</nav>
+<nav id="topics" aria-label="比较内容"></nav>
 <p id="note" role="status"></p>
 <section id="sheets" aria-label="固件原始帧">
 <figure id="left"><figcaption><span class="mono tag">A</span><span class="title"></span><span class="footnote"></span></figcaption><div tabindex="0" class="frame"><img alt="" width="480" height="800"></div></figure>
 <figure id="right"><figcaption><span class="mono tag">B</span><span class="title"></span><span class="footnote"></span></figcaption><div tabindex="0" class="frame"><img alt="" width="480" height="800"></div></figure>
 </section>
-<footer>同一套测试文字和自制灰阶书封，由两版固件的界面代码直接输出。选 1× 或 2× 查看像素，左右图同步滚动。实物的光照、对比度和残影需要在屏幕上判断。<span class="mono">MiSans　/　EPD0426A02</span></footer>
+<footer>用相同输入运行固件绘图代码，直接保存 480 × 800 黑白帧。选 1× 或 2× 查看网点，并排时左右同步滚动。屏面实际的黑度和残影要在实物上看。<span class="mono">MiSans　/　EPD0426A02</span></footer>
 </main>
 <noscript>请在浏览器里启用本地脚本查看样张。</noscript>
 <script>
 'use strict'
 const files = /*DATA*/[]
 const options = [
- [1,'有序网点','柔和','看书名旁的深色区域和远山。新算法直接按书封大小重新布点，减少条纹，并保留山脊的明暗变化。'],
- [2,'缩小黑白图','从灰度图缩小','看月亮周围的底纹。缩略图从灰度源重新采样，细线和网点不会再被一同缩成格子。'],
- [3,'柔和','纯黑白','两张都来自 4.0.18。在「书籍信息」上拨或下拨切换。纯黑白去掉模拟灰度的散点，适合文字和线稿，山间的层次会变少。'],
- [0,'原版字形','笔画对齐','上方是 5 档界面字，下方是 20～36 px 的 9 档正文。对照“春”的横画和“山”的竖画，尤其留意最下面两行。'],
- [4,'原版正文','新版正文','对照同一章的笔画、留白和标点。这里直接显示卡片的 480 × 800 像素，未替换成浏览器字体。']
+ ['trend','空气趋势','三个样本','前两次同为 21.2 °C，第三次略有上升。两次采样间隔都是五分钟，右图把这十分钟铺满横轴。'],
+ ['single','单个样本','一次读数','只有一个有效读数时，居中标出它的数值和采样时间。下一次采样后才有连线。'],
+ ['pair','两个样本','两次读数','两个样本都为 21.2 °C。横线表达这两次读数相同，左右两端都标出相对时间。'],
+ ['gap','缺测断线','五个有效样本','第四次没有有效温度。前后两段各自连线，中间保留十分钟的实际间隔。'],
+ ['day','全天曲线','288 个样本','这里用周期变化的测试温度模拟一天。样本变密后收起中间的圆点，最高和最低值都从有效读数中取得。'],
+ ['height','相对高度','三个样本','从 −0.2 米到 +0.2 米再回到 +0.1 米。三个点按采样顺序展开，下方保留真实的最低和最高值。'],
+ ['cover','书架封面','雾线以北','看标题下面的渐变、月亮轮廓和几层山脊。新版缩小原图时按覆盖面积计算明暗，再按灰度选择网点分布。'],
+ ['thumb','书籍信息','雾线以北','同一张封面放进较小的书籍信息页。缩略图用保留的灰度重新计算，减少山间和标题附近的规则纹路。'],
+ ['photo','相框照片','越过雪线','两版分别从同一张灰度原图生成可调照片。看天空的分层和暗部的树影。两份文件均为 192,016 字节，升级后请从原图重新导出以保留这些层次。'],
+ ['ink','纯黑白','雾线以北','同一版的两种取舍。在书籍信息页上下拨动切换。柔和保留远山的层次，纯黑白更适合文字和线稿。','4.0.23 · 柔和','4.0.23 · 纯黑白'],
+ ['font','字重','MiSans','上方是五档界面字，下方是九档正文字号。对照“春”的横画和“山”的竖画，尤其留意最下面两行。','4.0.16 · 原字形','4.0.18 · 笔画对齐'],
+ ['text','阅读正文','雾线以北','左右使用同一章正文。可以比较段落留白、标点和细小笔画的处理。','4.0.16 · 正文','4.0.18 · 正文']
 ]
 const $ = id=>document.getElementById(id)
 const figures=[$('left'),$('right')]
 const panes=figures.map(f=>f.querySelector('.frame'))
-let subject=0,side=matchMedia('(max-width: 700px)').matches?2:0,zoom=0
+options.forEach((option,i)=>{
+  const b=document.createElement('button'),n=document.createElement('small')
+  n.className='mono'
+  n.textContent=String(i+1).padStart(2,'0')
+  b.append(n,option[1])
+  $('topics').append(b)
+})
+const topic=()=>Math.max(0,options.findIndex(o=>'#'+o[0]===location.hash))
+let subject=topic(),side=matchMedia('(max-width: 700px)').matches?2:0,zoom=0
 function active(id,index) {
   Array.from($(id).children).forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===index)))
 }
 function render(changed) {
-  const [page,left,right,details]=options[subject]
+  const [,title,caption,details,left='4.0.22',right='4.0.23']=options[subject]
   active('topics',subject)
   active('side',side)
   active('zoom',zoom)
@@ -130,13 +140,13 @@ function render(changed) {
   $('sheets').dataset.zoom=String(zoom)
   figures.forEach((f,i)=>{
     f.hidden=!!side && i!==side-1
-    const label=(subject===2 || i===1?'4.0.18':'4.0.16')+'　'+(i?right:left)
+    const label=i?right:left
     f.querySelector('.title').textContent=label
-    f.querySelector('.footnote').textContent=subject===3?'MiSans':'雾线以北'
+    f.querySelector('.footnote').textContent=caption
     const img=f.querySelector('img')
-    img.alt=label+'，'+$('topics').children[subject].lastChild.textContent
+    img.alt=label+'，'+title+'，'+caption
     if(changed){
-      img.src=files[page][i]
+      img.src=files[subject][i]
       panes[i].scrollTo(0,0)
     }
   })
@@ -153,13 +163,16 @@ for(const id of ['topics','side','zoom']){
   Array.from($(id).children).forEach((btn,i)=>btn.addEventListener('click',()=>{
     const from=panes[side===2?1:0]
     const pos=[from.scrollLeft,from.scrollTop]
-    if(id==='topics')subject=i
+    if(id==='topics'){subject=i;location.hash=options[i][0]}
     if(id==='side')side=i
     if(id==='zoom')zoom=i
     render(id==='topics')
     if(id==='side')panes.forEach(p=>p.scrollTo(...pos))
   }))
 }
+addEventListener('hashchange',()=>{
+  if(subject!==topic()){subject=topic();render(true)}
+})
 render(true)
 </script>
 </body>

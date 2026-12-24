@@ -311,8 +311,12 @@ def run(folder):
         plane=(folder/'tone').read_bytes()
         w,h=size
         indices=[y*w+x for y in (h//5,h*4//5) for x in (w//5,w*4//5)]
-        levels=[((plane[k//2]>>(4*(k%2)))&15)*17 for k in indices]
-        assert all(abs(level-[32,96,152,208][int(z)])<11 for level,z in zip(levels,key)),(i,levels)
+        # A single cached nibble may round up or down. In a constant
+        # field the row accumulator preserves the mean over 17 pixels.
+        def tone(k):
+            return ((plane[k//2]>>(4*(k%2)))&15)*17
+        levels=[sum(tone(k+x) for x in range(-8,9))/17 for k in indices]
+        assert all(abs(level-[32,96,152,208][int(z)])<6 for level,z in zip(levels,key)),(i,levels)
     print(f'PASS filtered covers, checkerboard ink {ink:.3f}, four-row residual {diff:.3f}, 8 JPEG transforms, binary and legacy thumbnails')
 
     # The full repository also includes an optional, reproducible EPUB.

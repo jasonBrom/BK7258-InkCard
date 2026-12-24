@@ -1,4 +1,5 @@
 import {useId,useState} from 'react'
+import {trendSeries} from './trend'
 import {Activity,ArrowDownToLine,Cloudy,Mountain,ScanLine,Droplets,Gauge,Thermometer,Wind,ChevronDown,Info,Radio,RefreshCw} from 'lucide-react'
 import {Air,encoder,pageFor} from './protocol'
 import {save} from './desktop'
@@ -20,45 +21,30 @@ const details:Record<Metric,string>={
 function Trend({log,m}:{log:Air[],m:Metric}){
   const [hover,track]=useState<number>()
   const id=useId().replace(/:/g,'')
-  const valid=log.map(x=>x[m]).filter(v=>v!=null)
-  if(valid.length<2)return <div className="empty smallEmpty"><Activity/>再收到一组有效读数，就能画出曲线。</div>
-  const lo=Math.min(...valid),hi=Math.max(...valid),avg=(lo+hi)/2
-  const d=metrics[m][2]
-  const f=10**d,range=Math.max(2/f,(hi-lo)*.65)
-  const top=Math.ceil((avg+range)*f)/f,bottom=Math.floor((avg-range)*f)/f
-  const start=log[0].at,stop=log.at(-1)!.at
-  const x=(t:number)=>Math.max(0,Math.min(100,(t-start)/Math.max(1,stop-start)*100))
-  const y=(v:number)=>(top-v)/(top-bottom)*100
-  const pieces:string[]=[]
-  let cursor='',last=0
-  for(const a of log){
-    const v=a[m]
-    if(v==null||a.at-last>14000){if(cursor)pieces.push(cursor);cursor=''}
-    if(v!=null)cursor+=(cursor?'L':'M')+(x(a.at)*8).toFixed(2)+' '+y(v).toFixed(2)
-    last=a.at
-  }
-  if(cursor)pieces.push(cursor)
-  let at=log.at(-1)!
-  if(hover!=null)at=log.reduce((a,b)=>Math.abs(x(a.at)-hover)<Math.abs(x(b.at)-hover)?a:b)
-  const v=at[m]
+  const series=trendSeries(log,m)
+  if(!series)return <div className="empty smallEmpty"><Activity/>等待{metrics[m][0]}的有效读数</div>
+  const {digits:d,top,bottom,lo,hi,average,points,pieces,dots,axis}=series
+  const at=hover==null?points.at(-1)!:
+    points.reduce((a,b)=>Math.abs(a.x-hover)<Math.abs(b.x-hover)?a:b)
   return <>
     <div className="chart">
       {[top,(top+bottom)/2,bottom].map((n,i)=><div key={i} className="gridline" style={{top:(i*50)+'%'}}><span>{fmt(n,d)}</span></div>)}
       <div className="plot" onPointerMove={e=>{const r=e.currentTarget.getBoundingClientRect();track((e.clientX-r.x)/r.width*100)}} onPointerLeave={()=>track(undefined)}>
         <svg viewBox="0 0 800 100" preserveAspectRatio="none" role="img" aria-label={metrics[m][0]+' '+fmt(lo,d)+' 至 '+fmt(hi,d)}>
           <defs><linearGradient id={id} x1="0" x2="0" y1="0" y2="1"><stop stopColor="var(--signal)" stopOpacity=".72"/><stop offset="1" stopColor="var(--signal)" stopOpacity=".03"/></linearGradient></defs>
-          {pieces.map((p,i)=>{
-            const a=p.slice(1).split(' ')[0],b=p.split(/[LM]/).at(-1)!.split(' ')[0]
-            return <g key={i}><path d={p+'L'+b+' 100L'+a+' 100Z'} fill={'url(#'+id+')'}/>
-              <path d={p} fill="none" vectorEffect="non-scaling-stroke" stroke="var(--ink)" strokeWidth="2.25" strokeLinejoin="round" strokeLinecap="round"/></g>
-          })}
+          {pieces.map(({path,left,right},i)=><g key={i}>
+            <path d={path+'L'+right+' 100L'+left+' 100Z'} fill={'url(#'+id+')'}/>
+            <path d={path} fill="none" vectorEffect="non-scaling-stroke" stroke="var(--ink)" strokeWidth="2.25" strokeLinejoin="round" strokeLinecap="round"/>
+          </g>)}
         </svg>
-        {v!=null&&<i className="point" style={{left:x(at.at)+'%',top:y(v)+'%'}}/>}
-        {hover!=null&&<div className="timebar" style={{left:x(at.at)+'%'}}><b className={x(at.at)>55?'before':''}>{time(at.at)} · {reading(at,m)} {metrics[m][1]}</b></div>}
-        <div className="axis">{[0,.25,.5,.75,1].map(k=><span key={k}>{time(start+(stop-start)*k)}</span>)}</div>
+        {dots.map((p,i)=>p===at?null:<i key={i} className="point sample" style={{left:p.x+'%',top:p.y+'%'}}/>)}
+        <i className="point" style={{left:at.x+'%',top:at.y+'%'}}/>
+        {hover!=null&&<div className="timebar" style={{left:at.x+'%'}}><b className={at.x>55?'before':''}>{time(at.at)} · {fmt(at.value,d)} {metrics[m][1]}</b></div>}
+        <div className="axis" data-ticks={axis.length}>{axis.map(({x,label},i)=><span key={i} style={{left:x+'%'}}>{label}</span>)}</div>
       </div>
     </div>
-    <div className="statsLine"><span>最低 <b>{fmt(lo,d)}</b></span><span>平均 <b>{fmt(valid.reduce((x,y)=>x+y,0)/valid.length,d)}</b></span><span>最高 <b>{fmt(hi,d)}</b></span><span>{valid.length} 次</span></div>
+    {points.length===1?<div className="statsLine single"><span>首个样本 <b>{fmt(lo,d)} {metrics[m][1]}</b></span><span>等待下一次采样</span></div>:
+      <div className="statsLine"><span>最低 <b>{fmt(lo,d)}</b></span><span>平均 <b>{fmt(average,d)}</b></span><span>最高 <b>{fmt(hi,d)}</b></span><span>{points.length} 次</span></div>}
   </>
 }
 function Readings({m,set}:{m:Metric,set:(n:Metric)=>void}){

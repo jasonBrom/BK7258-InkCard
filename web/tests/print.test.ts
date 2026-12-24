@@ -10,7 +10,7 @@ test('480 × 800 BKG4 produces the same four bitmaps as the card and Android',()
     const x=i%480,y=Math.floor(i/480)
     return (((x*17+y*3+(x^y))%256)>>4)*17
   })
-  const crc=[0x1e565196,0x7a2529c3,0x87d0bfbe,0xda4a5161]
+  const crc=[0xb6dc47fb,0x7a2529c3,0x87d0bfbe,0xda4a5161]
   for(const [k,method] of methods.entries()){
     const b=makePrint(tones,method)
     const art=readPrint(validate(1,b))
@@ -39,6 +39,23 @@ test('480 × 800 BKG4 produces the same four bitmaps as the card and Android',()
     assert.deepEqual([...blank],[255,255,255])
     assert.equal(raster(Uint8Array.of(0),1,1,method)[0],127)
   }
+})
+test('BKG4 has one editable master, smooth gradients and an exact line-art split',()=>{
+  const tones=Uint8Array.from({length:480*800},(_,i)=>Math.floor(i/480)%256)
+  const packed=makePrint(tones,'dither')
+  const decoded=readPrint(packed).tones!
+  for(let y=0;y<800;y++){
+    let error=0
+    for(let x=0;x<480;x++){
+      const i=y*480+x
+      if(tones[i]%17===0)assert.equal(decoded[i],tones[i])
+      assert.equal(decoded[i]>=128,tones[i]>=128)
+      error+=decoded[i]-tones[i]
+    }
+    if(y%256<=119||y%256>=136)assert.ok(Math.abs(error)<=16)
+  }
+  assert.deepEqual(makePrint(decoded,'dither'),packed)
+  for(const m of methods)assert.deepEqual(makePrint(tones,m).subarray(16),packed.subarray(16))
 })
 test('signed decimetres and legacy fallback, packed photo transfer and remote presentation',async()=>{
   const raw=simulated(4)

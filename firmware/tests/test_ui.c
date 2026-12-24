@@ -1,4 +1,5 @@
 #include "ui_fixtures.h"
+#include "trend_plot.h"
 
 static model_t m;
 #ifdef INK_LAYOUT_TEST
@@ -307,6 +308,64 @@ static void independent_speed(void)
     mock_report=saved;
     puts("PASS 144 speed approvals independent of BME690, zero air polls, fresh confirmation and supply limits");
 }
+static bool trend_ink(unsigned x,unsigned y)
+{
+    return !(memory[1+y*60+x/8]&(128u>>(x%8)));
+}
+static void trend_vectors(void)
+{
+    /* Start near both a ring wrap and the 32-bit millisecond wrap. */
+    static model_t saved;
+    saved=m;
+    m.page=ENV_PAGE;m.view=TREND;m.focus=0;m.next=HISTORY_POINTS-1;
+    reading_t v={true,GAS_VALID,2120,5100,101200,128400};
+    m.now=UINT32_MAX-225000;
+    snap("trend_empty");
+    app_sample(&m,m.now,v,true);
+    snap("trend_one");
+    assert(trend_ink(240,360) && !trend_ink(240,365));
+    m.now+=300000;
+    app_sample(&m,m.now,v,true);
+    snap("trend_pair");
+    assert(trend_ink(40,364) && trend_ink(440,360) && trend_ink(215,365));
+    v.temp_centi+=15;
+    m.now+=300000;app_sample(&m,m.now,v,true);
+    snap("trend_three");
+    m.now+=300000;app_sample(&m,m.now,(reading_t){0},true);
+    m.now+=300000;v.temp_centi+=20;app_sample(&m,m.now,v,true);
+    m.now+=300000;v.temp_centi-=8;app_sample(&m,m.now,v,true);
+    m.now+=90000;
+    snap("trend_sparse");
+    /* x=200..360 covers the missing reading, leaving only grid marks. */
+    for(unsigned y=232;y<500;y++)if((y-229)%68)assert(!trend_ink(280,y));
+    m.now+=900000;app_sample(&m,m.now,v,true);
+    m.now+=300000;app_sample(&m,m.now,v,true);
+    snap("trend_pause");
+    for(unsigned y=232;y<500;y++)if((y-229)%68)assert(!trend_ink(320,y));
+    for(unsigned i=0;i<288;i++){
+        v.temp_centi=2110+(int)(i%43<=21?i%43:42-i%43)*4;
+        v.gas_ohm=130000+i*350;
+        m.now+=300000;app_sample(&m,m.now,v,true);
+        if(i==11)snap("trend_short");
+    }
+    snap("trend_day");
+    m.focus=2;snap("trend_gas");
+    m.now+=86400000u;
+    m.focus=0;snap("trend_stale");
+    assert(trend_ink(240,360));
+    m.now++;snap("trend_expired");
+    assert(!trend_ink(240,360));
+    m.view=ALT_VIEW;
+    m.height=(elevation_t){.chart=true,.sampled=true,.observed=m.now,.count=1,.cursor=0};
+    m.height.history[HEIGHT_HISTORY-1]=m.height.delta10=-2;
+    snap("height_one");
+    assert(trend_ink(240,439));
+    m.height.count=3;m.height.cursor=2;m.height.history[0]=2;
+    m.height.history[1]=m.height.delta10=1;
+    snap("height_short");
+    assert(trend_ink(40,477) && trend_ink(240,411) && trend_ink(440,423));
+    m=saved;
+}
 int main(void)
 {
 #ifdef INK_STORY_FRAMES
@@ -345,6 +404,7 @@ int main(void)
     independent_speed();
     app_media(&m);assert(m.photo_count==3);m.mv=3910;
     reading_t v={true,GAS_VALID,2360,5100,101200,128400};
+    trend_vectors();
     for(int i=0;i<288;i++){m.now+=300000;v.temp_centi=2350+(i%30)-15;app_sample(&m,m.now,v,true);}
     v.temp_centi=2360;app_sample(&m,m.now,v,false);snap("01air");
     m.air.q=(air_result_t){.enabled=true,.valid=true,.tvoc=true,.iaq10=500,.tvoc_ppb=50};

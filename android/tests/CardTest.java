@@ -35,7 +35,7 @@ public final class CardTest {
         byte[] levels=new byte[480*800];
         for(int y=0;y<800;y++)for(int x=0;x<480;x++)
             levels[480*y+x]=(byte)((((x*17+y*3+(x^y))%256)>>4)*17);
-        int[] golden={0,0x1e565196,0x7a2529c3,0x87d0bfbe,0xda4a5161};
+        int[] golden={0,0xb6dc47fb,0x7a2529c3,0x87d0bfbe,0xda4a5161};
         for(int i=1;i<=4;i++){
             byte[] packed=Halftone.pack(levels,i);
             byte[] original=Halftone.unpack(packed);

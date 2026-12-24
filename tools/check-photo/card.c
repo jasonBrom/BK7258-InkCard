@@ -7,7 +7,7 @@ static photo_errors_t errors;
 
 int main(int argc, char **argv)
 {
-    if (argc != 3) return 1;
+    if (argc != 6) return 1;
     FILE *src = fopen(argv[1], "rb");
     FILE *dst = fopen(argv[2], "wb");
     if (!src || !dst) return 2;
@@ -20,5 +20,21 @@ int main(int argc, char **argv)
     }
     if (fgetc(src) != EOF || ferror(src)) return 7;
     if (fclose(src) || fclose(dst)) return 8;
+    FILE *raw = fopen(argv[3], "rb");
+    FILE *bits = fopen(argv[4], "wb");
+    static uint8_t source[480*800];
+    if (!raw || !bits || fread(source, 1, sizeof source, raw) != sizeof source) return 9;
+    photo_source_t gray = {source, 480, 800, 8};
+    if (!photo_raster(out, 60, 480, 800, gray, PRINT_DIFFUSE, &errors)) return 10;
+    if (fwrite(out, 1, sizeof out, bits) != sizeof out || fclose(bits) || fclose(raw)) return 11;
+    /* Control for the same panel code with pre-4.0.23 nearest-level input.
+       Regenerating from the original can recover tones that reprinting an
+       existing file cannot. Keep the renderer and the source fixed. */
+    for (unsigned i = 0; i < sizeof source; i += 2)
+        album[i/2] = (uint8_t)(((source[i]+8)/17 << 4) | (source[i+1]+8)/17);
+    photo_source_t nearest = {album, 480, 800, 4};
+    if (!photo_raster(out, 60, 480, 800, nearest, PRINT_DIFFUSE, &errors)) return 12;
+    FILE *control = fopen(argv[5], "wb");
+    if (!control || fwrite(out, 1, sizeof out, control) != sizeof out || fclose(control)) return 13;
     return 0;
 }

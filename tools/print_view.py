@@ -8,10 +8,12 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parent
 FILES = TOOLS.parent / "docs" / "assets" / "print"
 FRAMES = (
+    *((f"422/{p}", f"423/{p}") for p in (
+        "trend_three", "trend_one", "trend_pair", "trend_sparse", "trend_day",
+        "height_short", "lighthouse", "lighthouse_info", "print",
+    )),
+    ("423/lighthouse_info", "423/lighthouse_ink"),
     ("before", "after"),
-    ("416/lighthouse", "418/lighthouse"),
-    ("416/lighthouse_info", "418/lighthouse_info"),
-    ("418/lighthouse_info", "418/lighthouse_ink"),
     ("416/lighthouse_first", "418/lighthouse_first"),
 )
 

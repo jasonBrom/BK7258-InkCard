@@ -32,6 +32,14 @@ final class Halftone {
         return tones;
     }
 
+    // Match the firmware tone bands and signed fixed-point rounding.
+    private static final int[] TAPS={
+        9,3,1,4,8,6,1,4,8,6,1,4,6,4,1,4,
+        6,7,2,4,7,5,0,4,5,5,1,8,7,7,1,4,
+        6,7,2,8,6,3,0,8,5,4,1,13,6,5,0,4,
+        7,4,0,4,8,4,0,4,6,5,0,4,6,4,1,28
+    };
+
     static byte[] raster(byte[] tones,int w,int h,int mode){
         if(w<1||h<1||w>480||h>800||tones.length!=w*h||mode<1||mode>4)
             throw new IllegalArgumentException("无效的相片参数");
@@ -43,21 +51,34 @@ final class Halftone {
         for(int y=0;y<h;y++){
             short[] r=row[y%3],next=row[(y+1)%3],last=row[(y+2)%3];
             int step=flow&&(y&1)!=0?-1:1;
+            int phase=0x9e3779b9*(y+1);
             for(int j=0;j<w;j++){
                 int x=step>0?j:w-j-1,k=x+2;
-                int v=u(tones,y*w+x)+r[k]/16;
+                int c=u(tones,y*w+x);
+                if(mode==1){
+                    boolean black=c==0;
+                    if(c!=0&&c!=255||r[k]!=0){
+                        int i=(Math.min(c,255-c)>>3)*4,spread=TAPS[i+3];
+                        phase^=phase<<13;phase^=phase>>>17;phase^=phase<<5;
+                        int pivot=128-spread+(((phase>>>24)*spread)>>>7);
+                        int q=c*16+r[k];
+                        if(c!=0&&c!=255)black=q<16*pivot;
+                        int e=Math.max(-2656,Math.min(2656,q-(black?0:4080)));
+                        int front=(e*TAPS[i]+8)>>4,back=(e*TAPS[i+1]+8)>>4,ahead=(e*TAPS[i+2]+8)>>4;
+                        r[k+step]+=front;
+                        next[k-step]+=back;next[k]+=e-front-back-ahead;next[k+step]+=ahead;
+                    }
+                    if(black)result[y*pitch+(x>>3)]&=~(128>>(x&7));
+                    continue;
+                }
+                int v=c+r[k]/16;
                 int pivot=mode==2?8+16*GRID[y%4*4+x%4]:128;
                 if(v<pivot)result[y*pitch+(x>>3)]&=~(128>>(x&7));
                 if(!flow)continue;
                 int error=v-(v>=128?255:0);
-                if(mode==1){
-                    r[k+step]+=7*error;
-                    next[k-step]+=3*error;next[k]+=5*error;next[k+step]+=error;
-                }else{
-                    r[k+step]+=2*error;r[k+2*step]+=2*error;
-                    next[k-step]+=2*error;next[k]+=2*error;next[k+step]+=2*error;
-                    last[k]+=2*error;
-                }
+                r[k+step]+=2*error;r[k+2*step]+=2*error;
+                next[k-step]+=2*error;next[k]+=2*error;next[k+step]+=2*error;
+                last[k]+=2*error;
             }
             Arrays.fill(r,(short)0);
         }
@@ -90,7 +111,17 @@ final class Halftone {
         require(tones.length==480*800&&method>=1&&method<=4,"BKG4 转换参数无效");
         byte[] b=new byte[PACKED];
         copy(b,0,utf("BKG4"));put(b,4,480|(800<<16));b[12]=(byte)method;
-        for(int i=0;i<tones.length;i+=2)b[16+(i>>1)]=(byte)((u(tones,i)+8)/17*16+(u(tones,i+1)+8)/17);
+        // Match print.ts. Keep one editable master and an exact line-art split.
+        for(int y=0;y<800;y++){
+            int carry=(((y+1)*0x9e3779b9>>>16)*17)>>>16;
+            for(int j=0;j<480;j++){
+                int i=y*480+((y&1)!=0?479-j:j);
+                int v=u(tones,i),a=v+carry,level=a/17;
+                carry=a-level*17;
+                int q=v>119&&v<136?(v+8)/17:level;
+                b[16+(i>>1)]|=(byte)(q<<((i&1)!=0?0:4));
+            }
+        }
         put(b,8,crc(b,12,b.length-12));
         return b;
     }

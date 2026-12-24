@@ -185,7 +185,13 @@ main{width:min(100%,1620px);margin:0 auto;padding:0 var(--pad) 44px}
 .plot{position:absolute;inset:0;cursor:crosshair}
 .plot svg{display:block;height:100%;width:100%;overflow:visible}
 .axis{position:absolute;inset:calc(100% + 11px) 0 auto;display:flex;justify-content:space-between;pointer-events:none}
-.axis span{transform:translateX(5%)}
+.axis span{position:absolute;transform:translateX(-50%)}
+.axis span:first-child:not(:only-child){transform:none}
+.axis span:last-child:not(:only-child){transform:translateX(-100%)}
+.chart{container-type:inline-size}
+@container (max-width:395px){.axis[data-ticks="5"] span:nth-child(even){display:none}}
+@container (max-width:240px){.axis span:not(:first-child,:last-child){display:none}}
+.point.sample{width:6px;height:6px;background:var(--ink);border:none}
 .point{position:absolute;transform:translate(-50%,-50%);border:2px solid var(--ink);border-radius:50%;width:11px;height:11px;background:var(--signal);pointer-events:none}
 .timebar{position:absolute;top:0;bottom:0;border-left:1px dashed #333438;pointer-events:none}
 .timebar b{position:absolute;top:-13px;left:8px;color:white;background:var(--ink);padding:4px 8px;font:12px/1.5 var(--code);border-radius:2px;white-space:nowrap}

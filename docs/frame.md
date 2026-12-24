@@ -6,18 +6,30 @@
 
 ## 哪种效果适合我的照片
 
-下面四张图来自固件端的同一个转换函数。点击图片下方的链接，可查看一个像素对应一个黑点的原始输出。
+下图用旧版的同一张照片示意四种风格。想看新版的实际黑白点阵，打开[同一张雪山的前后对照](https://jasonbrom.github.io/BK7258-InkCard/compare.html#photo)，选 1× 看远山，选 2× 看云层。
 
 ![细腻扩散、有序网点、柔和颗粒、黑白线稿的同源相片对比](assets/tones.png)
 
 | 效果 | 可以先试 | 取舍 |
 | --- | --- | --- |
-| [细腻扩散](assets/screens/tone_diffuse.png) | 风景、人像 | Floyd–Steinberg 蛇形误差扩散，保留明暗层次。大面积平涂会有颗粒 |
+| [细腻扩散](assets/print/423/print.png) | 风景、人像 | 按明暗调整墨点分布，渐变更连贯。近看仍有黑白颗粒 |
 | [有序网点](assets/screens/tone_bayer.png) | 海报、平面构成 | 4 × 4 Bayer，网点间距固定。看细线和重复纹理时留意干涉条纹 |
 | [柔和颗粒](assets/screens/tone_atkinson.png) | 插画、云层 | Atkinson 只传递部分误差，暗部更容易并成整片 |
 | [黑白线稿](assets/screens/tone_ink.png) | 黑字白纸、剪影 | 固定阈值，最少杂点，浅色细节容易丢 |
 
 从 100% 对比度开始。暗部挤在一起，可以先往左调。背景发灰，试试往右调。缩小预览时，管理台和安卓编辑器会按每个显示像素覆盖的黑点面积估算明暗，避免手机或电脑把网点显示成大格子。放到卡片上的画面始终是 480 × 800、黑白两色。
+
+### 想让天空平滑一些
+
+推荐从原图选「细腻扩散」，对比度先用 100%。
+
+- 不打算在卡上改效果，选「固定黑白」或安卓的「快速」。新版直接从 256 档亮度排点，省去中间的 16 档量化，对灰色天空尤其有用。
+- 要在卡上换效果，选「可调」。如果 TF 上已经有旧版 BKG4，升级固件可以换网点排列，但旧文件中舍掉的亮度信息无法找回。建议从原图重新导出到空位，在卡上对照后再决定保留哪张。不要把旧 BIN 当原图反复转换。
+- 旧 BKG1 只有排好的黑白点。升级不会改它的内容，内置图片也保持原样。
+
+拿一条灰色渐变来说，保存时每个像素只有 16 档亮度。把相邻灰度一律舍入到同一档，天空就可能出现色带。现在会把舍入差值分给同一行后面的像素，隔行换方向。接近线稿黑白分界的亮度仍取最近一档，避免在平涂上撒杂点。文件大小不变。
+
+最后一步才决定哪个点着墨。参考了 [Ostromoukhov 的可变系数误差扩散](https://perso.liris.cnrs.fr/victor.ostromoukhov/publications/pdf/SIGGRAPH01_varcoeffED.pdf)、[结构感知扩散](https://perso.liris.cnrs.fr/victor.ostromoukhov/publications/pdf/SIGGRAPH-ASIA09_saed.pdf)和 [OpenDisplay 的墨水屏实验](https://github.com/OpenDisplay/epaper-dithering)。卡片使用[自行调过的 16 组整数权重](../firmware/project/ap/ink_halftone.h)，按亮度选取一组，逐行分配误差。每次重画相同输入都得到相同的点，纯黑和纸白保持干净。没有改刷新波形。具体测法见[验证记录](validation.md)。
 
 ## 临时投屏
 

@@ -148,9 +148,9 @@ final class Overview {
             gas.setText("气体电阻    "+reading(7)+" kΩ");
             gas.setBackgroundColor(metric==7?0xfffffac5:WHITE);gas.setSelected(metric==7);
             select.setText(METRICS[metric]+"    "+reading(metric)+" "+UNITS[metric]+"    ⌄");
-            select.setContentDescription("选择趋势");plot.metric=metric;plot.invalidate();
+            select.setContentDescription("选择趋势");plot.series=new Trend(a.history,a.received,metric);plot.invalidate();
             plot.setContentDescription(METRICS[metric]+"近 5 分钟趋势");
-            trendNote.setText(a.simulated?"模拟曲线，仅供预览":"本次已记录 "+a.history.size()+" 个时点    /    缺测留空");
+            trendNote.setText(a.simulated?"模拟曲线，仅供预览":"近 5 分钟  "+plot.series.points.size()+" 个有效点    /    缺测留空");
             screen.setText(data.screen()+"    /    "+data.supply());
         });
     }

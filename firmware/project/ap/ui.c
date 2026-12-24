@@ -1,6 +1,8 @@
 /* One frame, 60 bytes per row. Static glyphs and artwork are read from XIP.
  * One task owns drawing. No SD, socket or sensor calls in the text renderer. */
 #include "ui.h"
+#include "board_pins.h"
+#include "trend_plot.h"
 #include "book.h"
 #include "storage.h"
 #include "connectivity.h"
@@ -250,12 +252,46 @@ static void value(int32_t x,char *v)
     if(s->focus==5)snprintf(v,32,"%ld ppb",(long)x);
     if(s->focus==7)snprintf(v,32,"%ld ppm",(long)x);
 }
+static void trend_dot(int x,int y,bool end)
+{
+    if(end){
+        /* A light moat keeps the last observation distinct even on a steep line. */
+        white(x-7,y-7,15,15);
+        box(x-6,y-3,13,7);box(x-5,y-5,11,11);box(x-3,y-6,7,13);
+        white(x-3,y-2,7,5);white(x-2,y-3,5,7);
+    }else{
+        box(x-3,y-2,7,5);box(x-2,y-3,5,7);
+    }
+}
+
+static void trend_age(char *buf,size_t cap,uint32_t age)
+{
+    unsigned min=age/60000u;
+    if(min>=60)snprintf(buf,cap,"%u时%02u分前",min/60,min%60);
+    else if(min)snprintf(buf,cap,"%u 分钟前",min);
+    else if(age>=1000)snprintf(buf,cap,"%u 秒前",(unsigned)age/1000u);
+    else snprintf(buf,cap,"现在");
+}
+
+static int32_t trend_minimum(unsigned focus,int32_t high)
+{
+    /* A tiny fraction of a degree must not look like a full-height spike. */
+    static const int32_t floor[]={50,100,500,100,50,20,50,50};
+    if(focus==2 && high/20>floor[2])return high/20;
+    return floor[focus];
+}
+
+static void trend_grid(int top,int step)
+{
+    for(int i=0;i<5;i++)for(int x=40;x<=440;x+=10)box(x,top+i*step,3,1);
+}
+
 static void trend(void)
 {
     static const char *names[]={"温度 / °C","湿度 / %","气体电阻 / kΩ","气压 / hPa","室内气体 / IAQ","TVOC 等效 / ppb","静态指数 / s-IAQ","eCO₂ 估算 / ppm"};
-    header("过去 24 小时");
+    header("空气趋势");
     const reading_t cur=visible_env();
-    int32_t lo=0,hi=0,z;
+    int32_t z;
     char t[32]="--";
     if(metric(&cur,&z,-1))value(z,t);
     else if(s->hold_air && !held_reading())strcpy(t,"等待恢复");
@@ -295,48 +331,63 @@ static void trend(void)
     else if(s->focus<2 && visible_air()->thermal_tail)put(452,178,"扫描后平滑",24,2,true);
     else if(s->focus==6)put(452,178,"适合固定摆放 · 独立尺度",22,2,true);
     corners(28,211,422,308,12);
-    for(int y=215;y<=515;y+=75)for(int x=32;x<450;x+=10)box(x,y,4,1);
-    unsigned count=0;
-    for(unsigned pass=0;pass<2;pass++){
-        int x0=-1,y0=0;
-        uint32_t last=0;
+    trend_extent_t tplot={0};
+    uint64_t sum=0;
+    unsigned first=(s->next+HISTORY_POINTS-s->used)%HISTORY_POINTS;
+    for(unsigned i=0;i<s->used;i++){
+        unsigned p=(first+i)%HISTORY_POINTS;
+        uint32_t age=s->now-s->history[p].time;
+        if(age>86400000u || !metric(&s->history[p].r,&z,(int)p))continue;
+        trend_include(&tplot,age,z);
+        if(s->focus==2)sum+=(uint32_t)z;
+    }
+    char oldest[32],latest[32],info[48];
+    trend_age(oldest,sizeof oldest,tplot.oldest);
+    trend_age(latest,sizeof latest,tplot.latest);
+    snprintf(info,sizeof info,"%u 个样本",tplot.count);
+    if(tplot.count<=1){
+        if(tplot.count){
+            trend_grid(229,68);
+            value(tplot.low,t);
+            white(44,282,392,33);
+            center(298,t,28);
+            trend_dot(240,365,true);
+            white(104,416,272,36);
+            center(433,latest,24);
+        }else center(365,"等待定时样本",28);
+        center(556,info,24);
+        row(616,"采样间隔","5 分钟");
+        if(tplot.count)center(686,"等待更多定时样本",24);
+    }else{
+        trend_grid(229,68);
+        int x0=-1,y0=0,spacing=0;
+        uint32_t prev=0;
+        bool connected=false;
+        int32_t minimum=trend_minimum(s->focus,tplot.high);
         for(unsigned i=0;i<s->used;i++){
-            unsigned p=(s->next+HISTORY_POINTS-s->used+i)%HISTORY_POINTS;
+            unsigned p=(first+i)%HISTORY_POINTS;
             uint32_t age=s->now-s->history[p].time;
-            if(age>86400000u || !metric(&s->history[p].r,&z,(int)p)){x0=-1;continue;}
-            if(!pass) {
-                if(!count||z<lo)lo=z;
-                if(!count||z>hi)hi=z;
-                count++; continue;
-            }
-            int x=444-(int)(age/210000u);
-            int y=hi==lo?365:513-(int)((int64_t)(z-lo)*295/(hi-lo));
-            if(x0>=0 && last-age<450000u)line(x0,y0,x,y);
-            box(x-2,y-2,5,5);
-            x0=x;y0=y;last=age;
+            if(age>86400000u || !metric(&s->history[p].r,&z,(int)p)){connected=false;continue;}
+            int x=trend_x(&tplot,age,40,440);
+            int y=trend_y(&tplot,z,minimum,365,136);
+            bool join=connected && trend_join(prev,age,BADGE_SAMPLE_MS);
+            if(join)line(x0,y0,x,y);
+            spacing=x-x0;
+            if(!join || (tplot.count<=24 && spacing>=11))trend_dot(x,y,false);
+            x0=x;y0=y;prev=age;connected=true;
         }
-    }
-    if(count<2){
-        white(85,337,310,45);
-        center(360,"等待更多定时样本",24);
-    }
-    left(28,556,"24 小时前");right(556,"现在");
-    if(count){
-        value(lo,t);row(616,"最低",t);
-        value(hi,t);row(686,"最高",t);
-        if (s->focus==2 && count>=12 && cur.gas==GAS_VALID) {
-            uint64_t sum=0;
-            for(unsigned i=0;i<s->used;i++){
-                const reading_t *r=&s->history[i].r;
-                if(s->now-s->history[i].time<=86400000u && r->valid && r->gas==GAS_VALID)
-                    sum+=r->gas_ohm;
-            }
-            if(sum>0){
-                long delta=(long)((uint64_t)cur.gas_ohm*count*100/sum)-100;
-                snprintf(t,sizeof t,"较均值 %+ld%%",delta);
-                white(145,535,193,42);center(556,t,24);
-            }
+        /* Never clear neighbouring observations in a dense trace. */
+        trend_dot(x0,y0,tplot.count<=24 && spacing>=12);
+        if(sum && tplot.count>=12 && cur.gas==GAS_VALID){
+            long delta=(long)((uint64_t)cur.gas_ohm*tplot.count*100/sum)-100;
+            snprintf(info,sizeof info,"较均值 %+ld%%",delta);
         }
+        put(28,556,oldest,22,0,true);
+        put(452,556,latest,22,2,true);
+        int side=width(oldest,22)>width(latest,22)?width(oldest,22):width(latest,22);
+        text_box(240,556,info,22,1,true,424-2*(side+10));
+        value(tplot.low,t);row(616,"最低",t);
+        value(tplot.high,t);row(686,"最高",t);
     }
     hints("上下换项  按下刷新","长按返回");
 }
@@ -763,7 +814,7 @@ static void connection(void)
         row(433,"TF 卡",!(s->status&8)?"未插卡":card_no_reply()?"卡未响应":s->tf==0?"日志正常":s->tf<0?"待写入":"写入异常");
         row(509,"小智助手",s->bridge?"语音桥":"官网直连");
         row(585,s->player_ip[0]?"点歌地址":"无线网络",s->player_ip[0]?s->player_ip:wifi_name());
-        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.22",24,true);
+        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.23",24,true);
         hints("按下查看六轴","下拨测麦克风");
     } else if(s->view==MIC_CHECK){
         const mic_meter_t *m=&s->meter;

@@ -80,7 +80,7 @@ static bool png_row(png_t *p)
             }
             for(unsigned j=t/p->height;j*p->height<b;j++){
                 unsigned dy=overlap(t,b,j*p->height,(j+1)*p->height);
-                d->area[(j%AREA_ROWS)*w+x]+=total*dy;
+                d->area[(j%d->area_rows)*w+x]+=total*dy;
             }
         }
         finish_strip(d,p->row+1,p->width,p->height);
