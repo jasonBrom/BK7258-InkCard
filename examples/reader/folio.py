@@ -1,4 +1,4 @@
-"""Create an optional three-chapter EPUB 3 with an original monochrome cover.
+"""Create an optional three-chapter EPUB 3 with an original monochrome or grayscale cover.
 
 Requires Python 3.8+ only. Writes a new file and never replaces an existing book.
 This small fixture is not installed by the firmware.
@@ -113,17 +113,19 @@ def jacket():
             chunk(b"IDAT",compress(b"".join(rows),9))+chunk(b"IEND",b""))
 
 
-def write(path):
+def write(path, *, gray=False):
+    cover=Path(__file__).with_name("north.png").read_bytes() if gray else jacket()
     with ZipFile(path,"x") as z:
         def add(name,data,method=ZIP_DEFLATED):
             info=ZipInfo(name,date_time=(2026,1,1,0,0,0))
+            info.create_system=0  # Same ZIP metadata on the build host and on Windows.
             z.writestr(info,data,compress_type=method)
         add("mimetype","application/epub+zip",ZIP_STORED)
         add("META-INF/container.xml",'''<?xml version="1.0" encoding="UTF-8"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
   <rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles>
 </container>''')
-        add("OPS/art/light.png",jacket(),ZIP_STORED)
+        add("OPS/art/light.png",cover,ZIP_STORED)
         manifest, spine, links = [], [], []
         def page(name,heading,body):
             add("OPS/"+name,f'''<?xml version="1.0" encoding="UTF-8"?>
@@ -154,5 +156,8 @@ def write(path):
 
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("destination",nargs="?",type=Path,default=Path(TITLE+".epub"))
-    write(parser.parse_args().destination)
+    parser.add_argument("--gray",action="store_true",help="Use the tonal cover from the display comparison")
+    parser.add_argument("destination",nargs="?",type=Path)
+    args=parser.parse_args()
+    default=TITLE+("-灰阶测试" if args.gray else "")+".epub"
+    write(args.destination or Path(default),gray=args.gray)

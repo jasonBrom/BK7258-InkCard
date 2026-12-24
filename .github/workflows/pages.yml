@@ -6,6 +6,8 @@ on:
       - 'web/**'
       - 'docs/assets/screens/**'
       - 'examples/lights/**'
+      - 'examples/reader/folio.py'
+      - 'examples/reader/north.png'
       - 'firmware/licenses/MiSans*'
       - 'tools/igp.py'
       - 'tools/package_home.py'

@@ -2,12 +2,17 @@
 
 import argparse
 import base64
+import io
 import json
+import sys
 from pathlib import Path
 
 from gray_card import make_card
 
 TOOLS = Path(__file__).resolve().parent
+sys.path.insert(0, str(TOOLS.parent / "examples" / "reader"))
+from folio import write as write_book
+
 FILES = TOOLS.parent / "docs" / "assets" / "print"
 FRAMES = (
     ("425/lighthouse_soft4", "426/lighthouse16"),
@@ -48,7 +53,10 @@ def main() -> None:
     template = (TOOLS / "print_view.html").read_text(encoding="utf8")
     # Multiple comparisons share the same byte-exact framebuffer.
     names = list(dict.fromkeys(p for pair in FRAMES for p in pair))
+    sample = io.BytesIO()
+    write_book(sample, gray=True)
     packed = {
+        'book': base64.b64encode(sample.getvalue()).decode('ascii'),
         'frames': [image(p) for p in names],
         'pairs': [[names.index(p) for p in pair] for pair in FRAMES],
         'target': base64.b64encode(make_card()).decode('ascii'),

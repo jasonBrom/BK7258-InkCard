@@ -80,7 +80,7 @@ Windows 和网页共用一套 React、daisyUI 和 Three.js 界面。桌面外壳
 
 ![从六宫格书架到正文，使用固件输出和自制样书](docs/assets/reader.png)
 
-书架优先显示原封面。没有封面时，显示书名、格式或编号。网页、桌面和安卓都可单独取回封面，读到哪一页仍由卡片记着。[下载带插图的 EPUB 样书](examples/reader/lighthouse.epub)
+书架优先显示原封面。没有封面时，显示书名、格式或编号。网页、桌面和安卓都可单独取回封面，读到哪一页仍由卡片记着。《雾线以北》有两种封面，正文相同。可以[下载黑白灯塔版](examples/reader/lighthouse.epub)，或在[书封对照页下载灰阶山景版](https://jasonbrom.github.io/BK7258-InkCard/compare.html#gc16)。
 
 ### 黑底上为什么会留下浅字
 

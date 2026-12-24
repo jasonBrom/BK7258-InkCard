@@ -26,7 +26,7 @@
 
 ### 字的粗细和书封网点
 
-[看 4.0.22 和 4.0.23 的原尺寸书封](https://jasonbrom.github.io/BK7258-InkCard/compare.html#cover)。手机上点「左图」「右图」切换，选 1× 查看原始像素。样书《雾线以北》使用自制的灰阶测试图，便于比较天空的渐变、山脊和小字。另有[早期字重和排版对照](https://jasonbrom.github.io/BK7258-InkCard/compare.html#font)。
+[看 4.0.22 和 4.0.23 的原尺寸书封](https://jasonbrom.github.io/BK7258-InkCard/compare.html#cover)。手机上点「左图」「右图」切换，选 1× 查看原始像素。要在卡片上看同一张图，请点[书封对照页](https://jasonbrom.github.io/BK7258-InkCard/compare.html#gc16)上的「下载灰阶样书」，选一个空书位导入。山景版和客户端演示里的黑白灯塔版都叫《雾线以北》，认准封面上的远山和日轮。另有[早期字重和排版对照](https://jasonbrom.github.io/BK7258-InkCard/compare.html#font)。
 
 <p>
 <img src="assets/print/before.png" width="300" alt="4.0.16 的 5 档标签和 9 档正文">
@@ -193,10 +193,18 @@ python firmware/tools/pdf_text.py "手册.pdf" --first 12 --last 46 --join-cjk -
 
 ## 复现三章样书
 
-要检查带图书封和阅读顺序，运行 [folio.py](../examples/reader/folio.py)。它会生成包含 PNG 封面、书名、作者和三章正文的 EPUB 3。网页和手机的演示也用这本书。
+要检查带图书封和阅读顺序，运行 [folio.py](../examples/reader/folio.py)。它会生成包含 PNG 封面、书名、作者和三章正文的 EPUB 3。默认生成客户端演示用的黑白灯塔版。加上 `--gray` 就会使用对照页中的[灰阶山景图](../examples/reader/north.png)。两种版本正文一致，脚本不会覆盖已有文件。
 
 ```sh
 python examples/reader/folio.py "灯塔样书.epub"
+python examples/reader/folio.py --gray "雾线以北-灰阶测试.epub"
+```
+
+在配好固件 SDK 的 Linux 环境里，可让固件的解码和排版代码重新生成画面。输出目录里，`lighthouse16.g16` 是书架，`info16.g16` 是书籍信息页。去掉 `--gray` 就会读取仓库里的黑白灯塔版。
+
+```sh
+cd firmware
+INK_FRAMES=/tmp/ink-mountain python3 -B tests/story_frames.py --gray
 ```
 
 ### 另一份长文测试
