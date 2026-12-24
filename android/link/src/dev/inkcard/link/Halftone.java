@@ -9,16 +9,30 @@ import static dev.inkcard.link.Card.*;
 final class Halftone {
     static final int PACKED=192016;
     static final String[] GRAY={"黑白","纯四灰","平滑四灰"};
+    static final String[] PROOFS={GRAY[0],GRAY[1],GRAY[2],"实验 16 灰"};
     static final String[] STYLE={"满屏","留白","题签","负片"};
     static final String[] METHOD={"随文件","细腻扩散","有序网点","柔和颗粒","黑白线稿"};
     private static final int[] GRID={0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5};
 
+    private static int paper(int p){
+        int y=(54*((p>>16)&255)+183*((p>>8)&255)+19*(p&255)+128)>>8;
+        return 255-((255-y)*(p>>>24)+127)/255;
+    }
+    // One pair of 2x-wide rows, consumed immediately. Preserve a
+    // full-resolution master, not an array of 1,536,000 ARGB ints.
+    static void quarters(int[] pair,int[] master,int width,int offset){
+        if(width<=0||width>480||pair.length!=width*4||offset<0||offset>master.length-width)
+            throw new IllegalArgumentException("四倍采样尺寸错误");
+        for(int x=0;x<width;x++){
+            int i=x*2,j=i+2*width;
+            int v=(paper(pair[i])+paper(pair[i+1])+paper(pair[j])+paper(pair[j+1])+2)>>2;
+            master[offset+x]=0xff000000|v*0x010101;
+        }
+    }
     static byte[] luma(int[] argb,int contrast){
         byte[] result=new byte[argb.length];
         for(int i=0;i<argb.length;i++){
-            int p=argb[i];
-            int y=(54*((p>>16)&255)+183*((p>>8)&255)+19*(p&255)+128)>>8;
-            int l=255-((255-y)*(p>>>24)+127)/255;
+            int l=paper(argb[i]);
             result[i]=(byte)Math.max(0,Math.min(255,Math.round((l-128)*contrast/100.0)+128));
         }
         return result;
@@ -45,11 +59,11 @@ final class Halftone {
         return render(tones,w,h,mode,0);
     }
 
-    // Keep these two display planes separate from the BKG4 file. Use the
+    // Keep these two or four display planes separate from the BKG4 file. Use the
     // exact quantised master that the card will receive, full bleed.
     static byte[] grayProof(byte[] master,int level){
-        if(master.length!=480*800 || (level!=1&&level!=2))
-            throw new IllegalArgumentException("需要可调图和四灰显示模式");
+        if(master.length!=480*800 || (level<1||level>3))
+            throw new IllegalArgumentException("需要可调图和灰阶显示模式");
         byte[] light=master.clone();
         for(int i=0;i<light.length;i++){
             int v=u(master,i);
@@ -80,7 +94,7 @@ final class Halftone {
         if(w<1||h<1||w>480||h>800||tones.length!=w*h||mode<1||mode>4)
             throw new IllegalArgumentException("无效的相片参数");
         int pitch=(w+7)/8;
-        byte[] result=new byte[pitch*h*(levels==0?1:2)];
+        byte[] result=new byte[pitch*h*(levels==3?4:levels==0?1:2)];
         Arrays.fill(result,(byte)255);
         short[][] row=new short[3][w+4];
         boolean flow=mode==1||mode==3;
@@ -93,6 +107,12 @@ final class Halftone {
                 int c=u(tones,y*w+x),base=0;
                 if(levels!=0){
                     int v=x>0&&x+1<w&&y>0&&y+1<h?edge(tones,y*w+x):c;
+                    if(levels==3){
+                        int digit=(v+8)/17,index=y*pitch+(x>>3),mask=128>>(x&7);
+                        dot(result,index,mask,digit>>2);
+                        dot(result,index+96000,mask,digit);
+                        continue;
+                    }
                     int residual=v%85;
                     if(levels==1||v!=c||residual==0){
                         dot(result,y*pitch+(x>>3),128>>(x&7),(v+42)/85);
@@ -135,8 +155,9 @@ final class Halftone {
     // Integrate the actual ink coverage. Sampling individual pixels while
     // shrinking an ordered screen creates low-frequency interference.
     static int[] previewPixels(byte[] bits,int width,int height){
-        final int w=480,h=800,second=bits.length==96000?48000:0;
-        if(width<1||height<1||width>w||height>h||bits.length!=w*h/8+second)
+        final int w=480,h=800,planes=bits.length==192000?4:bits.length==96000?2:1;
+        final int second=planes>1?48000:0,unit=planes==4?17:85;
+        if(width<1||height<1||width>w||height>h||bits.length!=w*h/8*planes)
             throw new IllegalArgumentException("无效的预览大小");
         int[] pixels=new int[width*height];
         for(int y=0;y<height;y++)for(int x=0;x<width;x++){
@@ -146,10 +167,11 @@ final class Halftone {
                 for(int col=left/width;col*width<right;col++){
                     int i=row*(w/8)+(col>>3),mask=128>>(col&7);
                     int level=((bits[i]&mask)!=0?2:0)+((bits[i+second]&mask)!=0?1:0);
+                    if(planes==4)level=level*4+((bits[i+96000]&mask)!=0?2:0)+((bits[i+144000]&mask)!=0?1:0);
                     white+=level*weight*(Math.min(right,(col+1)*width)-Math.max(left,col*width));
                 }
             }
-            int gray=(85*white+w*h/2)/(w*h);
+            int gray=(unit*white+w*h/2)/(w*h);
             pixels[y*width+x]=0xff000000|(gray*0x010101);
         }
         return pixels;

@@ -12,6 +12,7 @@ ROOT = HERE.parents[1]
 FW = ROOT / 'firmware'
 AP = FW / 'project/ap'
 SAMPLE = 'e8a5c2e07af2c3055b6759d153ec82c86043ec0dfba15c8069b6ed07f2e1ef0d'
+DEEP = 'b84aae47491c744d27eb05075c85abec1e760c1ffc7a8aabf3340415e1c735eb'
 GRAY = '7115e4d1c748c043634c4bd225a01a8378e8840b5ae075776f4df9c4c315c099'
 MONO = '8ade10945166a73c6c3b2a622efeb1beae5d0bf1f057d89bd0dacc4edce341d6'
 
@@ -24,7 +25,7 @@ def check_blocks(folder, kind, names, size, count):
         if blob != blobs[0]:
             offset = next(i for i, (a, b) in enumerate(zip(blobs[0], blob)) if a != b)
             step, pos = divmod(offset, size)
-            level, effect = divmod(step, {'luma': 1, 'gray': 2}.get(kind, 4))
+            level, effect = divmod(step, {'luma': 1, 'gray': 2, 'deep': 1, 'super': 1}.get(kind, 4))
             raise ValueError(f'{names[0]} != {name} at {50+level*5}%, '
                              f'{kind} index {effect+1}, byte {pos}')
     print(f'PASS {kind}: {len(blobs[0]):,} bytes each, {", ".join(names)}')
@@ -41,10 +42,15 @@ def make_chart(folder):
     for r, g, b, a in pixels:
         y = (54*r + 183*g + 19*b + 128) // 256
         ramp.append((y*a + 255*(255-a) + 127) // 255)
-    with (folder / 'ref.luma').open('wb') as f:
+    if len(ramp) != 256*272:
+        raise ValueError("Unexpected synthetic reference size")
+    quarter = bytes((ramp[i]+ramp[i+1]+ramp[i+256]+ramp[i+257]+2)//4
+                    for y in range(0,272,2) for i in range(256*y,256*y+256,2))
+    with (folder / 'ref.luma').open('wb') as f, (folder / 'ref.super').open('wb') as ssaa:
         for percent in range(50, 201, 5):
             lut = bytes(max(0, min(255, 128 + ((v-128)*percent + 50)//100)) for v in range(256))
             f.write(bytes(ramp).translate(lut))
+            ssaa.write(quarter.translate(lut))
     return len(pixels)
 
 
@@ -62,7 +68,8 @@ def sample_luma():
 def coverage(luma, bits, side):
     """RMS error across all square windows, including off-grid ones."""
     width = 480
-    low = 48000 if len(bits) == 96000 else 0
+    low = 48000 if len(bits) >= 96000 else 0
+    deep = len(bits) == 192000
     above = [0] * width
     errors = [0] * (side * width)
     total = 0
@@ -70,7 +77,10 @@ def coverage(luma, bits, side):
         y, x = divmod(i, width)
         j = i % len(errors)
         mask = 128 >> (i % 8)
-        err = (170 if bits[i//8] & mask else 0) + (85 if bits[low+i//8] & mask else 0) - v
+        code = (2 if bits[i//8] & mask else 0) + (1 if bits[low+i//8] & mask else 0)
+        if deep:
+            code = 4*code + (2 if bits[96000+i//8] & mask else 0) + (1 if bits[144000+i//8] & mask else 0)
+        err = (17 if deep else 85) * code - v
         above[x] += err - errors[j]
         errors[j] = err
         row = above[x] if x == 0 else row + above[x]
@@ -107,12 +117,15 @@ def main(folder):
     call(os.environ.get('CC', 'gcc'), '-std=c11', '-O2', '-DBOOK_HOST_TEST',
          '-I', FW/'tests/mock', '-I', AP, HERE/'card.c', AP/'terminal.c', AP/'badge_core.c',
          '-lm', '-o', exe)
-    call(exe, 'web.bkg', 'card.mono', 'source.luma', 'card.fixed', 'nearest.mono', 'card.gray')
+    call(exe, 'web.bkg', 'card.mono', 'source.luma', 'card.fixed', 'nearest.mono', 'card.gray', 'card.deep')
     check_blocks(folder, 'fixed', ['cli', 'web', 'phone', 'card'], 48000, 1)
     check_blocks(folder, 'luma', ['ref', 'web', 'phone'], count, 31)
     check_blocks(folder, 'bkg', ['web', 'phone'], 192016, 124)
     image = check_blocks(folder, 'mono', ['web', 'phone', 'card'], 48000, 124)
     planes = check_blocks(folder, 'gray', ['web', 'phone', 'card'], 96000, 62)
+    check_blocks(folder, 'super', ['ref', 'web', 'phone'], 128*136, 31)
+    deep = check_blocks(folder, 'deep', ['web', 'phone', 'card'], 192000, 31)
+    print('16G SHA256', sha256(deep).hexdigest())
     print('4G SHA256', sha256(planes).hexdigest())
     samples = [image[k:k+48000] for k in range(0, len(image), 48000)]
     print('100% CRC32:', ' '.join(f'{zlib.crc32(x):08X}' for x in samples[40:44]))
@@ -127,6 +140,7 @@ def main(folder):
     for level, name in enumerate(('Pure 4G', 'Smooth 4G')):
         offset = (20+level) * 96000   # contrast index 10, two modes
         measure(name, planes[offset:offset+96000])
+    measure('16-level target', deep[10*192000:11*192000])
     if errors[0] >= 4.1 or errors[1] >= 1.6 or any(a >= b for a, b in zip(errors, control)):
         raise ValueError("Diffuse coverage outside reference bounds")
     if direct[0] >= 4 or direct[1] >= 1.4:
@@ -135,6 +149,8 @@ def main(folder):
     print('SHA256', digest, 'distinct frames', len(set(samples)))
     if sha256((folder/'IMG001.BIN').read_bytes()).hexdigest() != SAMPLE:
         print('Source pixels differ after Pillow conversion. Skipped pinned SHA256.')
+    elif sha256(deep).hexdigest() != DEEP:
+        raise ValueError('16-level reference changed with the same source pixels')
     elif sha256(planes).hexdigest() != GRAY:
         raise ValueError('Gray reference changed with the same source pixels')
     elif digest != MONO:

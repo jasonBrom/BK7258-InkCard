@@ -53,6 +53,21 @@ public final class CardTest {
             assert Arrays.equals(copy,levels);
         }
         int[] golden={0,0xb6dc47fb,0x7a2529c3,0x87d0bfbe,0xda4a5161};
+        byte[] deep=Halftone.grayProof(levels,3);
+        assert deep.length==192000&&Arrays.equals(copy,levels);
+        int[] deepCrc={0xd57ce91a,0x18b34476,0x6cec13eb,0x53220dd3};
+        for(int i=0;i<4;i++)assert crc(deep,i*48000,48000)==deepCrc[i];
+        int lightSum=0,seen=0;
+        for(int argb:Halftone.previewPixels(deep,480,800)){
+            assert (argb&255)%17==0;
+            seen|=1<<((argb&255)/17);lightSum+=argb&255;
+        }
+        assert seen==65535&&(Halftone.previewPixels(deep,1,1)[0]&255)==(lightSum+192000)/384000;
+        int[] input=new int[12],reduced=new int[3];
+        Arrays.fill(input,0xff000000);
+        input[0]=input[1]=input[6]=input[5]=input[11]=0;
+        Halftone.quarters(input,reduced,3,0);
+        assert Arrays.equals(Halftone.luma(reduced,200),new byte[]{(byte)254,0,(byte)128});
         for(int i=1;i<=4;i++){
             byte[] packed=Halftone.pack(levels,i);
             byte[] original=Halftone.unpack(packed);
@@ -71,6 +86,18 @@ public final class CardTest {
         Air four=new Air(dm);
         assert four.canGray()&&four.grayCover()&&four.grayShown()&&four.frameGray()==1&&four.bookGray()==2;
         dm[135]=(byte)255;assert !new Air(dm).canGray();
+        byte[] shot=dm.clone();put(shot,4,0x4001a);
+        shot[135]=67;shot[20]=1;
+        Air album=new Air(shot.clone());assert album.trialReady();
+        shot[183]++;assert !new Air(shot).sameStill(album);
+        shot[135]=(byte)0xf3;assert new Air(shot).bookGray()==3&&!new Air(shot).trialReady();
+        shot[64]=1;shot[65]=2;shot[76]=2;shot[77]=3;shot[135]=3;
+        Air frame=new Air(shot.clone());assert frame.sameStill(new Air(shot));
+        shot[76]--;assert !new Air(shot).sameStill(frame);
+        shot[76]++;shot[20]=0;assert !new Air(shot).trialReady();
+        shot[20]=1;shot[135]=(byte)0x8f;assert new Air(shot).frameGray()==3;
+        put(shot,4,0x40019);assert !new Air(shot).canGray();
+        assert !canReplay(packet(1,23,35));
         dm[64]=0;put(dm,16,32);dm[135]=0;
         assert !new Air(dm).canPrint()&&new Air(dm).metric(4).equals("-33");
         System.out.println("PASS four print modes, BKG4, signed decimetres and legacy card");

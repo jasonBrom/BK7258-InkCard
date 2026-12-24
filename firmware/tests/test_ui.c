@@ -42,6 +42,7 @@ static void snap(const char *name)
         FILE *f=fopen(p,"wb");assert(f);assert(fwrite(memory+1,1,BADGE_FB_SIZE,f)==BADGE_FB_SIZE);fclose(f);
     }
 }
+#include "ink_gc16.h"
 static void planes(const char *name,bool gray)
 {
 #ifdef INK_LAYOUT_TEST
@@ -50,14 +51,17 @@ static void planes(const char *name,bool gray)
     memory[0]=memory[BADGE_FB_SIZE+1]=0x5a;
     uint8_t *high=memory+1,*low=ui_render_panel(high,&m);
     assert(memory[0]==0x5a && memory[BADGE_FB_SIZE+1]==0x5a && !!low==gray);
+    ink_gc16_t *gc=ui_gc16_plane(low);
+    assert(!!gc==(gray && m.gc16_request && (m.status&1u)));
     if(low){
         assert(memcmp(high,low,BADGE_FB_SIZE));
         const char *dir=getenv("INK_FRAMES");
         if(dir && name){
-            char p[512];snprintf(p,sizeof p,"%s/%s.g4",dir,name);
+            char p[512];snprintf(p,sizeof p,"%s/%s.%s",dir,name,gc?"g16":"g4");
             FILE *f=fopen(p,"wb");assert(f);
             assert(fwrite(high,1,BADGE_FB_SIZE,f)==BADGE_FB_SIZE);
             assert(fwrite(low,1,BADGE_FB_SIZE,f)==BADGE_FB_SIZE);
+            if(gc)assert(fwrite(gc->fine,1,sizeof gc->fine,f)==sizeof gc->fine);
             fclose(f);
         }
     }
@@ -398,7 +402,8 @@ int main(void)
     assert(book_jacket_step(0,1)&BOOK_PREVIEW_IMAGE);
     snap("lighthouse");
     assert(m.page==BOOK_PAGE && m.view==ROOT);
-    key(KEY_AUTO);assert(m.cover_mode==COVER_SMOOTH);
+    m.status=1;m.gc16_request=true;planes("lighthouse16",true);
+    key(KEY_AUTO);assert(!m.gc16_request && m.cover_mode==COVER_SMOOTH);
     planes("lighthouse_soft4",true);
     key(KEY_AUTO);assert(m.cover_mode==COVER_PURE);
     planes("lighthouse_pure4",true);
@@ -413,6 +418,10 @@ int main(void)
     snap("lighthouse_first");
     key(KEY_OK);key(KEY_PREV);key(KEY_OK);
     assert(m.view==BOOK_INFO && m.cover_mode==COVER_SOFT && book_card()->tone);
+    m.status=1;key(KEY_AUTO);assert(m.view==GRAY_PROMPT && !m.gc16_request);
+    key(KEY_OK);assert(m.view==GRAY_PROMPT && !m.gc16_request);
+    app_input(&m,KEY_OK,true);assert(m.view==BOOK_INFO && m.gc16_request);
+    planes("info16",true);m.gc16_request=false;
     snap("lighthouse_info");
     unsigned soft=badge_crc32(memory+1,BADGE_FB_SIZE);
     key(KEY_NEXT);assert(m.view==BOOK_INFO && m.cover_mode==COVER_INK);
@@ -619,7 +628,22 @@ int main(void)
     }
     key(KEY_SOUND);key(KEY_NEXT);key(KEY_NEXT);key(KEY_OK);
     assert(m.view==FRAME_OPTIONS && m.frame_gray==GRAY_PURE);
-    snap("frame_four");planes(NULL,false);key(KEY_BACK);
+    snap("frame_four");planes(NULL,false);
+    {
+        unsigned saved=m.status;
+        m.status=0;key(KEY_AUTO);assert(m.view==GRAY_PROMPT && m.note);
+        snap("gray16_power");planes(NULL,false);
+        app_input(&m,KEY_OK,true);assert(m.view==GRAY_PROMPT && !m.gc16_request);
+        key(KEY_BACK);assert(m.view==FRAME_OPTIONS && m.focus==2);
+        m.status=1;key(KEY_AUTO);assert(m.view==GRAY_PROMPT && !m.note);
+        key(KEY_OK);assert(m.view==GRAY_PROMPT && !m.gc16_request);
+        snap("gray16_prompt");
+        app_input(&m,KEY_OK,true);assert(m.view==ALBUM && m.gc16_request && m.frame_gray==GRAY_PURE);
+        planes("gray16",true);
+        key(KEY_SOUND);assert(!m.gc16_request && m.view==FRAME_OPTIONS);
+        m.status=saved;
+    }
+    key(KEY_BACK);
     planes("gray_pure4",true);
     key(KEY_SOUND);key(KEY_NEXT);key(KEY_NEXT);key(KEY_OK);key(KEY_NEXT);key(KEY_OK);
     assert(m.view==ALBUM && m.frame_gray==GRAY_SMOOTH);

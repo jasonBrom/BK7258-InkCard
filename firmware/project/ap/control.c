@@ -228,7 +228,12 @@ static void snapshot(model_t *m,uint8_t *a)
          * rendered modes separately, including mono and low-memory paths. */
         unsigned jacket=m->cover_mode==COVER_PURE?GRAY_PURE:
             m->cover_mode==COVER_SMOOTH?GRAY_SMOOTH:GRAY_OFF;
-        a[135]|=(uint8_t)(2u|(m->frame_gray<<2)|(jacket<<4)|(m->gray_shown?128u:0u));
+        unsigned photo=m->frame_gray;
+        if(m->gray_shown && m->gc16_shown==GC16_PRINT && m->page==CARD_PAGE && m->view==ALBUM)
+            photo=3;
+        if(m->gray_shown && m->gc16_shown==GC16_COVER && m->page==BOOK_PAGE &&
+           (m->view==ROOT || m->view==BOOK_INFO))jacket=3;
+        a[135]|=(uint8_t)(2u|(photo<<2)|(jacket<<4)|(m->gray_shown?128u:0u));
         if(m->page==BOOK_PAGE && (m->view==ROOT || m->view==BOOK_INFO)){
             const book_card_t *b=m->view==ROOT?book_jacket(book_choice()):NULL;
             if((b?b:book_card())->tone)a[135]|=64;

@@ -120,6 +120,24 @@ static unsigned action(model_t *m,const uint8_t *q,bool *redraw)
         break;
     }
     case 23:{
+        /* 0x23 is a separate single-use consent, not a saved fourth
+         * setting. Keep rejecting 3 and all undefined style bitfields. */
+        if(value==GC16_ONCE){
+            if(!(m->status&1u))return C_POWER;
+            if(transfer.p || m->music || m->gc16_request || m->gc16_shown || m->auto_photo)
+                return C_BUSY;
+            if(m->gray_fault)return C_UNSUPPORTED;
+            if(m->page==CARD_PAGE && (m->view==ALBUM || m->view==ROOT || m->view==FRAME_OPTIONS)){
+                if(m->photo<2 || m->photo>=m->photo_count)return C_MISSING;
+                if(m->ids[m->photo-2]==255 && (!m->projection || m->projection[3]!='4'))return C_MISSING;
+                m->view=ALBUM;m->focus=0;
+            }else if(m->page==BOOK_PAGE && (m->view==ROOT || m->view==BOOK_INFO)){
+                const book_card_t *b=m->view==ROOT?book_jacket(book_choice()):NULL;
+                if(!(b?b:book_card())->tone)return C_MISSING;
+            }else return C_INPUT;
+            m->gc16_request=true;
+            break;
+        }
         /* Single still transaction. 0..2 changes only the level preference.
          * Bit 4 optionally applies a frame style in the same paint. */
         unsigned level=value&3u,style=(value>>2)&3u;
@@ -150,6 +168,7 @@ static unsigned action(model_t *m,const uint8_t *q,bool *redraw)
     case 18:if(m->page!=CARD_PAGE)app_open_page(m,CARD_PAGE);app_input(m,KEY_AUTO,false);break;
     default:return C_UNSUPPORTED;
     }
+    if(cmd!=23 || value!=GC16_ONCE)m->gc16_request=false;
     *redraw=true;
     return 0;
 }
@@ -241,7 +260,7 @@ static unsigned perform(model_t *m,bool idle,bool *redraw)
     bool files=(q[1]>=LIST && q[1]<=REMOVE) || q[1]==CATALOG || q[1]==JACKET || q[1]==FLUSH_BOOK;
     if(!idle || active_reset || m->view==REMOTE_CONFIRM || (m->view==DIRECT_OPTIONS && !files) ||
        m->view==PAIR || m->view==TAG_WRITE || m->view==TRIM_CONFIRM || m->view==FORGET ||
-       m->view==MIC_CHECK || m->view==MODULE_PLAY || m->view==SPEED_PROMPT ||
+       m->view==MIC_CHECK || m->view==MODULE_PLAY || m->view==SPEED_PROMPT || m->view==GRAY_PROMPT ||
        m->view==ASSIST_PREFS || m->view==ALT_EDIT || m->view==TRIM_EDIT || m->quick_pages ||
        m->height.fix.kind || job_busy() || inference_active() || m->hp_pending)return C_BUSY;
     if(m->view==OWNER_REQUEST){

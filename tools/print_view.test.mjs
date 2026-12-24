@@ -1,0 +1,103 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { inflateSync } from 'node:zlib'
+import { project, measure, refine, csvText } from './print_view.meter.mjs'
+
+// Only the single, unfiltered grayscale IDAT written by render-frames.mjs.
+function frame(name) {
+  const buf = readFileSync(new URL('../docs/assets/print/426/'+name+'.png',import.meta.url))
+  const w = 480, h = 800, depth = buf[24]
+  assert.deepEqual([buf.readUInt32BE(16),buf.readUInt32BE(20),buf[25]],[w,h,0])
+  assert.ok(depth === 2 || depth === 4)
+  assert.equal(buf.toString('ascii',37,41),'IDAT')
+  const rows = inflateSync(buf.subarray(41,41+buf.readUInt32BE(33)))
+  const pitch = 1+w*depth/8, mask = (1<<depth)-1
+  assert.equal(rows.length,h*pitch)
+  const data = new Uint8Array(w*h*4).fill(255)
+  for (let y = 0; y < h; ++y) {
+    assert.equal(rows[y*pitch],0)
+    for (let x = 0; x < w; ++x) {
+      const value = (rows[1+y*pitch+((x*depth)>>3)] >> (8-depth-(x*depth%8))) & mask
+      const i = 4*(y*w+x)
+      data[i] = data[i+1] = data[i+2] = value*255/mask
+    }
+  }
+  return {data,width:w,height:h}
+}
+
+test('AP frames agree with the 16 target patches in both directions', () => {
+  const {entries,rising,falling,spread} = measure(frame('levels16'))
+  assert.deepEqual([rising,falling,spread],[15,0,0])
+  entries.forEach(({first,second},i) => assert.deepEqual([first,second],[17*i,17*i]))
+  for (const demo of [true,false]) {
+    const csv = csvText(entries,demo).trim().split('\r\n')
+    assert.equal(csv.length,17)
+    assert.ok(csv[1].startsWith((demo?'reference':'photo')+',0,0,0.00,0.00,'))
+    assert.ok(csv[16].endsWith(',up'))
+  }
+})
+
+test('AP four-tone file cannot pass as a 16-tone print', () => {
+  const result = measure(frame('levels4'))
+  assert.equal(result.rising,3)
+  assert.equal(result.falling,0)
+  assert.equal(result.spread,0)
+})
+
+test('perspective maps all corners and the intersection of the diagonals', () => {
+  const corners = [[100,80],[460,80],[520,760],[40,760]]
+  const p = project(corners)
+  for (const [i,[x,y]] of [[24.5,24.5],[456.5,24.5],[456.5,776.5],[24.5,776.5],[240.5,400.5]].entries()) {
+    const [a,b] = p(x,y), [tx,ty] = corners[i] ?? [280,80+680*3/7]
+    assert.ok(Math.hypot(a-tx,b-ty) < 1e-6)
+  }
+})
+
+test('local references remove horizontal lighting falloff, noisy steps remain uncertain', () => {
+  const image = frame('levels16')
+  const {data} = image
+  for (let x = 0; x < 480; x++) {
+    for (let y = 0; y < 800; y++) {
+      const i = 4*(480*y+x)
+      const v = 23+Math.round(data[i]*(.5+x/1500))
+      data[i] = data[i+1] = data[i+2] = v
+    }
+  }
+  const result = measure(image)
+  assert.equal(result.rising,15)
+  assert.ok(result.spread < 3)
+  for (let x = 24+6*27; x < 24+7*27; ++x) {
+    for (let y = 190; y < 266; ++y) {
+      const i = 4*(480*y+x)
+      const v = (x%3-1)*18
+      for (let j = i; j < i+3; ++j) data[j] += v
+    }
+  }
+  assert.equal(measure(image).rising,13)
+  for (let y = 190; y < 266; ++y) data.fill(255,4*(480*y+186),4*(480*y+213))
+  assert.equal(measure(image).falling,1)
+})
+
+test('reject wrong corner order, off-image targets, other pages and flat photographs', () => {
+  const image = frame('levels16')
+  assert.throws(() => project([]))
+  assert.throws(() => project([[0,0],[100,0],[100,0],[0,150]]))
+  assert.throws(() => project([[0,0],[100,0],[0,100],[100,100]]))
+  assert.throws(() => measure(image,[[220,0],[800,0],[800,800],[220,800]]))
+  assert.throws(() => measure(frame('lighthouse16')))
+  image.data.fill(255)
+  assert.throws(() => measure(image))
+})
+
+test('snap rough taps to the four marks without depending on the 16 tones', () => {
+  for (const name of ['levels4','levels16','levels_soft4']) {
+    const image = frame(name)
+    const rough = [[15,33],[442,13],[474,771],[41,758]]
+    const {matched,fitted} = refine(image,rough)
+    assert.equal(matched,4)
+    assert.deepEqual(measure(image,fitted),measure(image))
+    image.data.fill(240)
+    assert.deepEqual(refine(image,rough),{matched:0,fitted:rough})
+  }
+})

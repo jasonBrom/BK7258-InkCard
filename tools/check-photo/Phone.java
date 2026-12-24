@@ -17,12 +17,18 @@ public final class Phone {
         ByteBuffer bytes = ByteBuffer.wrap(Files.readAllBytes(dir.resolve("input.rgba")));
         int[] argb = new int[bytes.remaining() / 4];
         for (int i = 0; i < argb.length; i++) argb[i] = Integer.rotateRight(bytes.getInt(), 8);
+        int[] reduced = new int[128*136];
+        for (int y=0; y<136; y++)
+            Halftone.quarters(Arrays.copyOfRange(argb, y*512, y*512+512), reduced, 128, y*128);
         try (var raw = new BufferedOutputStream(Files.newOutputStream(dir.resolve("phone.bkg")));
              var out = new BufferedOutputStream(Files.newOutputStream(dir.resolve("phone.mono")));
              var gray = new BufferedOutputStream(Files.newOutputStream(dir.resolve("phone.gray")));
+             var deep = new BufferedOutputStream(Files.newOutputStream(dir.resolve("phone.deep")));
+             var small = new BufferedOutputStream(Files.newOutputStream(dir.resolve("phone.super")));
              var luma = new BufferedOutputStream(Files.newOutputStream(dir.resolve("phone.luma")))) {
             for (int contrast = 50; contrast <= 200; contrast += 5) {
                 luma.write(Halftone.luma(argb, contrast));
+                small.write(Halftone.luma(reduced, contrast));
                 byte[] tones = Halftone.adjust(master, contrast);
                 for (int method = 1; method <= 4; method++) {
                     byte[] file = Halftone.pack(tones, method);
@@ -32,6 +38,7 @@ public final class Phone {
                         byte[] light = Halftone.unpack(file);
                         gray.write(Halftone.grayProof(light, 1));
                         gray.write(Halftone.grayProof(light, 2));
+                        deep.write(Halftone.grayProof(light, 3));
                     }
                     raw.write(file);
                     out.write(Halftone.preview(file));

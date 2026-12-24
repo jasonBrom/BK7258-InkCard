@@ -126,7 +126,8 @@ static void print_options(bool valid,bool tones)
         put(450,y,values[i],24,2,true);
         box(50,y+23,400,1);
     }
-    center(702,s->gray_fault?"已回到黑白显示":!s->frame_gray?"样式保留至关机":
+    center(702,s->gray_fault?"已回到黑白显示":
+        tones && valid && s->focus==2?"下长拨试 16 灰 · USB 供电":!s->frame_gray?"样式保留至关机":
         tones?"返回相册后四灰全刷":s->frame_gray==GRAY_SMOOTH?"单色图仅平滑边缘":"单色图保持黑白",22);
     hints("上下选择  中键切换","长按返回");
 }
@@ -181,7 +182,7 @@ static void album(void)
             if(style==FRAME_NEGATIVE)for(unsigned i=0;i<w*h/8;i++)fb[i]^=255;
             if(w<480)place_photo(x,y,w,h);
             /* A 1-bit source has no tonal data. Only anti-alias existing edges. */
-            if(gray_target && !tones && s->frame_gray==GRAY_SMOOTH)gray_target->painted=true;
+            if(gray_target && !gray_target->extra && !tones && s->frame_gray==GRAY_SMOOTH)gray_target->painted=true;
         }
         if(style==FRAME_PRINT){
             if(options)box(160,445,63,4);

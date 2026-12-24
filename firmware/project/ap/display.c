@@ -59,7 +59,7 @@ static ink_exposure_t exposure;
  * commits a role. Count actual stock activations, not timer ticks. */
 static unsigned glass_photo;
 /* No differential history exists while the glass carries a two-plane image. */
-static bool gray_glass,gray_fault;
+static bool gray_glass,gray_fault,gray_deep,gray_more;
 static uint32_t gray_high_crc,gray_low_crc;
 static unsigned stock_passes;
 enum { STOCK_PASS_LIMIT=96, STOCK_REST_MS=300000u };
@@ -191,7 +191,7 @@ static bool ready(bool driving,bool confirm)
         }
         uint32_t now=rtos_get_time();
         if((uint32_t)(now-start)>=15000u)return false;
-        if(wait_hook)wait_hook(now,driving);
+        if(wait_hook)wait_hook(now,driving && !gray_more);
         rtos_delay_milliseconds(hot?1u:3u);
     }
 }
@@ -845,38 +845,64 @@ uint32_t epd_idle_sync(uint32_t now)
 }
 
 #include "osp_gray.inc"
+#include "ink_gc16.h"
+_Static_assert((unsigned)GC16_BYTES==BADGE_FB_SIZE && (unsigned)GC16_LUT_BYTES==LUT_BYTES,"GC16 size");
 bool epd_gray_available(void){return !gray_fault;}
-/* A 4G update borrows both memories as intensity bits, rather than
- * old/new B/W frames. Isolate the volatile preset between cold starts.
- * No short LUT, idle mirror, settling pass or OTP write on this path. */
-bool epd_present_gray_poll(const uint8_t *high,const uint8_t *low,bool force,epd_idle_fn poll)
+/* Cold-started, volatile full-frame LUTs. Both memories are intensity
+ * selectors and cannot stand in for a subsequent B/W comparison.
+ * Do not change the gate, source or VCOM settings between gray modes. */
+static bool gray_session(const uint8_t *high,const uint8_t *low,ink_gc16_t *extra,
+                         bool force,epd_idle_fn poll)
 {
     full_completed=rapid_completed=continued_only=false;
     if(!high || !low || gray_fault || (blocked && board_level(PIN_EPD_BUSY)))return false;
     uint32_t hi=badge_crc32(high,BADGE_FB_SIZE),lo=badge_crc32(low,BADGE_FB_SIZE);
-    if(!force && gray_glass && hi==gray_high_crc && lo==gray_low_crc)return true;
-    uint32_t start=rtos_get_time(),drive=0,elapsed=0;
+    if(!extra && !force && gray_glass && !gray_deep &&
+       hi==gray_high_crc && lo==gray_low_crc)return true;
+    uint32_t start=rtos_get_time(),elapsed=0;
     blocked=false;
     wait_hook=poll;
     epd_service(start,true);
     synced=unchecked=base_pending=repair.armed=picture_outstanding=false;
-    gray_glass=true;
+    gray_glass=true;gray_deep=extra!=NULL;
     glass_photo=0;
-    /* Both memories will be overwritten, so no blank RAM prefill.
-     * Keep our portrait transform. 26h is inverted MSB, 24h inverted LSB. */
     static const uint8_t update[]={0,0};
-    bool ok=startup() && reg(0x3C,0) && position(screen) &&
-        command(0x32,osp_gray_ws,sizeof osp_gray_ws) &&
-        reg(0x03,OSP_GRAY_GATE) && command(0x04,osp_gray_source,sizeof osp_gray_source) &&
-        reg(0x2C,OSP_GRAY_VCOM) &&
-        transfer_plane(0x26,high,screen,false,UINT64_MAX) &&
-        transfer_plane(0x24,low,screen,false,UINT64_MAX) &&
-        activate(0xC0,false) && position(screen) && command(0x21,update,sizeof update);
-    if(ok){
-        drive=rtos_get_time();
-        ok=activate(0xC7,true);
-        elapsed=rtos_get_time()-drive;
+    bool ok=startup() && reg(0x3C,0);
+    unsigned completed=0,total=extra?GC16_N:1u;
+    for(unsigned pass=0;pass<total && ok;pass++){
+        uint8_t wave[GC16_LUT_BYTES];
+        if(extra)ink16_lut(wave,pass);
+        gray_more=pass+1<total; /* keep the render clock until the last pair */
+        ok=position(screen) && command(0x32,extra?wave:osp_gray_ws,sizeof osp_gray_ws);
+        if(!pass)ok=ok && reg(0x03,OSP_GRAY_GATE) &&
+            command(0x04,osp_gray_source,sizeof osp_gray_source) && reg(0x2C,OSP_GRAY_VCOM);
+        if(!ok)break;
+        if(extra){
+            /* 26h selects the high bit of this base-four digit. Each
+             * byte is sent completely before the scratch plane is reused. */
+            unsigned bit=ink16_shift(pass);
+            ink16_mask(extra,high,low,bit+1);
+            ok=transfer_plane(0x26,extra->mask,screen,false,0);
+            if(ok){
+                ink16_mask(extra,high,low,bit);
+                ok=transfer_plane(0x24,extra->mask,screen,false,0);
+            }
+        }else{
+            /* Factory 4G numbers its rows in the opposite direction. */
+            ok=transfer_plane(0x26,high,screen,false,UINT64_MAX) &&
+               transfer_plane(0x24,low,screen,false,UINT64_MAX);
+        }
+        ok=ok && activate(0xC0,false) && position(screen) && command(0x21,update,sizeof update);
+        if(!ok)break;
+        uint32_t drive=rtos_get_time();
+        ok=activate(0xC7,true); /* one BUSY rise and confirmed fall per pair */
+        uint32_t dt=rtos_get_time()-drive;
+        elapsed+=dt;
+        if(ok)completed++;
+        if(extra)BK_LOGI("ink","EP16PASS=%u,%u,%u,%u\r\n",pass,
+                          (unsigned)ink16_shift(pass),(unsigned)dt,(unsigned)ok);
     }
+    gray_more=false;
     if(ok){
         gray_high_crc=hi;gray_low_crc=lo;
         needs_clean=false;erased_total=0;fast_play=false;
@@ -888,10 +914,26 @@ bool epd_present_gray_poll(const uint8_t *high,const uint8_t *low,bool force,epd
     }
     shutdown_panel(ok);
     wait_hook=NULL;
-    BK_LOGI("ink","EP4=%u,%08x,%08x,%u,%u,%u\r\n",(unsigned)start,(unsigned)hi,
-            (unsigned)lo,(unsigned)elapsed,(unsigned)(rtos_get_time()-start),(unsigned)ok);
-    (void)elapsed;
+    if(extra){
+        BK_LOGI("ink","EP16=%u,%08x,%08x,%08x,%u,%u,%u,%u\r\n",
+            (unsigned)start,(unsigned)hi,(unsigned)lo,
+            (unsigned)badge_crc32(extra->fine,sizeof extra->fine),completed,
+            (unsigned)elapsed,(unsigned)(rtos_get_time()-start),(unsigned)ok);
+    }else{
+        BK_LOGI("ink","EP4=%u,%08x,%08x,%u,%u,%u\r\n",(unsigned)start,(unsigned)hi,
+                (unsigned)lo,(unsigned)elapsed,(unsigned)(rtos_get_time()-start),(unsigned)ok);
+    }
+    (void)elapsed;(void)completed;
     return ok;
+}
+bool epd_present_gray_poll(const uint8_t *high,const uint8_t *low,bool force,epd_idle_fn poll)
+{
+    return gray_session(high,low,NULL,force,poll);
+}
+bool epd_present_gc16_poll(const uint8_t *high,const uint8_t *low,ink_gc16_t *extra,epd_idle_fn poll)
+{
+    if(!extra || board_level(PIN_USB_PRESENT_N))return false;
+    return gray_session(high,low,extra,true,poll);
 }
 
 bool epd_present(const uint8_t *pixels,unsigned policy)
@@ -1223,6 +1265,8 @@ done:
 bool epd_gray_available(void){return false;}
 bool epd_present_gray_poll(const uint8_t *high,const uint8_t *low,bool force,epd_idle_fn poll)
 {(void)high;(void)low;(void)force;(void)poll;return false;}
+bool epd_present_gc16_poll(const uint8_t *high,const uint8_t *low,struct ink_gc16 *extra,epd_idle_fn poll)
+{(void)high;(void)low;(void)extra;(void)poll;return false;}
 uint32_t epd_air_wait(uint32_t now){(void)now;return 0;}
 uint32_t epd_base_wait(uint32_t now){(void)now;return UINT32_MAX;}
 bool epd_base_poll(uint32_t now,bool allow,epd_idle_fn poll)

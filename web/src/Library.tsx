@@ -5,7 +5,7 @@ import {BitmapView} from './BitmapView'
 import {Box,Choose,HomeCheck,InfoLink,Popup,Row} from './ui'
 import {fileName,u16,check,Type,decoder,LIMIT} from './protocol'
 import {useCard,errorText} from './session'
-import {makePrint,readPrint,reprint,raster,methods,papers,styles,grayModes,grayProof,type Method} from './print'
+import {makePrint,readPrint,reprint,raster,methods,papers,styles,grayModes,proofModes,grayProof,type Method} from './print'
 import {drawBits,humanSize,picture,makeJacket,makePhoto,validate} from './media'
 import {occupied,useStorage,firstFree,Storage} from './storage'
 import {png} from './panel'
@@ -74,19 +74,19 @@ function EnlargedPrint({art}:{art:Bitmap}){
   const shown=useMemo(()=>canPreview&&level&&art.tones?
     {w:art.w,h:art.h,pixels:grayProof(art.tones,level)}:art,[art,level,canPreview])
   return <>
-    {canPreview&&<div className="mt-3 grid grid-cols-3 gap-1" role="group" aria-label="本地灰阶预览">
-      {grayModes.map((label,i)=><button type="button" key={i} aria-pressed={level===i}
+    {canPreview&&<div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-1" role="group" aria-label="本地灰阶预览">
+      {proofModes.map((label,i)=><button type="button" key={i} aria-pressed={level===i}
         className={'btn btn-sm min-h-10 px-1 '+(level===i?'btn-neutral':'btn-outline')}
         onClick={()=>choose(i)}>{label}</button>)}
     </div>}
     <div className="mt-3 grid place-items-center bg-base-200 p-2 zoomPaper">
-      <BitmapView art={shown} alt={'放大的'+grayModes[canPreview?level:0]+'相片'}/>
+      <BitmapView art={shown} alt={'放大的'+proofModes[canPreview?level:0]+'相片'}/>
     </div>
-    {canPreview&&<p className="mt-3 text-sm">满屏预览，切换只影响本窗口。四灰在卡片上需要全刷，实际灰度以屏幕为准。</p>}
+    {canPreview&&<p className="mt-3 text-sm">{level===3?'本机模拟 16 级亮度，卡片实际能区分的层次需看实屏。':'满屏预览，切换只影响本窗口。四灰在卡片上需要全刷，实际灰度以屏幕为准。'}</p>}
   </>
 }
 function Gallery({store:s}:{store:Storage}){
-  const {dev,action,run,busy,setPicture,previewing,a,notice}=useCard()
+  const {dev,action,trial16,run,busy,setPicture,previewing,a,notice}=useCard()
   const [source,select]=useState<File|(Bitmap&{name:string})>(),[art,preview]=useState<Bitmap>()
   const readyImage=source instanceof File
   const adjustable=readyImage||!!source?.tones
@@ -101,9 +101,9 @@ function Gallery({store:s}:{store:Storage}){
   const packed=editable&&a.canPrint&&(!source||adjustable)
   const [frame,changeFrame]=useState(a.frameStyle)
   const [toneChoice,chooseTone]=useState(a.frameTone)
-  const [gray,chooseGray]=useState(a.frameGray)
+  const [gray,chooseGray]=useState(a.frameGray===3?0:a.frameGray)
   useEffect(()=>{
-    changeFrame(a.frameStyle);chooseTone(a.frameTone);chooseGray(a.frameGray)
+    changeFrame(a.frameStyle);chooseTone(a.frameTone);if(a.frameGray!==3)chooseGray(a.frameGray)
   },[dev,a.frameStyle,a.frameTone,a.frameGray,a.canGray])
   const printReady=a.page===1&&[0,2,41].includes(a.view)
   function openMaster(item:Bitmap,name:string){
@@ -153,7 +153,7 @@ function Gallery({store:s}:{store:Storage}){
       const item=readPrint(b,display?methods[a.frameTone-1]:undefined)
       if(display){
         const c=document.createElement('canvas')
-        drawBits(c,a.frameGray&&item.tones?grayProof(item.tones,a.frameGray):item.pixels,item.w,item.h)
+        drawBits(c,a.frameGray&&a.frameGray<3&&item.tones?grayProof(item.tones,a.frameGray):item.pixels,item.w,item.h)
         await dev.action(11,i)
         if(a.frameStyle===0)setPicture({url:c.toDataURL(),index:2+ids.indexOf(i),epoch:a.epoch})
         return '已切换到指定图片，可在总览查看示意'
@@ -227,11 +227,17 @@ function Gallery({store:s}:{store:Storage}){
         '使用 BKG4、JPG 或 PNG，应用时会全刷。':
         '切换效果适用于 BKG4 和 PHOTOS 目录里的 JPG、PNG。内置图和 BKG1 可换版式。应用后停止轮播，原文件保留。'}</p>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <span className="text-sm">当前　{styles[a.frameStyle]} / {a.frameGray?grayModes[a.frameGray]:papers[a.frameTone]}
+        <span className="text-sm">当前　{styles[a.frameStyle]} / {a.frameGray?proofModes[a.frameGray]:papers[a.frameTone]}
           {a.view===2&&a.page===1&&!!a.frameGray&&!a.grayShown&&' · 上一帧黑白'}</span>
         {printReady?<button className="btn btn-sm btn-neutral min-h-10" disabled={!!busy} onClick={()=>gray&&a.canGray?action(23,16|(frame<<2)|gray):action(21,(frame<<4)|toneChoice)}><Monitor/>应用到画框</button>
           :<button className="btn btn-sm btn-neutral min-h-10" disabled={!!busy||a.running} onClick={()=>action(1)}>先打开相框<ArrowRight/></button>}
       </div>
+      {a.can16&&!previewing&&printReady&&a.photo>=2&&a.photo<a.photos&&a.frameGray!==3&&
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-base-content/20 pt-3">
+          <span className="text-sm">{a.usb?'仅当前照片 · 使用已应用的版式':'接上 USB 电源再试'}</span>
+          <button className="btn btn-sm min-h-10 btn-outline" disabled={!!busy||!a.usb}
+            onClick={trial16}>试一次 16 灰</button>
+        </div>}
     </Box>}
     <Box heading="TF 相册" className="col-span-full" kicker={ids.length+' / 100'} action={s.refetch}>
       <div className="grid gap-6 md:grid-cols-[minmax(0,1.65fr)_minmax(300px,1fr)]">

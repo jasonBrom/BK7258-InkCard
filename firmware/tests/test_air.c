@@ -81,6 +81,8 @@ energy_stats_t energy_stats(void){return (energy_stats_t){0};}
 uint64_t epd_drive_ms(uint32_t *activations){*activations=paints;return paints*800u;}
 bool epd_last_full(void){return false;}
 bool epd_gray_available(void){return true;}
+bool epd_present_gc16_poll(const uint8_t *h,const uint8_t *l,struct ink_gc16 *e,epd_idle_fn fn)
+{(void)h;(void)l;(void)e;(void)fn;assert(!"unexpected GC16 air page");return false;}
 bool epd_present_gray_poll(const uint8_t *h,const uint8_t *l,bool force,epd_idle_fn fn)
 {(void)h;(void)l;(void)force;(void)fn;assert(!"unexpected gray air page");return false;}
 uint32_t epd_base_wait(uint32_t now){(void)now;return UINT32_MAX;}

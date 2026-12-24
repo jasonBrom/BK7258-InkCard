@@ -7,13 +7,13 @@ import {BookEntry,Jacket,check,fileName,LIMIT,MAX_ORIGINAL,Original,originalType
 import {humanSize,validate} from './media'
 import {Storage} from './storage'
 import {Story} from './Story'
-import {grayModes} from './print'
+import {grayModes,proofModes} from './print'
 
 const accepts=suffixes.map(s=>'.'+s.toLowerCase()).concat('.htm','.xhtml','.prc','.markdown').join(',')
 type Pick={type:Original,name:string,source:File|Uint8Array}
 const group=6
 export function Books({store:s}:{store:Storage}){
-  const {a,dev,previewing,busy,run,action,setPicture}=useCard()
+  const {a,dev,previewing,busy,run,action,trial16,setPicture}=useCard()
   const [pick,choose]=useState<Pick>()
   const [rows,show]=useState<BookEntry[]>([]),[error,fail]=useState('')
   const [page,setPage]=useState(0),[loading,wait]=useState(false)
@@ -156,13 +156,15 @@ export function Books({store:s}:{store:Storage}){
         {!!a.chapters&&<Row name="章节">{a.chapters}</Row>}
         <progress className="progress" value={a.bookPage} max={a.bookPages}/></>}
       {a.grayCover&&<div className="my-4">
-        <Row name="卡片书封">{grayModes[a.bookGray]}{a.bookGray&&!a.grayShown?' · 上一帧黑白':''}</Row>
+        <Row name="卡片书封">{proofModes[a.bookGray]}{a.bookGray&&!a.grayShown?' · 上一帧黑白':''}</Row>
         <div className="mt-2 grid grid-cols-3 gap-1" role="group" aria-label="书封灰阶">
           {grayModes.map((label,i)=><button key={i} type="button" disabled={!!busy}
             className={'btn btn-sm min-h-10 px-1 '+(i===a.bookGray?'btn-neutral':'btn-outline')}
             aria-pressed={i===a.bookGray} onClick={()=>action(23,i)}>{label}</button>)}
         </div>
         <p className="mt-2 text-sm">灰阶封面会全刷。目录与正文仍用黑白显示。</p>
+        {a.can16&&!previewing&&a.bookGray!==3&&<button className="btn btn-outline btn-sm mt-3 min-h-10"
+          disabled={!!busy||!a.usb} onClick={trial16}>{a.usb?'封面试一次 16 灰':'16 灰需要 USB 供电'}</button>}
       </div>}
       {previewing?<p>连接卡片后可按需读取封面，点书名直接在卡片上阅读。</p>:
       <div className="actions">

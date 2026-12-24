@@ -60,12 +60,12 @@ try{
   await button('放大相片预览').click()
   await p.getByRole('img',{name:'放大的黑白相片'}).waitFor()
   const localGray=p.getByRole('group',{name:'本地灰阶预览'})
-  for(const [label,width] of [['纯四灰',1380],['平滑四灰',320],['黑白',1380]]){
+  for(const [label,width] of [['纯四灰',1380],['平滑四灰',320],['实验 16 灰',390],['实验 16 灰',320],['黑白',1380]]){
     await p.setViewportSize({width,height:width<400?665:960})
     await button(label,localGray).click()
     await p.getByRole('img',{name:'放大的'+label+'相片'}).waitFor()
     assert(await localGray.evaluate(e=>e.scrollWidth<=e.clientWidth+1))
-    if(label!=='黑白')await shot('proof-'+width)
+    if(label!=='黑白')await shot('proof-'+(label.includes('16')?'16-':'')+width)
   }
   await confirm('关闭')
   await button('对比效果').click()

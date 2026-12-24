@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync,closeSync,openSync,writeFileSync,writeSync} from 'node:fs'
 import {join} from 'node:path'
-import {luminance,readPrint,reprint,makePrint,methods,raster,grayProof} from '../../web/src/print.ts'
+import {luminance,quarters,readPrint,reprint,makePrint,methods,raster,grayProof} from '../../web/src/print.ts'
 
 const dir=process.argv[2]
 const img=readFileSync(join(dir,'IMG001.BIN'))
@@ -15,13 +15,17 @@ const values:Uint8Array[]=[]
 const raw=openSync(join(dir,'web.bkg'),'w')
 const out=openSync(join(dir,'web.mono'),'w')
 const gray=openSync(join(dir,'web.gray'),'w')
+const deep=openSync(join(dir,'web.deep'),'w')
+const small=openSync(join(dir,'web.super'),'w')
 try {
   for(let contrast=50;contrast<=200;contrast+=5){
     values.push(luminance(rgba,contrast/100))
+    assert.equal(writeSync(small,quarters(rgba,128,136,contrast/100)),128*136)
     for(const method of methods){
       const dst=reprint(initial,contrast/100,method,true)
       const packed=makePrint(dst.tones!,method)
       if(contrast===100&&method===methods[0])assert.ok(img.equals(packed))
+      if(method===methods[0])assert.equal(writeSync(deep,grayProof(dst.tones!,3)),192000)
       if(method===methods[0])for(const level of [1,2])
         assert.equal(writeSync(gray,grayProof(dst.tones!,level)),96000)
       assert.equal(writeSync(out,dst.pixels),48000)
@@ -34,4 +38,6 @@ try {
   closeSync(raw)
   closeSync(out)
   closeSync(gray)
+  closeSync(deep)
+  closeSync(small)
 }

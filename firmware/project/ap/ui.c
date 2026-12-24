@@ -814,7 +814,7 @@ static void connection(void)
         row(433,"TF 卡",!(s->status&8)?"未插卡":card_no_reply()?"卡未响应":s->tf==0?"日志正常":s->tf<0?"待写入":"写入异常");
         row(509,"小智助手",s->bridge?"语音桥":"官网直连");
         row(585,s->player_ip[0]?"点歌地址":"无线网络",s->player_ip[0]?s->player_ip:wifi_name());
-        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.25",24,true);
+        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.26",24,true);
         hints("按下查看六轴","下拨测麦克风");
     } else if(s->view==MIC_CHECK){
         const mic_meter_t *m=&s->meter;
@@ -879,6 +879,20 @@ void ui_render(uint8_t *frame,const model_t *m)
     if(s->view==ASSIST_PREFS){assistant_options();return;}
     if(s->view==DISPLAY_OPTIONS || s->view==KEY_GUIDE){display_options();return;}
     if(s->view==SPEED_PROMPT){speed_dialog();return;}
+    if(s->view==GRAY_PROMPT){
+        header("实验灰阶");
+        center(155,s->page==BOOK_PAGE?"封面  /  16 灰":"相册  /  16 灰",38);
+        center(235,"仅显示一次  ·  不改变日常设置",24);
+        rule(292);
+        center(354,"使用非原厂波形",28);
+        center(411,"可能产生残影或损伤屏幕",24);
+        center(466,"请在常温下短时体验",24);
+        center(526,"多次全刷，请保持 USB 连接",24);
+        rule(590);
+        center(654,s->note?s->note:"确认接受风险后按中键",24);
+        hints(s->note?"接通供电后再确认":"中键 同意并开始","长按取消");
+        return;
+    }
     switch(s->page){
     case HUB_PAGE: launcher();break;
     case GAME_PAGE:games();break;
@@ -896,13 +910,20 @@ void ui_render(uint8_t *frame,const model_t *m)
  * when decoding falls back to the paper title or an error page. */
 uint8_t *ui_render_panel(uint8_t *frame,const model_t *m)
 {
+    bool deep=m->gc16_request && (m->status&1u);
     bool print=m->page==CARD_PAGE && m->view==ALBUM && !m->auto_photo &&
-        m->frame_gray && (m->photo>=2 || m->frame_gray==GRAY_SMOOTH);
+        (deep?m->photo>=2:m->frame_gray && (m->photo>=2 || m->frame_gray==GRAY_SMOOTH));
     bool jacket=m->page==BOOK_PAGE && (m->view==ROOT || m->view==BOOK_INFO) &&
-        m->cover_mode>=COVER_PURE;
+        (deep || m->cover_mode>=COVER_PURE);
     gray_job_t *job=NULL;
     if((print || jacket) && !m->quick_pages && !m->music && !m->gray_fault){
-        job=print_alloc(sizeof *job);
+        if(deep){
+            gray16_job_t *full=print_alloc(sizeof *full);
+            if(full){job=&full->base;job->extra=&full->extra;}
+        }else{
+            job=print_alloc(sizeof *job);
+            if(job)job->extra=NULL;
+        }
         if(job){job->painted=false;job->left=job->top=job->w=job->h=0;}
     }
     gray_target=job;
@@ -912,6 +933,10 @@ uint8_t *ui_render_panel(uint8_t *frame,const model_t *m)
     if(!job->painted){print_free(job);return NULL;}
     gray_finish(job,frame);
     return job->low;
+}
+struct ink_gc16 *ui_gc16_plane(uint8_t *low)
+{
+    return gray_extra((gray_job_t *)low);
 }
 void ui_release_plane(uint8_t *low)
 {

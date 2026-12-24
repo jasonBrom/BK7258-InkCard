@@ -5,9 +5,17 @@ import base64
 import json
 from pathlib import Path
 
+from gray_card import make_card
+
 TOOLS = Path(__file__).resolve().parent
 FILES = TOOLS.parent / "docs" / "assets" / "print"
 FRAMES = (
+    ("425/lighthouse_soft4", "426/lighthouse16"),
+    ("425/info_soft4", "426/info16"),
+    ("425/print_soft4", "426/print16"),
+    ("426/levels4", "426/levels16"),
+    ("426/levels_soft4", "426/levels16"),
+    ("426/center16", "426/levels16"),
     ("425/lighthouse", "425/lighthouse_pure4"),
     ("425/lighthouse_pure4", "425/lighthouse_soft4"),
     ("423/lighthouse_info", "425/info_soft4"),
@@ -28,8 +36,8 @@ def image(name: str) -> str:
     data = (FILES / (name + ".png")).read_bytes()
     if not (data[:8] == bytes.fromhex("89504e470d0a1a0a")
             and data[12:24] == bytes.fromhex("49484452000001e000000320")
-            and data[24:26] in (b"\x01\0", b"\x02\0")):
-        raise ValueError(f"Expected a 480x800 1- or 2-bit frame at {name}")
+            and data[24:26] in (b"\x01\0", b"\x02\0", b"\x04\0")):
+        raise ValueError(f"Expected a 480x800 1-, 2- or 4-bit frame at {name}")
     return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
 
 
@@ -38,10 +46,21 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     output = parser.parse_args().output
     template = (TOOLS / "print_view.html").read_text(encoding="utf8")
-    marker = "/*DATA*/[]"
-    if template.count(marker) != 1:
-        raise ValueError("Data insertion point missing")
-    content = template.replace(marker, json.dumps([[image(p) for p in pair] for pair in FRAMES]))
+    # Multiple comparisons share the same byte-exact framebuffer.
+    names = list(dict.fromkeys(p for pair in FRAMES for p in pair))
+    packed = {
+        'frames': [image(p) for p in names],
+        'pairs': [[names.index(p) for p in pair] for pair in FRAMES],
+        'target': base64.b64encode(make_card()).decode('ascii'),
+    }
+    content = template
+    for marker, body in (
+        ('/*DATA*/{}', json.dumps(packed, separators=(',', ':'))),
+        ('/*METER*/', (TOOLS / 'print_view.meter.mjs').read_text(encoding='utf8')),
+    ):
+        if content.count(marker) != 1:
+            raise ValueError(f'Missing unique marker {marker}')
+        content = content.replace(marker, body)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(content, encoding="utf-8", newline="\n")
 

@@ -4,14 +4,32 @@
  * storage is in one short-lived PSRAM allocation on the rendering task. */
 #include "photo_raster.h"
 #include "jacket_tone.h"
+#include "ink_gc16.h"
 enum { GRAY_WIDTH=480, GRAY_HEIGHT=800, GRAY_PITCH=60 };
 typedef struct {
     uint8_t low[GRAY_HEIGHT*GRAY_PITCH]; /* first member, returned to caller */
     int16_t err[2][GRAY_WIDTH+2];
     uint8_t light[3][GRAY_WIDTH],raw[GRAY_WIDTH];
-    unsigned left,top,w,h;
+    ink_gc16_t *extra; /* explicit, non-null only in the extended allocation */
+    uint16_t left,top,w,h;
     bool painted;
 } gray_job_t;
+typedef struct {
+    gray_job_t base;
+    ink_gc16_t extra;
+} gray16_job_t;
+_Static_assert(GC16_BYTES==GRAY_HEIGHT*GRAY_PITCH,"gc16 geometry");
+static inline ink_gc16_t *gray_extra(gray_job_t *g)
+{
+    return g?g->extra:NULL;
+}
+/* Adapt the 2 x 2 sampling idea from jrymk/epepd EpSSAA4x. Keep
+ * 8-bit luminance until the last division, without allocating a
+ * double-size display. Native-size sources still use edge coverage. */
+static inline unsigned gray_four(unsigned a,unsigned b,unsigned c,unsigned d)
+{
+    return (a+b+c+d+2u)>>2;
+}
 
 static inline unsigned gray_gap(unsigned a,unsigned b){return a>b?a-b:b-a;}
 /* Pixel coverage at a diagonal step. The far sides must agree with
@@ -28,7 +46,8 @@ static inline unsigned gray_edge(const uint8_t *u,const uint8_t *m,const uint8_t
     unsigned b=*front;
     if(gray_gap(c,b)<96 || gray_gap(c,*back)>38 || (a<c)!=(b<c))return c;
     if(gray_gap(front[-dx],c)>64 && gray_gap(back[dx],c)>64)return c;
-    return (6*c+a+b+4)>>3;
+    /* One of four quarter-pixel samples lies across this edge. */
+    return gray_four(c,c,c,(a+b)/2);
 }
 static inline unsigned gray_step(unsigned v){return (v+42)/85;}
 /* Smooth mode diffuses only the residual inside ONE of the three
@@ -56,6 +75,16 @@ static inline void gray_read(uint8_t *out,const photo_source_t *p,const jacket_s
 {
     /* Decoder cache is low nibble first, continuous across odd-width
      * rows. BKG4 is high nibble first. Never reinterpret one as the other. */
+    unsigned sw=book?book->sw:p->w,sh=book?book->sh:p->h;
+    if(sw==w*2 && sh==h*2){
+        for(unsigned x=0;x<w;x++){
+            unsigned l=x*2,t=y*2;
+            out[x]=(uint8_t)gray_four(
+                gray_sample(p,book,l,t),gray_sample(p,book,l+1,t),
+                gray_sample(p,book,l,t+1),gray_sample(p,book,l+1,t+1));
+        }
+        return;
+    }
     if(book && w<=book->sw && h<=book->sh){jacket_sample(out,book,y);return;}
     if(!book && p->w==w && p->h==h){
         if(p->depth==8)memcpy(out,p->bits+y*w,w);
@@ -65,7 +94,6 @@ static inline void gray_read(uint8_t *out,const photo_source_t *p,const jacket_s
     }else if(!book && p->w>=w && p->h>=h){
         for(unsigned x=0;x<w;x++)out[x]=(uint8_t)photo_area(*p,x,y,w,h);
     }else{
-        unsigned sw=book?book->sw:p->w,sh=book?book->sh:p->h;
         unsigned v=gray_coord(y,sh,h),i=v>>8,j=photo_min(i+1,sh-1),b=v&255;
         for(unsigned x=0;x<w;x++){
             unsigned u=gray_coord(x,sw,w),s=u>>8,t=photo_min(s+1,sw-1),a=u&255;
@@ -118,6 +146,8 @@ static inline bool gray_image(gray_job_t *g,uint8_t *high,unsigned left,unsigned
     g->left=left;g->top=top;g->w=w;g->h=h;
     memset(g->err,0,sizeof g->err);
     memset(g->low,255,sizeof g->low);
+    ink_gc16_t *extra=gray_extra(g);
+    if(extra)memset(extra->fine,255,sizeof extra->fine);
     gray_row(g->raw,g->light[0],p,book,w,h,0);
     for(unsigned y=0;y<h;y++){
         unsigned offset=(top+y)*GRAY_PITCH;
@@ -132,8 +162,18 @@ static inline bool gray_image(gray_job_t *g,uint8_t *high,unsigned left,unsigned
         for(unsigned j=0;j<w;j++){
             unsigned x=dir>0?j:w-1-j;
             unsigned v=x && x+1<w && y && y+1<h?gray_edge(u+x,m+x,d+x):m[x];
-            unsigned level=smooth && v==m[x]?gray_mix(v,row+x,below+x,dir,&phase):gray_step(v);
-            if(negative)level=3-level;
+            unsigned level;
+            if(extra){
+                /* No dot pattern is added on the temporal path. */
+                unsigned index=(v+8u)/17u;
+                if(negative)index=15-index;
+                gray_bit(extra->fine[0]+offset,x+left,index&2);
+                gray_bit(extra->fine[1]+offset,x+left,index&1);
+                level=index>>2;
+            }else{
+                level=smooth && v==m[x]?gray_mix(v,row+x,below+x,dir,&phase):gray_step(v);
+                if(negative)level=3-level;
+            }
             gray_bit(high+offset,x+left,level&2);
             gray_bit(g->low+offset,x+left,level&1);
         }
@@ -141,31 +181,43 @@ static inline bool gray_image(gray_job_t *g,uint8_t *high,unsigned left,unsigned
     g->painted=true;
     return true;
 }
+/* Preserve every artwork bit, even when both visible ends lie in one byte. */
+static inline void gray_outside(uint8_t *dst,const uint8_t *row,bool inside,unsigned left,unsigned right)
+{
+    if(!inside)memcpy(dst,row,GRAY_PITCH);
+    else{
+        memcpy(dst,row,left/8);
+        unsigned end=(right+7)/8;
+        memcpy(dst+end,row+end,GRAY_PITCH-end);
+        unsigned a=left&7,b=right&7;
+        if(a){
+            unsigned i=left/8,mask=255u>>(a);
+            dst[i]=(uint8_t)((dst[i]&mask)|(row[i]&~mask));
+        }
+        if(b){
+            unsigned i=right/8,mask=255u>>b;
+            dst[i]=(uint8_t)((dst[i]&~mask)|(row[i]&mask));
+        }
+    }
+}
 /* Build the low plane of the surrounding UI *after* titles and borders.
  * Use only the high plane as input. No read/modify feedback or crossing
  * into the cover. This also smooths diagonal artwork in mono prints. */
 static inline void gray_finish(gray_job_t *g,const uint8_t *high)
 {
+    ink_gc16_t *extra=gray_extra(g);
     unsigned right=g->left+g->w,bottom=g->top+g->h;
     for(unsigned y=0;y<GRAY_HEIGHT;y++){
         unsigned offset=y*GRAY_PITCH;
         const uint8_t *row=high+offset;
         uint8_t *low=g->low+offset;
         bool inside=g->w && y>=g->top && y<bottom;
-        if(!inside)memcpy(low,row,GRAY_PITCH);
-        else{
-            memcpy(low,row,g->left/8);
-            unsigned end=(right+7)/8;
-            memcpy(low+end,row+end,GRAY_PITCH-end);
-            unsigned a=g->left&7,b=right&7;
-            if(a){
-                unsigned i=g->left/8,mask=255u>>(a);
-                low[i]=(uint8_t)((low[i]&mask)|(row[i]&~mask));
-            }
-            if(b){
-                unsigned i=right/8,mask=255u>>b;
-                low[i]=(uint8_t)((low[i]&~mask)|(row[i]&mask));
-            }
+        gray_outside(low,row,inside,g->left,right);
+        /* Three same-colour subpixels keep their source bits. A changed
+         * second plane therefore encodes 4/15 or 11/15 at UI diagonals. */
+        if(extra){
+            gray_outside(extra->fine[0]+offset,row,inside,g->left,right);
+            gray_outside(extra->fine[1]+offset,row,inside,g->left,right);
         }
         if(!y || y+1==GRAY_HEIGHT)continue;
         bool edge=g->w && y+1>=g->top && y<=bottom;

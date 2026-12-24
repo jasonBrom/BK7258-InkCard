@@ -73,13 +73,14 @@ final class Library {
                 TextView[] examples=new Proof(a).layouts(frame,this::editFrame);
                 TextView summary=a.label(frame,"",8);
                 a.btn(frame,"调整画框",true,()->editFrame(-1));
+                grayTrial(frame,false);
                 a.label(frame,a.state.canGray()?"BKG4、JPG 和 PNG 能显示四灰。内置图和 BKG1 用平滑四灰时只处理边缘。":
                     "可调图和 PHOTOS 目录下的 JPG、PNG 可以切换处理方式。固定黑白图只改变版式。",8);
                 a.refresh(()->{
                     Air now=a.state;
                     if(now.canPrint()){
                         int index=u(now.raw,133);
-                        String effect=now.frameGray()==0?Halftone.METHOD[u(now.raw,134)]:Halftone.GRAY[now.frameGray()];
+                        String effect=now.frameGray()==0?Halftone.METHOD[u(now.raw,134)]:Halftone.PROOFS[now.frameGray()];
                         if(now.page==1&&now.view==2&&now.frameGray()!=0&&!now.grayShown())effect+=" · 上一帧黑白";
                         summary.setText(Halftone.STYLE[index]+"    /    "+effect);
                         for(int i=0;i<examples.length;i++){
@@ -435,16 +436,17 @@ final class Library {
                     Air now=a.state;
                     if(!now.grayCover())return;
                     new AlertDialog.Builder(a).setTitle("封面灰阶 · 全刷")
-                        .setSingleChoiceItems(Halftone.GRAY,now.bookGray(),(dialog,which)->{
+                        .setSingleChoiceItems(Halftone.GRAY,now.bookGray()==3?-1:now.bookGray(),(dialog,which)->{
                             dialog.dismiss();
                             if(a.front&&!a.busy&&a.state.grayCover())a.command(23,which);
                         }).setNegativeButton("取消",null).show();
                 });
                 docs.addView(levels,a.fill(9));
+                grayTrial(docs,true);
                 a.refresh(()->{
                     Air now=a.state;
                     levels.setVisibility(now.grayCover()?View.VISIBLE:View.GONE);
-                    levels.setText("封面灰阶  /  "+Halftone.GRAY[now.bookGray()]);
+                    levels.setText("封面灰阶  /  "+Halftone.PROOFS[now.bookGray()]);
                 });
             }
         }
@@ -523,12 +525,22 @@ final class Library {
         float factor=crop&&!cover?Math.max(sx,sy):Math.min(sx,sy);
         int w=Math.max(1,Math.round(source.getWidth()*factor)),h=Math.max(1,Math.round(source.getHeight()*factor));
         if(cover){ww=w;hh=h;}
-        Bitmap out=Bitmap.createBitmap(ww,hh,Bitmap.Config.ARGB_8888);
+        int k=source.getWidth()>=2*w&&source.getHeight()>=2*h?2:1;
+        Bitmap out=Bitmap.createBitmap(ww*k,hh*k,Bitmap.Config.ARGB_8888);
         Canvas canvas=new Canvas(out);canvas.drawColor(Color.WHITE);
         int x=Math.round((ww-w)/2f),y=Math.round((hh-h)/2f);
-        canvas.drawBitmap(source,null,new Rect(x,y,x+w,y+h),new Paint(Paint.FILTER_BITMAP_FLAG));
+        canvas.drawBitmap(source,null,new Rect(k*x,k*y,k*(x+w),k*(y+h)),new Paint(Paint.FILTER_BITMAP_FLAG));
         source.recycle();
-        int[] argb=new int[ww*hh];out.getPixels(argb,0,ww,0,0,ww,hh);out.recycle();
+        int[] argb=new int[ww*hh];
+        if(k==1)out.getPixels(argb,0,ww,0,0,ww,hh);
+        else{
+            int[] pair=new int[4*ww];
+            for(int j=0;j<hh;j++){
+                out.getPixels(pair,0,2*ww,0,2*j,2*ww,2);
+                Halftone.quarters(pair,argb,ww,j*ww);
+            }
+        }
+        out.recycle();
         return new Picture(ww,hh,argb);
     }
     ImageView imageView(Art art,int h){
@@ -572,6 +584,41 @@ final class Library {
     ScrollView scrolling(LinearLayout ui){
         ScrollView pane=new ScrollView(a);pane.addView(ui);return pane;
     }
+    void grayTrial(LinearLayout pane,boolean book){
+        if(a.simulated||!a.state.can16())return;
+        TextView trial=a.action("试一次 16 灰",FG,SOFT,()->{
+            Air seen=a.state;
+            if(!a.needDevice()||!seen.trialReady())return;
+            Card card=a.device;
+            a.confirm("仅预览一次 16 灰",
+                (book?"当前封面":"当前照片")+"将使用实验波形多次全刷，可能产生残影或损伤屏幕。请在常温下保持 USB 供电，等画面稳定后再操作。不会改变日常设置。",
+                "接受风险并预览",()->{
+                    if(!a.front||a.busy||a.device!=card||!a.needDevice())return;
+                    a.run("正在显示 16 灰，请保持 USB 供电",()->{
+                        long start=android.os.SystemClock.elapsedRealtime();
+                        card.preview16(seen);
+                        long wait=6600-(android.os.SystemClock.elapsedRealtime()-start);
+                        if(wait>0)Thread.sleep(wait);
+                        return card.air();
+                    },last->{
+                        if(a.device!=card)return;
+                        a.sample(last,System.currentTimeMillis());a.refreshView.run();a.updateHeader();
+                        if(last.grayShown()&&(book?last.bookGray():last.frameGray())==3)
+                            a.tell("卡片已完成一次 16 灰刷新");
+                        else a.alert("未确认 16 灰显示","请确认原图保留了灰阶，勿连续重试。");
+                    });
+                });
+        });
+        pane.addView(trial,a.fill(9));
+        a.refresh(()->{
+            Air now=a.state;
+            boolean show=now.can16()&&(book?now.grayCover()&&now.bookGray()!=3:
+                now.printPage()&&u(now.raw,76)>=2&&u(now.raw,76)<u(now.raw,77)&&now.frameGray()!=3);
+            trial.setVisibility(show?View.VISIBLE:View.GONE);
+            trial.setEnabled(now.trialReady());
+            trial.setText(now.power?(book?"封面试一次 16 灰":"当前照片试一次 16 灰"):"16 灰需要 USB 供电");
+        });
+    }
     void editFrame(int chosen){
         Air air=a.state;
         if(!air.canPrint())return;
@@ -581,11 +628,11 @@ final class Library {
         }
         LinearLayout ui=editor();
         Spinner layout=picker(ui,"版式",Halftone.STYLE,chosen>=0?chosen:u(air.raw,133));
-        Spinner gray=air.canGray()?picker(ui,"屏幕灰阶",Halftone.GRAY,air.frameGray()):null;
+        Spinner gray=air.canGray()?picker(ui,"屏幕灰阶",Halftone.GRAY,air.frameGray()==3?0:air.frameGray()):null;
         Spinner mode=picker(ui,"黑白处理",Halftone.METHOD,u(air.raw,134));
         TextView note=a.label(ui,"应用后停止轮播，保留 TF 卡原图。",9);
         if(gray!=null){
-            mode.setEnabled(air.frameGray()==0);
+            mode.setEnabled(air.frameGray()==0||air.frameGray()==3);
             gray.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
                 public void onItemSelected(AdapterView<?> parent,View view,int index,long id){
                     mode.setEnabled(index==0);
@@ -643,8 +690,8 @@ final class Library {
             storage=picker(ui,"格式",new String[]{"可调 · BKG4 · 188 KiB","快速 · BKG1 · 47 KiB"},masterTones!=null&&a.state.canPrint()?0:1);
             storage.setEnabled(a.state.canPrint());
             if(a.state.canPrint()){
-                previewGray=picker(ui,"本地预览",Halftone.GRAY,0);
-                a.label(ui,"选「可调」可预览四灰。只影响本窗口，在卡片上到「相框样式」开启。",7);
+                previewGray=picker(ui,"本地预览",Halftone.PROOFS,0);
+                a.label(ui,"选「可调」可在本机预览四灰和 16 灰。预览用目标亮度，实际层次以屏幕为准。",7);
             }
             TextView caption=a.label(ui,"对比度  100%",6);
             contrast=new SeekBar(a);contrast.setMax(30);contrast.setProgress(10);
@@ -791,8 +838,8 @@ final class Library {
                     a.main.post(()->{
                         if(!visible||a.destroyed||id!=request){bitmap.recycle();return;}
                         preview.setImageBitmap(bitmap);fileBytes=encoded;sourceTones=master;
-                        preview.setContentDescription("本地预览 · "+Halftone.GRAY[level]);
-                        status.setText(Halftone.GRAY[level]+"  /  480 × 800  /  "+size(encoded.length));ready(true);
+                        preview.setContentDescription("本地预览 · "+Halftone.PROOFS[level]);
+                        status.setText(Halftone.PROOFS[level]+"  /  480 × 800  /  "+size(encoded.length));ready(true);
                     });
                 }catch(Exception e){
                     a.main.post(()->{if(visible&&id==request&&!a.destroyed)status.setText(a.reason(e));});

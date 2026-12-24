@@ -81,7 +81,12 @@ export function parseSnapshot(a:Uint8Array) {
   const n=(x:number)=>u32(a,x), s=(x:number)=>n(x)|0
   const packed=!!(a[135]&1)&&a[133]<4&&a[134]<5
   const fg=(a[135]>>2)&3,bg=(a[135]>>4)&3
-  const canGray=packed&&!!(a[135]&2)&&fg<3&&bg<3
+  // Mode 3 is the completed one-shot display, never a preference.
+  // Older firmware and reserved/malformed flags stay conservative.
+  const gc16=n(4)>=0x4001a&&!!(a[135]&128)&&(
+    (fg===3&&bg<3&&a[64]===1&&a[65]===2)||
+    (bg===3&&fg<3&&a[64]===3&&!!(a[135]&64)))
+  const canGray=packed&&!!(a[135]&2)&&((fg<3&&bg<3)||gc16)
   const flags=n(16),valid=(bit:number)=>!!(flags & (1<<bit)) && n(12)<20000
   const v=(bit:number,x:number,divisor=1)=>valid(bit)?s(x)/divisor:null
   check(n(4)>>>16===4 && a[64]<8, '需要山岚 4.x 显示固件')
@@ -98,7 +103,7 @@ export function parseSnapshot(a:Uint8Array) {
     bookCount:a[182],bookChoice:a[183],chapters:n(184),bookCRC:n(188),
     bookPage:n(112),bookPages:n(116),builtin:n(120),epoch:n(124),localHeight:s(128)/10,
     frameStyle:a[133],frameTone:a[134],canPrint:packed,
-    canGray,frameGray:canGray?fg:0,bookGray:canGray?bg:0,
+    canGray,can16:canGray&&n(4)>=0x4001a,frameGray:canGray?fg:0,bookGray:canGray?bg:0,
     grayCover:canGray&&a[64]===3&&!!(a[135]&64),grayShown:canGray&&!!(a[135]&128),
     model:{state:a[132],id:n(136),label:str(a.subarray(144,176)),complete:a[176],votes:a[177],best:a[178],classes:a[179],error:a[180]},
     paused:!!(flags&64),running:!!(flags&128),online:!!(flags&256),direct:!!(flags&8192),checkHeight:!!(flags&512),
@@ -106,6 +111,10 @@ export function parseSnapshot(a:Uint8Array) {
   }
 }
 export type Air=ReturnType<typeof parseSnapshot>
+export function trialReady(a:Air){
+  return a.can16&&a.usb&&a.frameGray!==3&&a.bookGray!==3&&(
+    a.grayCover||(a.page===1&&[0,2,41].includes(a.view)&&a.photo>=2&&a.photo<a.photos))
+}
 export function parseIdle(a:Uint8Array){
   check(a.length===192&&a[4]===1&&a[5]<3&&a[6]<2&&a[7]<2&&a[44]<5&&a[45]<2,'卡片未返回有效的休眠统计')
   const seconds=(u32(a,28)+u32(a,32)*4294967296)/1000
@@ -284,6 +293,16 @@ export class Controller {
     return parseJacket(bytes,list,entry)
   }
   async action(n:number,i=0){await this.send(packet(1,n,i))}
+  async preview16(seen:Air){
+    // Revalidate the still the user saw at confirmation. Never retry D1.
+    const now=await this.air()
+    check(trialReady(seen)&&trialReady(now)&&now.page===seen.page&&now.view===seen.view&&
+      now.epoch===seen.epoch&&now.uptime>=seen.uptime&&
+      (now.page===1?now.photo===seen.photo&&now.frameStyle===seen.frameStyle:
+        now.bookChoice===seen.bookChoice&&now.bookCRC===seen.bookCRC),
+      '卡片的画面或供电已变化，请重新确认')
+    await this.action(23,0x23)
+  }
   async idleStats(){return parseIdle(await this.send(packet(17)))}
   async consent(kind:number,values:number[]=[]){
     const q=kind<=4?packet(2,kind,kind<=2?values[0]:0):packet(11,kind-4)

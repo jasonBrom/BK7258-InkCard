@@ -13,7 +13,7 @@
 
 #define HISTORY_POINTS 288u
 typedef enum { ROOT, TREND, ALBUM, READING, BOOK_MENU, SMELL_MENU, SMELL_RESULT,
-               SETTINGS, PAIR, TAG, DEVICE, AXES, FORGET, FORGET_RESULT, MIC_CHECK, TRANSCRIBE, HP_RESULT, PLAY, SPEED_PROMPT, DIRECTORY, DISPLAY_OPTIONS, KEY_GUIDE, TRIM_LIST, TRIM_EDIT, TRIM_CONFIRM, ALT_VIEW, ALT_MENU, ALT_EDIT, TAG_DETAIL, TAG_WRITE, TAG_RESULT, BOOK_CONTENTS, BOOK_SEEK, TRIM_COMPARE, ASSIST_PREFS, MODULE_PLAY, HA_OPTIONS, OWNER_REQUEST, REMOTE_CONFIRM, DIRECT_OPTIONS, BOOK_LIST, FRAME_OPTIONS, PC_VIEW, BOOK_STYLE, BOOK_LINKS, BOOK_INFO, ENERGY_OPTIONS } view_t;
+               SETTINGS, PAIR, TAG, DEVICE, AXES, FORGET, FORGET_RESULT, MIC_CHECK, TRANSCRIBE, HP_RESULT, PLAY, SPEED_PROMPT, DIRECTORY, DISPLAY_OPTIONS, KEY_GUIDE, TRIM_LIST, TRIM_EDIT, TRIM_CONFIRM, ALT_VIEW, ALT_MENU, ALT_EDIT, TAG_DETAIL, TAG_WRITE, TAG_RESULT, BOOK_CONTENTS, BOOK_SEEK, TRIM_COMPARE, ASSIST_PREFS, MODULE_PLAY, HA_OPTIONS, OWNER_REQUEST, REMOTE_CONFIRM, DIRECT_OPTIONS, BOOK_LIST, FRAME_OPTIONS, PC_VIEW, BOOK_STYLE, BOOK_LINKS, BOOK_INFO, ENERGY_OPTIONS, GRAY_PROMPT } view_t;
 enum { ENV_STRATEGY=TRIM_COUNT, ENV_COMPARE, ENV_SAVE, ENV_RESET, ENV_OPTIONS };
 enum { PREF_WAKE, PREF_LIGHT, PREF_FOLLOW, PREF_VOICE, PREF_DATA, PREF_SAVE, PREF_COUNT };
 enum { BOOK_TOC_ROWS=6 };
@@ -68,6 +68,10 @@ typedef struct {
     uint8_t type_size,type_space,type_margin;
     uint8_t cover_mode;
     bool gray_fault,gray_shown;
+    /* Request consumed by one paint. Result records the scene that
+     * actually reached BUSY release, never an automatic level preference. */
+    bool gc16_request;
+    uint8_t gc16_shown;
     bool part_pick;
     uint32_t trial_until;
     unsigned quick_pages,quick_profile;
@@ -112,11 +116,14 @@ void ui_reader_measure(uint8_t *frame,uint32_t (*us)(void),uint32_t out[7]);
 void ui_ahead_stop(void);
 void ui_boot(uint8_t *frame,const model_t *m,bool reveal);
 enum { GRAY_OFF, GRAY_PURE, GRAY_SMOOTH, GRAY_COUNT };
+enum { GC16_NONE, GC16_PRINT, GC16_COVER, GC16_ONCE=0x23 };
 enum { COVER_SOFT, COVER_INK, COVER_PURE, COVER_SMOOTH, COVER_COUNT };
 void ui_render(uint8_t *frame,const model_t *m);
 /* Returns NULL for an ordinary complete 1-bit frame. Release a returned
  * low plane on every exit, including power refusal or SPI failure. */
 uint8_t *ui_render_panel(uint8_t *frame,const model_t *m);
+struct ink_gc16;
+struct ink_gc16 *ui_gc16_plane(uint8_t *low);
 void ui_release_plane(uint8_t *low);
 bool app_tag_expire(model_t *m);
 bool app_compare_tick(model_t *m);

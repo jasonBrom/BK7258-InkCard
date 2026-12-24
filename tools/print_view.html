@@ -52,6 +52,41 @@ img{width:100%;max-width:480px;display:block;margin:auto;height:auto}
 footer{border-top:1px solid var(--rule);display:flex;gap:24px;justify-content:space-between;align-items:baseline;margin:28px 0 35px;padding-top:16px;color:var(--dim);font-size:13px;line-height:1.85}
 footer .mono{white-space:nowrap}
 #sheets[data-zoom="0"] .frame{max-height:none}
+[hidden],#topics [hidden]{display:none!important}
+#groups{display:flex;align-items:stretch;gap:26px;flex-wrap:wrap}
+#groups button{position:relative;padding:0 2px 13px;font-size:16px;font-weight:650;color:var(--dim)}
+#groups [aria-pressed=true]{color:var(--ink)}
+#groups [aria-pressed=true]:after{content:"";position:absolute;left:0;right:0;bottom:0;height:5px;background:var(--ink);border-right:16px solid var(--sulfur)}
+#target{border:1px solid var(--rule);background:#fafbf8;padding:18px 22px;margin-bottom:20px;font-size:15px}
+.download{display:flex;align-items:center;justify-content:space-between;gap:20px}
+.download strong{font-size:17px}
+#target p{margin:6px 0 0;font-size:14px;color:#494c4b;line-height:1.75}
+#target a,#target .pick,#target button{display:inline-flex;justify-content:center;align-items:center;gap:14px;font-weight:650;text-decoration:none;padding:9px 14px;min-height:42px;background:var(--ink);color:white;white-space:nowrap;cursor:pointer}
+#target #bin{background:var(--sulfur);color:var(--ink)}
+#target .pick{position:relative;overflow:hidden}
+.pick input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.pick:focus-within{outline:3px solid #3a70ea;outline-offset:2px}
+#target button{background:none;color:var(--ink);border:1px solid #9da09b}
+#target button:hover{background:var(--paper)}
+#target :disabled{opacity:.55;cursor:default}
+#target .actions{display:flex;flex-wrap:wrap;gap:9px;margin:10px 0}
+details{border-top:1px solid var(--rule);margin:16px 0 0}
+summary{cursor:pointer;font-weight:650;padding:13px 0 0}
+details[open]>summary{padding-bottom:6px}
+#measure{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:26px}
+#source[hidden]+#report{grid-column:1/-1;max-width:680px}
+#input{cursor:crosshair;display:block;max-width:100%;max-height:76vh;touch-action:manipulation;box-shadow:0 0 0 1px var(--rule);margin:5px auto 0}
+#state:empty{display:none}
+#target #state{font-weight:650;color:var(--ink)}
+#curve{display:block;width:min(100%,520px);margin-top:10px;background:white}
+.legend{display:flex;gap:20px;font-size:13px;margin:8px 0 12px}
+.legend span:before{content:"";vertical-align:middle;display:inline-block;width:22px;margin-right:6px;border-top:3px solid var(--ink)}
+.legend span:nth-child(2):before{border-color:#096996}
+.legend span:last-child:before{border-color:#998957;border-style:dashed}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums;margin:9px 0}
+th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--rule)}
+th:first-child,td:first-child{text-align:left}
+#target p.explain{font-size:13px;margin-top:15px}
 @media (max-width:940px){
  main,.wrap{width:calc(100% - 36px)}
  .intro{align-items:flex-start;flex-direction:column;gap:17px;margin:22px 0 16px}
@@ -65,7 +100,17 @@ footer .mono{white-space:nowrap}
  main,.wrap{width:calc(100% - 24px)}
  header .wrap{height:48px;gap:9px}
  header .word{display:none}
+ #groups{display:grid;grid-template-columns:repeat(4,1fr);gap:2px}
+ #groups button{font-size:13px;min-height:38px;padding:0 2px 10px}
  #topics{grid-template-columns:repeat(3,1fr)}
+ #target{padding:13px;margin-bottom:13px}
+ #target p{font-size:13px}
+ .download{align-items:flex-start;flex-direction:column;gap:12px}
+ #measure{grid-template-columns:1fr;gap:5px}
+ #target .actions{gap:5px}
+ #target button,#target .pick{font-size:13px;padding:7px 8px}
+ th,td{padding:5px 4px}
+ #source .actions{margin-bottom:2px}
  #topics button{font-size:13px;padding:9px 0}
  #topics [aria-pressed=true]{clip-path:none}
  .toolbar{justify-content:space-between;width:100%;gap:8px}
@@ -81,28 +126,74 @@ footer .mono{white-space:nowrap}
 </style>
 </head>
 <body>
-<header><div class="wrap"><span class="brand" aria-hidden="true"></span><b>山岚</b><span class="word mono">INKCARD / DISPLAY</span><span class="mono right">480 × 800　1 / 2 BIT</span></div></header>
+<header><div class="wrap"><span class="brand" aria-hidden="true"></span><b>山岚</b><span class="word mono">INKCARD / DISPLAY</span><span class="mono right">480 × 800　1 / 2 / 4 BIT</span></div></header>
 <main>
 <div class="intro">
- <div><div class="mono kicker">DISPLAY STUDY　/　4.0.25</div><h1>墨水屏显示对照</h1></div>
+ <div><div class="mono kicker">DISPLAY STUDY　/　4.0.26</div><h1>墨水屏显示对照</h1></div>
  <div class="toolbar">
   <div id="side" class="controls" role="group" aria-label="选择左右样张"><button>并排</button><button>左图</button><button>右图</button></div>
   <div id="zoom" class="controls" role="group" aria-label="缩放"><button>适应</button><button>1×</button><button>2×</button><button>4×</button></div>
  </div>
 </div>
-<nav id="topics" aria-label="比较内容"></nav>
+<nav id="groups" aria-label="选择对照组">
+ <button>16 灰实验</button><button>四灰显示</button><button>数据趋势</button><button>图文排版</button>
+</nav>
+<div id="topics" role="group" aria-label="比较内容"></div>
 <p id="note" role="status"></p>
+<section id="target" aria-label="实屏对照" hidden>
+ <div class="download">
+  <div><strong>480 × 800　灰阶测试卡</strong><p>在相册里导入 BIN，选满屏显示。拍照时保留四角的定位圆点。</p></div>
+  <a id="bin" download="InkCard-levels.BIN">下载测试卡 <span class="mono">188 KiB ↓</span></a>
+ </div>
+ <details id="meter">
+  <summary>从实拍照片检查灰阶顺序</summary>
+  <p>页面只在本机读取照片，不联网，不保存原图。先正对屏幕拍下整张测试卡，尽量避开阴影、反光和滤镜。也可以先试算下方两张样图。</p>
+  <div class="actions">
+   <label class="pick">选择照片<input id="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
+   <button id="demo4">试算四灰</button><button id="demo16">试算 16 灰</button>
+  </div>
+  <div id="measure">
+   <div id="source" hidden>
+    <p id="prompt" aria-live="polite"></p>
+    <canvas id="input" width="480" height="800" aria-label="依次点选四个定位圆的中心"></canvas>
+    <div class="actions"><button id="undo">撤回一点</button><button id="clear">移除照片</button></div>
+   </div>
+   <div id="report">
+    <p id="state" role="status"></p>
+    <div id="scores" hidden>
+     <svg id="curve" viewBox="0 0 336 200" role="img" aria-label="按目标灰阶从暗到亮排列的实测照片灰度"></svg>
+     <div class="legend"><span>正排</span><span>倒排</span><span>目标</span></div>
+     <p id="comment"></p>
+     <details><summary>查看各档读数</summary>
+      <table><thead><tr><th>目标</th><th>正排</th><th>倒排</th><th>相邻变化</th></tr></thead><tbody id="values"></tbody></table>
+      <a id="csv" download="InkCard-tones.csv">下载读数 CSV ↓</a>
+     </details>
+     <p class="explain">同一档在正排和倒排各取一个区域，用中间的黑白参考条换算到 0–255。相邻两档在两排都超过噪声门槛才算变亮。该门槛取 2 和相邻色块及参考条灰度中位绝对偏差两倍中的最大值。手机曝光和照明会影响读数，不能据此认定屏幕实际可分辨的灰阶数。</p>
+    </div>
+   </div>
+  </div>
+ </details>
+</section>
 <section id="sheets" aria-label="固件原始帧">
 <figure id="left"><figcaption><span class="mono tag">A</span><span class="title"></span><span class="footnote"></span></figcaption><div tabindex="0" class="frame"><img alt="" width="480" height="800"></div></figure>
 <figure id="right"><figcaption><span class="mono tag">B</span><span class="title"></span><span class="footnote"></span></figcaption><div tabindex="0" class="frame"><img alt="" width="480" height="800"></div></figure>
 </section>
-<footer>用相同输入运行固件绘图代码，直接取出黑白或四灰像素。放大后左右同步滚动。网页用等间隔亮度示意四档灰，实际黑度、残影和速度以屏幕为准。<span class="mono">MiSans　/　EPD0426A02</span></footer>
+<footer>样张取自固件像素，放大后左右同步滚动。灰阶用等间距亮度模拟，实屏层次、黑度和残影请看实物。<span class="mono">MiSans　/　EPD0426A02</span></footer>
 </main>
 <noscript>请在浏览器里启用本地脚本查看样张。</noscript>
 <script>
 'use strict'
-const files = /*DATA*/[]
+const data = /*DATA*/{}
+const files = data.pairs.map(pair=>pair.map(key=>data.frames[key]))
+document.getElementById('bin').href='data:application/octet-stream;base64,'+data.target
+document.getElementById('meter').sampleFrames=files[3]
 const options = [
+ ['gc16','书架封面','雾线以北','看日轮、远山和标题。右图将渐变量化为 16 级，不再额外叠加网点。大块天空仍有色带，实际能分出几档要看实屏。','平滑四灰','实验 16 灰'],
+ ['jacket16','缩小书封','书籍信息','书籍信息页把同一张封面缩到 172 × 260 像素。留意山顶的细线和标题的反白笔画，两边都从封面灰度重新采样。','平滑四灰','实验 16 灰'],
+ ['photo16','相框照片','越过雪线','两张来自相同的 BKG4 文件。放大看山坡上的细点，再缩回去看天空。右图颗粒少，左图保留了更细的明暗过渡。','平滑四灰','实验 16 灰'],
+ ['steps','灰阶测试卡','标准色块','看两排方向相反的 00–15 色阶。左图每几档合成一块，右图是 16 级目标亮度。下载测试卡可以在卡片上做同样的对照。','纯四灰','实验 16 灰'],
+ ['ramp','渐变与网点','同一灰度源','对照色阶下方的横向渐变带。左图用相邻灰阶混合出过渡，右图停在最接近的一档。放大可比较点阵和分层。','平滑四灰','实验 16 灰'],
+ ['ssaa','采样与细线','圆弧测试','看测试卡下半部最细的两个圆和斜线。两边都使用 16 级目标灰度，左图每像素取中心一次，右图在四个小格的中心取样后求平均。','单点采样','四倍采样'],
  ['gray','四灰封面','雾线以北','在同一张书封上看山脊和天空。纯四灰直接使用黑、深灰、浅灰和白，减少网点。大面积渐变会出现分界。','柔和黑白','纯四灰'],
  ['smooth','渐变层次','雾线以北','对比日轮下方的山。平滑四灰只混合相邻的两个灰度，远山更容易分清，放大后仍能看见细点。','纯四灰','平滑四灰'],
  ['jacket','小图细节','书籍信息','把书封缩到 172 × 260 像素，再生成两种画面。留意反白小字、山间的亮部和页头图标。','柔和黑白','平滑四灰'],
@@ -128,18 +219,30 @@ const panes=figures.map(f=>f.querySelector('.frame'))
 options.forEach((option,i)=>{
   const b=document.createElement('button'),n=document.createElement('small')
   n.className='mono'
-  n.textContent=String(i+1).padStart(2,'0')
+  n.textContent=String(i%6+1).padStart(2,'0')
   b.append(n,option[1])
   $('topics').append(b)
 })
 const topic=()=>Math.max(0,options.findIndex(o=>'#'+o[0]===location.hash))
+const groups=Array.from($('groups').children)
+if(groups.length*6!==options.length||files.length!==options.length)throw Error('样张目录与数据数量不一致')
+groups.forEach((b,i)=>b.addEventListener('click',()=>{
+  if(i===Math.floor(subject/6))return
+  subject=i*6
+  location.hash=options[subject][0]
+  render(true)
+}))
 let subject=topic(),side=matchMedia('(max-width: 700px)').matches?2:0,zoom=0
 function active(id,index) {
   Array.from($(id).children).forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===index)))
 }
 function render(changed) {
   const [,title,caption,details,left='4.0.22',right='4.0.23']=options[subject]
+  const group=Math.floor(subject/6)
+  active('groups',group)
+  Array.from($('topics').children).forEach((btn,i)=>btn.hidden=Math.floor(i/6)!==group)
   active('topics',subject)
+  $('target').hidden=subject!==3
   active('side',side)
   active('zoom',zoom)
   $('note').textContent=details
@@ -187,6 +290,9 @@ addEventListener('hashchange',()=>{
   if(subject!==topic()){subject=topic();render(true)}
 })
 render(true)
+</script>
+<script type="module">
+/*METER*/
 </script>
 </body>
 </html>

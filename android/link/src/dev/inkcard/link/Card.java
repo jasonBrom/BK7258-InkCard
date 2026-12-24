@@ -144,8 +144,22 @@ final class Card {
         boolean withoutCard(){return modernFiles()&&(flags&65536)==0;}
         boolean canPrint(){return (raw[135]&1)!=0&&u(raw,133)<Halftone.STYLE.length&&u(raw,134)<Halftone.METHOD.length;}
         boolean canGray(){
-            int b=u(raw,135);
-            return canPrint()&&(b&2)!=0&&((b>>2)&3)<3&&((b>>4)&3)<3;
+            int b=u(raw,135),photo=b>>2&3,book=b>>4&3;
+            boolean deep=firmware>=0x4001a&&(b&128)!=0&&(
+                (photo==3&&book<3&&page==1&&view==2)||
+                (book==3&&photo<3&&page==3&&(b&64)!=0));
+            return canPrint()&&(b&2)!=0&&((photo<3&&book<3)||deep);
+        }
+        boolean can16(){return firmware>=0x4001a&&canGray();}
+        boolean trialReady(){
+            return can16()&&power&&frameGray()!=3&&bookGray()!=3&&(grayCover()||
+                (printPage()&&u(raw,76)>=2&&u(raw,76)<u(raw,77)));
+        }
+        boolean sameStill(Air other){
+            return trialReady()&&other.trialReady()&&other.page==page&&other.view==view&&
+                get(raw,124)==get(other.raw,124)&&unsigned(get(raw,60))>=unsigned(get(other.raw,60))&&
+                (page==1?raw[76]==other.raw[76]&&raw[133]==other.raw[133]:
+                 raw[183]==other.raw[183]&&get(raw,188)==get(other.raw,188));
         }
         int frameGray(){return canGray()?u(raw,135)>>2&3:0;}
         int bookGray(){return canGray()?u(raw,135)>>4&3:0;}
@@ -184,6 +198,10 @@ final class Card {
     }
     Air air()throws Exception{return new Air(send(packet(0,0,0)));}
     void action(int target,int param)throws Exception{send(packet(1,target,param));}
+    void preview16(Air seen)throws Exception{
+        require(air().sameStill(seen),"卡片的画面或供电已变化，请重新确认");
+        action(23,0x23);  // D1 is never replayed, including on a short ACK
+    }
     void setting(int kind,int...args)throws Exception{
         require(kind>=1&&kind<=7&&args.length==(kind>4?0:kind==4?4:1),"设置字段错误");
         byte[] q=kind>4?packet(11,kind-4,0):packet(2,kind,kind<=2?args[0]:0);

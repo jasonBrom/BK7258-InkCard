@@ -185,7 +185,87 @@ static void proofs(void)
     }
     puts("PASS BKG4 gray preview on the same master as Android and web");
 }
+static ink_gc16_t deep;
+static unsigned tone16(unsigned x,unsigned y)
+{
+    unsigned i=y*GRAY_PITCH+x/8,mask=128u>>(x&7);
+    return level(x,y)*4+2*!!(deep.fine[0][i]&mask)+!!(deep.fine[1][i]&mask);
+}
+static void temporal_raster(void)
+{
+    /* Native pixels: one ramp, shared bytes at every horizontal phase,
+     * both ends of the last row, and an exact negative. */
+    for(unsigned x=0;x<256;x++)pixels[x]=(uint8_t)x;
+    for(unsigned left=0;left<8;left++)for(unsigned invert=0;invert<2;invert++){
+        reset();job.extra=&deep;
+        assert(gray_image(&job,high,left,799,256,1,&(photo_source_t){pixels,256,1,8},
+                          NULL,true,invert));
+        gray_finish(&job,high);
+        for(unsigned x=0;x<480;x++){
+            unsigned want=15;
+            if(x>=left && x-left<256){
+                want=(x-left+8)/17;
+                if(invert)want=15-want;
+            }
+            assert(tone16(x,799)==want && tone16(x,798)==15);
+        }
+    }
+    for(unsigned k=0;k<16;k++){
+        uint8_t odd[5],p[6];
+        memset(odd,17*k,sizeof odd);memset(p,17*k,sizeof p);
+        for(unsigned book=0;book<2;book++){
+            reset();job.extra=&deep;
+            assert(gray_image(&job,high,477,797,3,3,
+                book?NULL:&(photo_source_t){p,3,3,4},
+                book?&(jacket_source_t){NULL,odd,3,3,3,3}:NULL,false,false));
+            gray_finish(&job,high);
+            for(unsigned i=0;i<9;i++)assert(tone16(477+i%3,797+i/3)==k);
+            assert(tone16(476,797)==15 && tone16(479,796)==15);
+        }
+    }
+    /* True 2x2 integration. Compare all 16 geometries in a single
+     * source against a scalar count of covered quarters. Include
+     * the two distinct packing conventions for the photo and cache. */
+    uint8_t photo[32]={0},book[32]={0},a[16],b[16],c[16];
+    for(unsigned i=0;i<16;i++){
+        for(unsigned bit=0;bit<4;bit++){
+            unsigned x=2*i+(bit&1u),y=bit>>1,j=y*32+x;
+            bool on=i&(1u<<bit);
+            pixels[j]=on?255:0;
+            if(on){photo[j/2]|=15u<<((1-(j&1))*4);book[j/2]|=15u<<((j&1)*4);}
+        }
+    }
+    gray_read(a,&(photo_source_t){pixels,32,2,8},NULL,16,1,0);
+    gray_read(b,&(photo_source_t){photo,32,2,4},NULL,16,1,0);
+    gray_read(c,NULL,&(jacket_source_t){NULL,book,32,2,16,1},16,1,0);
+    reset();job.extra=&deep;
+    assert(gray_image(&job,high,3,0,16,1,&(photo_source_t){pixels,32,2,8},NULL,false,false));
+    for(unsigned y=75;y<112;y++)for(unsigned x=0;x<64;x++)gray_bit(high+60*y,x,x>y-64);
+    memcpy(ref,high,sizeof ref);
+    gray_finish(&job,high);
+    for(unsigned i=0;i<16;i++){
+        unsigned want=(255u*__builtin_popcount(i)+2)/4;
+        assert(a[i]==want && b[i]==want && c[i]==want);
+        assert(tone16(i+3,0)==(want+8)/17);
+    }
+    assert(!memcmp(ref,high,sizeof ref));
+    for(unsigned y=76;y<111;y++){
+        assert(tone16(y-64,y)==4 && tone16(y-63,y)==11);
+        assert(!tone16(y-65,y) && tone16(y-62,y)==15);
+    }
+    /* A single dark or light rule cannot colour either adjacent pixel. */
+    for(unsigned x=0;x<480;x++){
+        reset();job.extra=&deep;pixels[0]=(uint8_t)(x%16*17);
+        assert(gray_image(&job,high,x,400,1,1,&(photo_source_t){pixels,1,1,8},NULL,false,false));
+        gray_finish(&job,high);
+        assert(tone16(x,400)==x%16);
+        if(x)assert(tone16(x-1,400)==15);
+        if(x+1<480)assert(tone16(x+1,400)==15);
+    }
+    printf("PASS GC16 256 inputs, odd bytes, 480 placements, all 16 2x2 coverages, %zu bytes\n",
+           sizeof(gray16_job_t));
+}
 int main(void)
 {
-    solids();geometry();packing();carry();cached_fields();proofs();return 0;
+    solids();geometry();packing();carry();cached_fields();proofs();temporal_raster();return 0;
 }

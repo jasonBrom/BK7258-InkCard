@@ -224,8 +224,9 @@ static void book_info_view(void)
         static const char *const states[]={"上下切换 · 柔和","上下切换 · 纯黑白",
                                            "上下切换 · 纯四灰","上下切换 · 平滑四灰"};
         hints(s->gray_fault?"灰阶暂不可用":
-              s->cover_mode>=COVER_PURE && (!gray_target || !gray_target->painted)?
-              "本次黑白显示":states[s->cover_mode],"中键阅读");
+              (s->gc16_request || s->cover_mode>=COVER_PURE) && (!gray_target || !gray_target->painted)?
+              "本次黑白显示":s->gc16_request?"实验 16 灰":states[s->cover_mode],
+              s->gray_fault || s->gc16_request?"中键阅读":"下长拨试 16 灰");
     }
     else hints("按下继续阅读","长按返回");
 }

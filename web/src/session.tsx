@@ -2,7 +2,7 @@ import {createContext,useCallback,useContext,useEffect,useRef,useState,ReactNode
 import {Air,Controller,Link,Progress,Type,fileName} from './protocol'
 import {trackTransfer,TransferInfo} from './progress'
 import {Demo,simulated} from './demo'
-import {parseSnapshot} from './protocol'
+import {parseSnapshot,trialReady,delay} from './protocol'
 import {appendHistory,stale} from './data'
 import {appJSON,native,HostInfo,nativeLink,save} from './desktop'
 
@@ -117,6 +117,24 @@ function useCardState(){
       if(id!==11)setPicture(undefined)
     })
   }
+  function trial16(){
+    if(previewing||!trialReady(a))return
+    const target=a.grayCover?'本书封面':'卡片上的当前照片'
+    confirm('仅预览一次 16 灰',
+      target+'将使用实验波形多次全刷，可能产生残影或损伤屏幕。请在常温下保持 USB 供电，等画面稳定后再操作。不会改变日常设置。',
+      ()=>run('正在显示 16 灰，请保持 USB 供电',async()=>{
+        if(dev!==current.current)throw Error('连接已变化，请重新确认')
+        const at=Date.now()
+        await dev.preview16(a)
+        setPicture(undefined)
+        await delay(Math.max(0,6600-(Date.now()-at)))
+        const last=await refresh(dev)
+        if(!last.grayShown||(last.page===1?last.frameGray:last.bookGray)!==3){
+          throw Error('未确认 16 灰显示。请检查原图是否保留灰阶，勿连续重试。')
+        }
+        return '卡片已完成一次 16 灰刷新'
+      },{refresh:false}),'接受风险并预览',true)
+  }
   function consent(kind:number,values:number[]=[]){
     if(previewing){setConnection(true);return}
     return run('等待设备应答',async()=>{
@@ -139,7 +157,7 @@ function useCardState(){
     setMeter(undefined)
   }
   return {dev,a,log,previewing,isNative,note,issue,notice,refresh,run,busy,meter,abort:task.current,cancelWork,
-    confirm,modal,setModal,install,connection,setConnection,picking,setPicking,action,consent,download,picture,setPicture}
+    confirm,modal,setModal,install,connection,setConnection,picking,setPicking,action,trial16,consent,download,picture,setPicture}
 }
 type Session=ReturnType<typeof useCardState>
 const Context=createContext<Session|null>(null)

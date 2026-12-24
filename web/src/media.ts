@@ -1,4 +1,4 @@
-import {luminance,raster,validPhoto,makePrint,readPrint,type Method,type Bitmap} from './print'
+import {luminance,quarters,raster,validPhoto,makePrint,readPrint,type Method,type Bitmap} from './print'
 import {readGame} from "./game"
 import {check,crc32,encoder,put,str,u16,u32,Type,LIMIT,isOriginal} from './protocol'
 
@@ -77,11 +77,14 @@ export async function picture(file:File,book=false,fit:'fit'|'fill'='fit',contra
     const scale=(fit==='fit'||book?Math.min:Math.max)((book?384:480)/bmp.width,(book?400:800)/bmp.height)
     const dw=Math.max(1,Math.round(scale*bmp.width)),dh=Math.max(1,Math.round(scale*bmp.height))
     const w=book?dw:480,h=book?dh:800
-    const cvs=document.createElement('canvas');cvs.width=w;cvs.height=h
+    const k=bmp.width>=dw*2&&bmp.height>=dh*2?2:1
+    const cvs=document.createElement('canvas');cvs.width=w*k;cvs.height=h*k
     const c=cvs.getContext('2d',{willReadFrequently:true})!
-    c.fillStyle='white';c.fillRect(0,0,w,h)
-    c.imageSmoothingQuality='high';c.drawImage(bmp,Math.round((w-dw)/2),Math.round((h-dh)/2),dw,dh)
-    const luma=luminance(c.getImageData(0,0,w,h).data,contrast)
+    c.fillStyle='white';c.fillRect(0,0,w*k,h*k)
+    c.imageSmoothingQuality='high'
+    c.drawImage(bmp,k*Math.round((w-dw)/2),k*Math.round((h-dh)/2),dw*k,dh*k)
+    const rgba=c.getImageData(0,0,w*k,h*k).data
+    const luma=k===2?quarters(rgba,w,h,contrast):luminance(rgba,contrast)
     if(!book&&packed)return readPrint(makePrint(luma,mode))
     return {w,h,pixels:raster(luma,w,h,mode),tones:book?undefined:luma}
   }finally{bmp.close()}
@@ -90,17 +93,20 @@ export async function picture(file:File,book=false,fit:'fit'|'fill'='fit',contra
 // overlap rather than sampling four neighbours (which aliases a Bayer grid).
 // Coordinates are in 1/dw and 1/dh source pixels. Padding bits never count.
 export function previewLuma(b:Uint8Array,w:number,h:number,dw:number,dh:number){
-  const stride=Math.ceil(w/8),second=w===480&&h===800&&b.length===96000?48000:0
-  if(![w,h,dw,dh].every(n=>Number.isInteger(n)&&n>0)||dw>w||dh>h||b.length!==stride*h+second)
+  const stride=Math.ceil(w/8),full=w===480&&h===800
+  const planes=full&&b.length===192000?4:full&&b.length===96000?2:1
+  const second=planes>1?48000:0,step=planes===4?17:85
+  if(![w,h,dw,dh].every(n=>Number.isInteger(n)&&n>0)||dw>w||dh>h||b.length!==stride*h*planes)
     throw new RangeError('Invalid preview size')
   const level=(x:number,y:number)=>{
     const i=y*stride+(x>>3),mask=128>>(x&7)
-    return (b[i]&mask?2:0)+(b[i+second]&mask?1:0)
+    const coarse=(b[i]&mask?2:0)+(b[i+second]&mask?1:0)
+    return planes===4?coarse*4+(b[i+96000]&mask?2:0)+(b[i+144000]&mask?1:0):coarse
   }
   const gray=new Uint8ClampedArray(dw*dh)
   if(w===dw&&h===dh){
     for(let y=0;y<h;y++)for(let x=0;x<w;x++)
-      gray[y*w+x]=85*level(x,y)
+      gray[y*w+x]=step*level(x,y)
     return gray
   }
   for(let y=0;y<dh;y++)for(let x=0;x<dw;x++){
@@ -111,7 +117,7 @@ export function previewLuma(b:Uint8Array,w:number,h:number,dw:number,dh:number){
       for(let col=Math.floor(left/dw);col*dw<right;col++)
         white+=level(col,row)*weight*(Math.min(right,(col+1)*dw)-Math.max(left,col*dw))
     }
-    gray[y*dw+x]=Math.round(85*white/(w*h))
+    gray[y*dw+x]=Math.round(step*white/(w*h))
   }
   return gray
 }

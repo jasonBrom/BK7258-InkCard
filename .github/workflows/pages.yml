@@ -10,6 +10,7 @@ on:
       - 'tools/igp.py'
       - 'tools/package_home.py'
       - 'tools/print_view.*'
+      - 'tools/gray_card.py'
       - 'docs/assets/print/**'
       - 'firmware/tools/ink_home.py'
       - 'custom_components/inkcard/**'
@@ -56,7 +57,9 @@ jobs:
           python3 tests/home_assistant/test_protocol.py
           python3 tools/package_home.py web/dist/InkCard-Home-Assistant.zip
       - name: Build the offline display comparison
-        run: python3 tools/print_view.py web/dist/compare.html
+        run: |
+          node --test tools/print_view.test.mjs
+          python3 tools/print_view.py web/dist/compare.html
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
           path: web/dist

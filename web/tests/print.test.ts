@@ -1,9 +1,9 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Demo,simulated} from '../src/demo'
-import {crc32,put,parseSnapshot,Controller} from '../src/protocol'
+import {crc32,put,parseSnapshot,Controller,trialReady,ShortUsbFrame} from '../src/protocol'
 import {makePhoto,previewLuma,validate} from '../src/media'
-import {methods,raster,luminance,makePrint,readPrint,reprint,grayProof} from '../src/print'
+import {methods,raster,luminance,quarters,makePrint,readPrint,reprint,grayProof} from '../src/print'
 
 test('480 × 800 BKG4 produces the same four bitmaps as the card and Android',()=>{
   const tones=Uint8Array.from({length:480*800},(_,i)=>{
@@ -21,6 +21,15 @@ test('480 × 800 BKG4 produces the same four bitmaps as the card and Android',()
     assert.equal(previewLuma(planes,480,800,1,1)[0],Math.round(full.reduce((a,b)=>a+b,0)/full.length))
     assert.deepEqual(tones,master)
   }
+  const deep=grayProof(tones,3)
+  assert.equal(deep.length,192000)
+  for(const [i,crc] of [0xd57ce91a,0x18b34476,0x6cec13eb,0x53220dd3].entries())
+    assert.equal(crc32(deep.subarray(i*48000,(i+1)*48000)),crc)
+  const colors=previewLuma(deep,480,800,480,800)
+  assert.deepEqual([...new Set(colors)].sort((a,b)=>a-b),Array.from({length:16},(_,i)=>i*17))
+  assert.equal(previewLuma(deep,480,800,1,1)[0],Math.round(colors.reduce((a,b)=>a+b,0)/colors.length))
+  assert.deepEqual(tones,master)
+  assert.throws(()=>grayProof(tones,4))
   assert.throws(()=>grayProof(tones,0))
   assert.throws(()=>grayProof(tones.subarray(1),2))
   const crc=[0xb6dc47fb,0x7a2529c3,0x87d0bfbe,0xda4a5161]
@@ -148,4 +157,53 @@ test('reopen a packed photo, compare then export without applying contrast twice
   const legacy=readPrint(makePhoto(restored.pixels))
   assert.equal(reprint(legacy,1,'solid',true),legacy)
   assert.equal(reprint(master,1,'solid',false).method,undefined)
+})
+
+test('four source samples, transparent white, odd output width and no early contrast clipping',()=>{
+  const bits=new Uint8ClampedArray(3*16)
+  for(let i=0;i<12;i++){
+    bits[i*4+3]=i%6===0||i%6===1&&i<6?0:255
+    if(i%6>3)bits.fill(i%2?255:0,i*4,i*4+3)
+  }
+  assert.deepEqual([...quarters(bits,3,1)],[191,0,128])
+  assert.deepEqual([...quarters(bits,3,1,2)],[254,0,128])
+  assert.throws(()=>quarters(bits.subarray(1),3,1))
+})
+
+test('the 16-level one-shot checks source, USB and version, never resends a lost write',async()=>{
+  const raw=simulated(1)
+  raw[64]=1;raw[65]=2;raw[76]=2;raw[77]=3;raw[135]=3
+  let commands=0,lose=false
+  const dev=new Controller({name:'local test',close:async()=>{},async exchange(q){
+    if(q[1]===0)return raw.slice()
+    assert.deepEqual(Array.from(q.slice(0,4)),[68,1,23,35])
+    commands++
+    if(lose)throw new ShortUsbFrame()
+    const reply=q.slice();reply[1]=0;reply[2]=1;reply[3]=1;return reply
+  }})
+  const still=parseSnapshot(raw)
+  assert.ok(trialReady(still))
+  for(const [i,v] of [[20,0],[76,1],[64,0],[65,5],[133,3],[124,4],[4,25]]){
+    const original=raw[i]
+    raw[i]=v
+    await assert.rejects(dev.preview16(still))
+    raw[i]=original
+  }
+  assert.equal(commands,0)
+  await dev.preview16(still)
+  assert.equal(commands,1)
+  lose=true
+  await assert.rejects(dev.preview16(still),ShortUsbFrame)
+  assert.equal(commands,2)
+  raw[135]=0x8f
+  assert.equal(parseSnapshot(raw).frameGray,3)
+  assert.equal(trialReady(parseSnapshot(raw)),false)
+  raw[135]=15
+  assert.equal(parseSnapshot(raw).canGray,false)
+  raw[64]=3;raw[65]=0;raw[135]=67
+  assert.ok(trialReady(parseSnapshot(raw)))
+  raw[135]=0xf3
+  assert.equal(parseSnapshot(raw).bookGray,3)
+  put(raw,4,0x40019)
+  assert.equal(parseSnapshot(raw).canGray,false)
 })

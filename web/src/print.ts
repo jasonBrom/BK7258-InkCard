@@ -27,6 +27,20 @@ export function luminance(rgba:Uint8ClampedArray,contrast=1){
   return v
 }
 
+// A source large enough to contain four distinct samples per target
+// pixel is first laid out on a 2w x 2h sheet. Average in luminance,
+// then apply contrast exactly once, before the BKG4 quantizer.
+export function quarters(rgba:Uint8ClampedArray,w:number,h:number,contrast=1){
+  check(Number.isInteger(w)&&Number.isInteger(h)&&w>0&&h>0&&w<=480&&h<=800&&
+    rgba.length===w*h*16&&Number.isFinite(contrast)&&contrast>=0&&contrast<=4,'四倍采样尺寸错误')
+  const light=luminance(rgba),out=new Uint8Array(w*h),percent=Math.round(contrast*100)
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const t=4*y*w+2*x,b=t+2*w
+    out[y*w+x]=adjust((light[t]+light[t+1]+light[b]+light[b+1]+2)>>2,percent)
+  }
+  return out
+}
+
 // Same tone bands and integer rounding as ink_halftone.h and Halftone.java.
 const taps=new Uint8Array([
   9,3,1,4,8,6,1,4,8,6,1,4,6,4,1,4,
@@ -41,10 +55,10 @@ export function raster(luma:Uint8Array,w:number,h:number,method:Method){
 }
 
 // Full-bleed BKG4 preview. Use the *unpacked master*, never a previously
-// dithered bitmap. The two 48,000-byte planes are display-only and in
+// dithered bitmap. The two or four 48,000-byte planes are display-only and in
 // gray_raster.h order. The saved file remains BKG4 regardless of preview.
 export function grayProof(tones:Uint8Array,mode:number){
-  check(tones.length===480*800&&(mode===1||mode===2),'需要可调图和四灰显示模式')
+  check(tones.length===480*800&&(mode===1||mode===2||mode===3),'需要可调图和灰阶显示模式')
   const light=new Uint8Array(tones)
   for(let i=0;i<light.length;i++){
     const v=tones[i]
@@ -74,7 +88,7 @@ function dot(bits:Uint8Array,index:number,mask:number,v:number){
 function render(luma:Uint8Array,w:number,h:number,method:Method,levels:number){
   check(Number.isInteger(w)&&Number.isInteger(h)&&w>0&&h>0&&w<=480&&h<=800&&luma.length===w*h,'像素缓冲区尺寸错误')
   check(methods.includes(method),'不支持的黑白转换方式')
-  const pitch=(w+7)>>>3, bits=new Uint8Array(pitch*h*(levels?2:1)).fill(255)
+  const pitch=(w+7)>>>3, bits=new Uint8Array(pitch*h*(levels===3?4:levels?2:1)).fill(255)
   const row=[new Int16Array(w+4),new Int16Array(w+4),new Int16Array(w+4)]
   const flow=method==='dither'||method==='atkinson'
   for(let y=0;y<h;y++){
@@ -85,6 +99,12 @@ function render(luma:Uint8Array,w:number,h:number,method:Method,levels:number){
       let c=luma[y*w+x],base=0
       if(levels){
         const v=x&&x+1<w&&y&&y+1<h?edge(luma,y*w+x):c
+        if(levels===3){
+          const digit=Math.floor((v+8)/17),index=y*pitch+(x>>3),mask=128>>(x&7)
+          dot(bits,index,mask,digit>>2)
+          dot(bits,index+96000,mask,digit)
+          continue
+        }
         const r=v%85
         if(levels===1||v!==c||!r){
           dot(bits,y*pitch+(x>>3),128>>(x&7),Math.floor((v+42)/85))
@@ -174,3 +194,5 @@ export function readPrint(b:Uint8Array,override?:Method):Bitmap{
 }
 
 export const grayModes=['黑白','纯四灰','平滑四灰'] as const
+// 16 gray is only a preview action. It has no place in the saved menu.
+export const proofModes=[...grayModes,'实验 16 灰'] as const

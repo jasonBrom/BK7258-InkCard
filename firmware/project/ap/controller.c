@@ -151,6 +151,10 @@ static void back(model_t *m)
         if(book_sections() && m->focus==0){m->view=BOOK_CONTENTS;break;}
         m->focus=3u+!!book_sections()+!!book_links();m->view=BOOK_MENU;break;
     case BOOK_CONTENTS: m->view=BOOK_MENU;m->focus=3u+!!book_links();break;
+    case GRAY_PROMPT:
+        m->view=m->page==CARD_PAGE?FRAME_OPTIONS:BOOK_INFO;
+        m->focus=m->page==CARD_PAGE?2:0;
+        break;
     case SPEED_PROMPT:
         if(m->page==BOOK_PAGE && !m->book_speed_cover){m->focus=4u+!!book_sections()+!!book_links();m->view=BOOK_MENU;}
         else if(m->speed_from_options){
@@ -234,6 +238,7 @@ static void change_page(model_t *m,page_t page)
 void app_open_page(model_t *m,page_t page)
 {
     if((unsigned)page>=PAGE_COUNT)return;
+    m->gc16_request=false;
     change_page(m,page);
 }
 #include "book_actions.inc"
@@ -292,14 +297,16 @@ bool app_trial_ok(const model_t *m)
  * approval. Factory play keeps the usual display power policy. */
 bool app_trial_status(model_t *m)
 {
-    if(m->view!=SPEED_PROMPT)return false;
-    const char *msg=trial_problem(m);
+    if(m->view!=SPEED_PROMPT && m->view!=GRAY_PROMPT)return false;
+    const char *msg=m->view==GRAY_PROMPT?
+        ((m->status&1u)?NULL:"请先接通 USB 供电"):trial_problem(m);
     if(m->note==msg)return false;
     m->note=msg;
     return true;
 }
 void app_input(model_t *m,button_t key,bool can_confirm)
 {
+    m->gc16_request=false;
     m->note=NULL;
     if(key==KEY_HOME){
         if(m->via_direct || m->view==DIRECT_OPTIONS){m->direct_begin=false;m->direct_end=true;}
@@ -373,6 +380,23 @@ void app_input(model_t *m,button_t key,bool can_confirm)
         }else if(key==KEY_PREV || key==KEY_SOUND){
             if(m->focus)m->focus=0;else change_page(m,BOOK_PAGE);
         }
+        return;
+    }
+    if(m->view==GRAY_PROMPT){
+        if(key==KEY_OK && can_confirm && !m->gray_fault && !m->music && (m->status&1u)){
+            if(m->page==CARD_PAGE && m->photo>=2){
+                m->view=ALBUM;m->auto_photo=false;
+            }else if(m->page==BOOK_PAGE && book_card()->tone)m->view=BOOK_INFO;
+            else {back(m);return;}
+            m->focus=0;m->gc16_request=true;
+        }
+        return;
+    }
+    if(key==KEY_AUTO && !m->gray_fault && !m->music &&
+       ((m->page==BOOK_PAGE && m->view==BOOK_INFO && book_card()->tone) ||
+        (m->page==CARD_PAGE && m->view==FRAME_OPTIONS && m->focus==2 && m->photo>=2))){
+        m->quick_pages=0;m->view=GRAY_PROMPT;
+        app_trial_status(m);
         return;
     }
     if(m->view==SPEED_PROMPT){
@@ -467,7 +491,7 @@ void app_input(model_t *m,button_t key,bool can_confirm)
     int dir=key==KEY_PREV?-1:(key==KEY_NEXT||key==KEY_AUTO)?1:0;
     if (!dir && key!=KEY_OK) return;
     switch (m->view) {
-    case PC_VIEW:case DIRECT_OPTIONS:case REMOTE_CONFIRM:case OWNER_REQUEST:case ENERGY_OPTIONS:case HA_OPTIONS:case MODULE_PLAY:case PLAY: case SPEED_PROMPT: case TRIM_LIST: case TRIM_COMPARE: case TRIM_EDIT: case TRIM_CONFIRM: case ALT_VIEW: case ALT_MENU: case ALT_EDIT: break;
+    case PC_VIEW:case DIRECT_OPTIONS:case REMOTE_CONFIRM:case OWNER_REQUEST:case ENERGY_OPTIONS:case HA_OPTIONS:case MODULE_PLAY:case PLAY: case SPEED_PROMPT: case GRAY_PROMPT: case TRIM_LIST: case TRIM_COMPARE: case TRIM_EDIT: case TRIM_CONFIRM: case ALT_VIEW: case ALT_MENU: case ALT_EDIT: break;
     case DIRECTORY:
         if(dir){
             bool settings=setting_entry(m->focus);

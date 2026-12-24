@@ -327,6 +327,26 @@ int main(void){
     start(ACT,23,5);ask(0,C_RANGE);
     start(ACT,23,16);ask(0,C_RANGE);
     start(ACT,23,32);ask(0,C_RANGE);
+    {
+        model_t original=m;
+        m.status=0;start(ACT,23,GC16_ONCE);ask(0,C_POWER);
+        m.status=1;m.photo=0;ask(0,C_MISSING);
+        m.photo=2;m.photo_count=3;m.ids[0]=255;m.projection=NULL;ask(0,C_MISSING);
+        m.ids[0]=1;m.auto_photo=true;ask(0,C_BUSY);
+        m.auto_photo=false;m.gray_fault=true;ask(0,C_UNSUPPORTED);
+        m.gray_fault=false;m.view=GRAY_PROMPT;ask(0,C_BUSY);
+        m.view=ALBUM;ask(0,0);
+        assert(m.gc16_request && m.frame_gray==GRAY_PURE);
+        ask(0,C_BUSY);
+        start(SNAPSHOT,0,0);ask(0,0);assert(a[135]==(3u|(GRAY_PURE<<2)));
+        m.gc16_request=false;m.gc16_shown=GC16_PRINT;m.gray_shown=true;
+        start(SNAPSHOT,0,0);ask(0,0);assert(a[135]==0x8f);
+        start(ACT,23,GC16_ONCE);ask(0,C_BUSY);
+        m.gc16_shown=GC16_NONE;m.gray_shown=false;m.gc16_request=true;
+        start(ACT,23,0);ask(0,0);assert(!m.gc16_request && m.frame_gray==GRAY_OFF);
+        m=original;
+        puts("PASS 0x23 once, cable, source, autoplay, consent, replay and actual mode");
+    }
     m.auto_photo=true;
     start(ACT,23,16|(FRAME_MATTE<<2)|GRAY_SMOOTH);ask(0,0);
     assert(!m.auto_photo && m.frame_style==FRAME_MATTE && m.frame_gray==GRAY_SMOOTH);
