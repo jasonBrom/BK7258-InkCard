@@ -49,6 +49,9 @@ typedef void (*epd_idle_fn)(uint32_t now,bool driving);
 uint32_t epd_base_wait(uint32_t now);
 bool epd_base_poll(uint32_t now,bool allow,epd_idle_fn poll);
 bool epd_present_poll(const uint8_t *pixels,unsigned policy,epd_idle_fn poll);
+/* Static EPD0426A02 images only. Two 480x800 planes, white = 11. */
+bool epd_gray_available(void);
+bool epd_present_gray_poll(const uint8_t *high,const uint8_t *low,bool force,epd_idle_fn poll);
 uint32_t epd_service(uint32_t now,bool stop);
 /* UI task only. One short USB gallery/reader RAM stripe at most. */
 uint32_t epd_idle_sync(uint32_t now);

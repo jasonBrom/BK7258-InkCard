@@ -4,7 +4,31 @@
 
 ![电脑相片处理，选中一种效果后返回编辑器](assets/gallery-compare.png)
 
-## 哪种效果适合我的照片
+## 两种四灰
+
+从 4.0.25 起，卡片在静态照片和书封上可以显示黑、深灰、浅灰和白。可以[对照黑白和四灰](https://jasonbrom.github.io/BK7258-InkCard/compare.html#landscape)、[比较两种四灰](https://jasonbrom.github.io/BK7258-InkCard/compare.html#poster)，也可以[放大看一根缆绳](https://jasonbrom.github.io/BK7258-InkCard/compare.html#aa)。下面三张取自同一份 BKG4。网页用等距灰度表示屏幕的四种状态，实物的深浅受屏幕和光线影响。
+
+<p>
+<img src="assets/print/423/print.png" width="225" alt="黑白，网点模拟天空">
+<img src="assets/print/425/print_pure4.png" width="225" alt="纯四灰，天空分区清晰">
+<img src="assets/print/425/print_soft4.png" width="225" alt="平滑四灰，山谷保留渐变">
+</p>
+
+| 从左到右 | 我会在什么时候用 | 近看会怎样 |
+| --- | --- | --- |
+| 黑白 | 经常换图、轮播 | 可以局刷，中间调靠黑白点排列 |
+| 纯四灰 | 插画、字多的封面、色块 | 不额外排网点，天空可能分成几条色带 |
+| 平滑四灰 | 山水、相片、阴影 | 相邻两档灰混排，保留渐变和一些细点 |
+
+**怎么开**　进相框后短按中键看全屏，向上长拨，选「屏幕灰阶」，按中键切换，再选「返回相册」。样式菜单的小图和轮播仍使用黑白。手动改「黑白处理」会选回黑白。回到黑白时第一幅要全刷，之后才可局刷。
+
+**照片从哪里来**　直接放在 TF 卡上的 JPG、PNG 和客户端保存的 BKG4 都能保留原始明暗。内置图和固定黑白 BKG1 只有两种颜色。对它们选择纯四灰保持原样，选择平滑四灰只给斜边补灰，找不回原来的天空层次。
+
+**先在本地看**　网页和 Windows 选「可调效果」，点相片放大，切换预览顶部的三个按钮。安卓在「相片预览」里选「可调」，再选「本地预览」。这里计算的是同一份 BKG4 在满屏画幅下的效果。切换预览不发设备命令，也不改变下载的 BIN。要切换卡片，在「卡片上的画框」应用。
+
+本机四灰全刷约 4.33 秒，切回黑白约 1.72 秒。两种四灰都比黑白翻页慢，按一次等画面稳定即可。关机后恢复黑白。详见[四灰的绘图与刷新](display.md#静态四灰)。
+
+## 哪种黑白效果适合我的照片
 
 下图用旧版的同一张照片示意四种风格。想看新版的实际黑白点阵，打开[同一张雪山的前后对照](https://jasonbrom.github.io/BK7258-InkCard/compare.html#photo)，选 1× 看远山，选 2× 看云层。
 
@@ -29,7 +53,7 @@
 
 拿一条灰色渐变来说，保存时每个像素只有 16 档亮度。把相邻灰度一律舍入到同一档，天空就可能出现色带。现在会把舍入差值分给同一行后面的像素，隔行换方向。接近线稿黑白分界的亮度仍取最近一档，避免在平涂上撒杂点。文件大小不变。
 
-最后一步才决定哪个点着墨。参考了 [Ostromoukhov 的可变系数误差扩散](https://perso.liris.cnrs.fr/victor.ostromoukhov/publications/pdf/SIGGRAPH01_varcoeffED.pdf)、[结构感知扩散](https://perso.liris.cnrs.fr/victor.ostromoukhov/publications/pdf/SIGGRAPH-ASIA09_saed.pdf)和 [OpenDisplay 的墨水屏实验](https://github.com/OpenDisplay/epaper-dithering)。卡片使用[自行调过的 16 组整数权重](../firmware/project/ap/ink_halftone.h)，按亮度选取一组，逐行分配误差。每次重画相同输入都得到相同的点，纯黑和纸白保持干净。没有改刷新波形。具体测法见[验证记录](validation.md)。
+最后一步才决定哪个点着墨。参考了 [Ostromoukhov 的可变系数误差扩散](https://perso.liris.cnrs.fr/victor.ostromoukhov/publications/pdf/SIGGRAPH01_varcoeffED.pdf)、[结构感知扩散](https://perso.liris.cnrs.fr/victor.ostromoukhov/publications/pdf/SIGGRAPH-ASIA09_saed.pdf)和 [OpenDisplay 的墨水屏实验](https://github.com/OpenDisplay/epaper-dithering)。卡片使用[自行调过的 16 组整数权重](../firmware/project/ap/ink_halftone.h)，按亮度选取一组，逐行分配误差。每次重画相同输入都得到相同的点，纯黑和纸白保持干净。黑白网点算法不改变黑白刷新波形。具体测法见[验证记录](validation.md)。
 
 ## 临时投屏
 
@@ -74,14 +98,14 @@ python firmware/tools/make_album.py a.jpg b.png --fit --packed --method atkinson
 ![相框四种版式，满屏、留白、题签和负片](assets/frame.png)
 
 1. 空气页向下拨到「我的相框」，短按中键进入全屏。
-2. 向上长拨，进入「相框样式」。上下短拨选「画面」或「图像处理」，按中键循环切换。
+2. 向上长拨，进入「相框样式」。上下短拨选「画面」「黑白处理」或「屏幕灰阶」，按中键循环切换。
 3. 选「返回相册」并按中键。向下长拨开关轮播，每 5 分钟换图。更改样式会先停止轮播。
-4. 选「随文件」时，BKG4 使用文件里保存的默认效果，JPG 和 PNG 使用细腻扩散。内置图和 BKG1 已经定稿，只能换画幅。
+4. 选「随文件」时，BKG4 使用文件里保存的默认效果，JPG 和 PNG 使用细腻扩散。内置图和 BKG1 没有可调的黑白效果。
 
-卡片上的选择保留到关机，不会覆盖 TF 上的图。想把效果存下来，在编辑器中保存 BKG4。题签模式保留标题区，满屏模式把可用面积全留给照片。横版原片仍会留白。
+卡片上的选择保留到关机，不会覆盖 TF 上的图。BKG4 保留画面亮度和默认黑白效果，四灰偏好只存在卡片内存。题签模式保留标题区，满屏模式把可用面积全留给照片。横版原片仍会留白。
 
 ## 代码入口
 
-[鱼鹰原厂示例](https://github.com/osptek/display-epd-4.26inch-480x800/blob/8c5828fcee5a9fafc14241276cc21de7d34d635f/examples/esp32s3-ssd1677-spi-bringup/main/app_init/epd_ssd1677.c)里有基于 Bayer 的灰阶演示。这里借用网点分配思路，在主机和卡片上均输出一位图，没有开启示例的四灰阶电压配置。[Waveshare](https://www.waveshare.com/wiki/E-Paper_Floyd-Steinberg)和 [eink-dither](https://github.com/msamsonoff/eink-dither)也有误差扩散实例。
+[鱼鹰原厂示例](https://github.com/osptek/display-epd-4.26inch-480x800/blob/8c5828fcee5a9fafc14241276cc21de7d34d635f/examples/esp32s3-ssd1677-spi-bringup/main/app_init/epd_ssd1677.c)里有基于 Bayer 的灰阶演示。黑白显示使用一位图。静态四灰采用同一示例的四灰参数，由 [gray_raster.h](../firmware/project/ap/gray_raster.h) 生成两个位面。[Waveshare](https://www.waveshare.com/wiki/E-Paper_Floyd-Steinberg)和 [eink-dither](https://github.com/msamsonoff/eink-dither)也有误差扩散实例。
 
 [固件光栅化](../firmware/project/ap/photo_raster.h) · [相册和画幅](../firmware/project/ap/gallery.inc) · [原片读取](../firmware/project/ap/originals.inc) · [网页](../web/src/print.ts) · [安卓](../android/link/src/dev/inkcard/link/Halftone.java) · [文件格式](../protocol/README.md)

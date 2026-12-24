@@ -73,7 +73,21 @@
 
 ## 看封面时，卡片做了什么
 
-**想少看点阵**，在正文按中键，再上拨选「书籍信息」。下方出现「上下切换」时，拨一下就能在**柔和**和**纯黑白**之间比较。按中键继续读。切换只影响显示，书和书签都不改。文字、标志和线稿适合纯黑白，照片、渐变和阴影适合柔和。
+**从书架试灰阶**　等大封面出现，在「下长拨切换灰阶」提示处向下长拨。第一次是平滑四灰，第二次是纯四灰，第三次回到柔和黑白。四灰需要一次全刷，等画面停稳再拨。打开正文后恢复黑白，第一次需重建两份黑白画面，后续照常局刷。
+
+<p>
+<img src="assets/print/425/lighthouse.png" width="225" alt="默认柔和黑白，山坡上有网点">
+<img src="assets/print/425/lighthouse_soft4.png" width="225" alt="平滑四灰，山坡和天空使用相邻灰度">
+<img src="assets/print/425/lighthouse_pure4.png" width="225" alt="纯四灰，山脊呈大片色块">
+</p>
+
+左起是柔和黑白、平滑四灰和纯四灰。[放大比较](https://jasonbrom.github.io/BK7258-InkCard/compare.html#smooth)。在意白字周围的网点，试纯四灰。想看清几层远山，试平滑四灰。网页按四个等距亮度画出控制器收到的像素。
+
+**已经在读书**　短按中键，再上拨选「书籍信息」。出现「上下切换」时，可以在柔和黑白、纯黑白、纯四灰、平滑四灰之间选择。[对照小封面](https://jasonbrom.github.io/BK7258-InkCard/compare.html#jacket)。按中键继续读。切换不会改书、书签或阅读位置。书架和书籍信息共用选择，关机后恢复默认。
+
+**没有灰阶提示**　需要卡片能读到原始封面的亮度。纯文字、没有封面的书和固定黑白 ICV1 没有这份数据。书单、目录、正文、快速翻页和播放音乐时沿用黑白。分配临时画面失败时，这一帧回退黑白。控制器报错时，本次开机停用四灰，避免重复驱动。
+
+下图是早期两种黑白模式的对照。
 
 <p>
 <img src="assets/print/416/lighthouse_info.png" width="225" alt="4.0.16 缩小后出现交叉网纹">
@@ -83,7 +97,7 @@
 
 从左到右为旧版、柔和、纯黑白。原生支持的 JPEG、PNG 封面按块或逐行解码，按覆盖面积缩到不超过 384 × 400 像素。4.0.23 在生成第一次书封时，暂借即将写入的黑白位图多存一位亮度。每行用完再写入网点。之后保留每像素 4 位的缩略图底图，最多 75 KiB。列表、小封面和大封面各自按目标尺寸取样。旧的黑白封面文件没有这些亮度信息，不能还原原图的层次。
 
-柔和模式把一个像素没表示完的明暗分给邻近像素，逐行交替方向。4.0.23 按亮度选择扩散权重，平缓渐变少锐化，明显的字边才加强。这样能减轻规则格纹。纯黑白直接按明暗分界，去掉模拟灰度的网点，也会舍去中间调细节。两种方式最后都输出一位黑白，沿用原厂驱动，没有更改 VCOM 或加载自定义波形。可参看[蛇形误差扩散论文](https://www.imaging.org/common/uploaded%20files/pdfs/Papers/1999/RP-0-93/1796.pdf)、[屏厂规格书](https://admin.osptek.com/uploads/EPD_0426_A02_f14fa2c9ce.pdf)以及[卡片逐行处理实现](../firmware/project/ap/jacket_tone.h)。
+柔和模式把一个像素没表示完的明暗分给邻近像素，逐行交替方向。4.0.23 按亮度选择扩散权重，平缓渐变少锐化，明显的字边才加强。这样能减轻规则格纹。纯黑白直接按明暗分界，去掉模拟灰度的网点，也会舍去中间调细节。这两种黑白方式仍输出一位黑白。静态四灰另用[屏厂提供的配置](display.md#静态四灰)。可参看[蛇形误差扩散论文](https://www.imaging.org/common/uploaded%20files/pdfs/Papers/1999/RP-0-93/1796.pdf)、[屏厂规格书](https://admin.osptek.com/uploads/EPD_0426_A02_f14fa2c9ce.pdf)以及[卡片逐行处理实现](../firmware/project/ap/jacket_tone.h)。
 
 借鉴 [KOReader 的网格书架](https://github.com/koreader/koreader/blob/master/plugins/coverbrowser.koplugin/mosaicmenu.lua)和[书目信息缓存](https://github.com/koreader/koreader/blob/master/plugins/coverbrowser.koplugin/bookinfomanager.lua)，卡片把浏览和打开分成两步。列表先显示文件名，空闲时先补选中书的图，再逐本补同一屏的其余书。内存里最多缓存一屏的六本预览。换卡后不用旧图。
 

@@ -223,6 +223,17 @@ static void snapshot(model_t *m,uint8_t *a)
     set32(a+120,inference_builtin_id());set32(a+124,card_change_count());
     set32(a+128,m->height.local_height10);a[132]=m->hp.state;
     a[133]=m->frame_style;a[134]=m->frame_tone;a[135]=1; /* BKG4 + D1/21 */
+    if(!m->gray_fault){
+        /* Preserve the original BKG4 flag. Report requested and actually
+         * rendered modes separately, including mono and low-memory paths. */
+        unsigned jacket=m->cover_mode==COVER_PURE?GRAY_PURE:
+            m->cover_mode==COVER_SMOOTH?GRAY_SMOOTH:GRAY_OFF;
+        a[135]|=(uint8_t)(2u|(m->frame_gray<<2)|(jacket<<4)|(m->gray_shown?128u:0u));
+        if(m->page==BOOK_PAGE && (m->view==ROOT || m->view==BOOK_INFO)){
+            const book_card_t *b=m->view==ROOT?book_jacket(book_choice()):NULL;
+            if((b?b:book_card())->tone)a[135]|=64;
+        }
+    }
     set32(a+136,m->hp.id);set32(a+140,h.decimetres);
     if(m->hp.state==AI_OK && m->hp.best<m->hp.count && m->hp.best<AI_NAMES){
         memcpy(a+144,m->hp.name[m->hp.best],AI_NAME);

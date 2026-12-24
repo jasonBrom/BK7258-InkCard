@@ -90,13 +90,17 @@ export async function picture(file:File,book=false,fit:'fit'|'fill'='fit',contra
 // overlap rather than sampling four neighbours (which aliases a Bayer grid).
 // Coordinates are in 1/dw and 1/dh source pixels. Padding bits never count.
 export function previewLuma(b:Uint8Array,w:number,h:number,dw:number,dh:number){
-  const stride=Math.ceil(w/8)
-  if(![w,h,dw,dh].every(n=>Number.isInteger(n)&&n>0)||dw>w||dh>h||b.length!==stride*h)
-    throw new RangeError('Invalid monochrome preview size')
+  const stride=Math.ceil(w/8),second=w===480&&h===800&&b.length===96000?48000:0
+  if(![w,h,dw,dh].every(n=>Number.isInteger(n)&&n>0)||dw>w||dh>h||b.length!==stride*h+second)
+    throw new RangeError('Invalid preview size')
+  const level=(x:number,y:number)=>{
+    const i=y*stride+(x>>3),mask=128>>(x&7)
+    return (b[i]&mask?2:0)+(b[i+second]&mask?1:0)
+  }
   const gray=new Uint8ClampedArray(dw*dh)
   if(w===dw&&h===dh){
     for(let y=0;y<h;y++)for(let x=0;x<w;x++)
-      gray[y*w+x]=b[y*stride+(x>>3)]&(128>>(x&7))?255:0
+      gray[y*w+x]=85*level(x,y)
     return gray
   }
   for(let y=0;y<dh;y++)for(let x=0;x<dw;x++){
@@ -105,10 +109,9 @@ export function previewLuma(b:Uint8Array,w:number,h:number,dw:number,dh:number){
     for(let row=Math.floor(top/dh);row*dh<bottom;row++){
       const weight=Math.min(bottom,(row+1)*dh)-Math.max(top,row*dh)
       for(let col=Math.floor(left/dw);col*dw<right;col++)
-        if(b[row*stride+(col>>3)]&(128>>(col&7)))
-          white+=weight*(Math.min(right,(col+1)*dw)-Math.max(left,col*dw))
+        white+=level(col,row)*weight*(Math.min(right,(col+1)*dw)-Math.max(left,col*dw))
     }
-    gray[y*dw+x]=Math.round(255*white/(w*h))
+    gray[y*dw+x]=Math.round(85*white/(w*h))
   }
   return gray
 }

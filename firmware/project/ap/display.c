@@ -58,6 +58,9 @@ static ink_exposure_t exposure;
 /* Retain glass content across controller sleep. Only a completed drive
  * commits a role. Count actual stock activations, not timer ticks. */
 static unsigned glass_photo;
+/* No differential history exists while the glass carries a two-plane image. */
+static bool gray_glass,gray_fault;
+static uint32_t gray_high_crc,gray_low_crc;
 static unsigned stock_passes;
 enum { STOCK_PASS_LIMIT=96, STOCK_REST_MS=300000u };
 uint32_t epd_air_wait(uint32_t now)
@@ -687,7 +690,7 @@ static uint64_t tile(const uint8_t *p)
 /* Only mirror() may borrow the preceding native bytes. The two
  * transfers are adjacent and use an identical window; their only
  * intervening writes are the cursor and command registers. */
-static bool transfer_plane(uint8_t cmd,const uint8_t *pixels,area_t a,bool repeat)
+static bool transfer_plane(uint8_t cmd,const uint8_t *pixels,area_t a,bool repeat,uint64_t invert)
 {
     if(!origin(a) || !command(cmd,NULL,0))return false;
     set_pin(PIN_EPD_DC,true);
@@ -707,7 +710,7 @@ static bool transfer_plane(uint8_t cmd,const uint8_t *pixels,area_t a,bool repea
         unsigned n=8u-skip;
         if(n>end-y)n=end-y;
         for(unsigned x=0;x<columns;x++){
-            uint64_t z=tile(pixels+base-x*480);
+            uint64_t z=tile(pixels+base-x*480)^invert;
             uint8_t *q=chunk+used+x;
             /* Interior tiles need neither variable shifts nor a byte loop. */
             if(n==8u){
@@ -741,11 +744,11 @@ static bool transfer_plane(uint8_t cmd,const uint8_t *pixels,area_t a,bool repea
 
 static bool write_plane(uint8_t cmd,const uint8_t *pixels,area_t a)
 {
-    return transfer_plane(cmd,pixels,a,false);
+    return transfer_plane(cmd,pixels,a,false,0);
 }
 static bool mirror(const uint8_t *pixels,area_t a)
 {
-    return transfer_plane(0x26,pixels,a,false) && transfer_plane(0x24,pixels,a,true);
+    return transfer_plane(0x26,pixels,a,false,0) && transfer_plane(0x24,pixels,a,true,0);
 }
 
 /* Short room-temperature experiment. Volatile waveform RAM ONLY.
@@ -841,9 +844,60 @@ uint32_t epd_idle_sync(uint32_t now)
     return rest;
 }
 
+#include "osp_gray.inc"
+bool epd_gray_available(void){return !gray_fault;}
+/* A 4G update borrows both memories as intensity bits, rather than
+ * old/new B/W frames. Isolate the volatile preset between cold starts.
+ * No short LUT, idle mirror, settling pass or OTP write on this path. */
+bool epd_present_gray_poll(const uint8_t *high,const uint8_t *low,bool force,epd_idle_fn poll)
+{
+    full_completed=rapid_completed=continued_only=false;
+    if(!high || !low || gray_fault || (blocked && board_level(PIN_EPD_BUSY)))return false;
+    uint32_t hi=badge_crc32(high,BADGE_FB_SIZE),lo=badge_crc32(low,BADGE_FB_SIZE);
+    if(!force && gray_glass && hi==gray_high_crc && lo==gray_low_crc)return true;
+    uint32_t start=rtos_get_time(),drive=0,elapsed=0;
+    blocked=false;
+    wait_hook=poll;
+    epd_service(start,true);
+    synced=unchecked=base_pending=repair.armed=picture_outstanding=false;
+    gray_glass=true;
+    glass_photo=0;
+    /* Both memories will be overwritten, so no blank RAM prefill.
+     * Keep our portrait transform. 26h is inverted MSB, 24h inverted LSB. */
+    static const uint8_t update[]={0,0};
+    bool ok=startup() && reg(0x3C,0) && position(screen) &&
+        command(0x32,osp_gray_ws,sizeof osp_gray_ws) &&
+        reg(0x03,OSP_GRAY_GATE) && command(0x04,osp_gray_source,sizeof osp_gray_source) &&
+        reg(0x2C,OSP_GRAY_VCOM) &&
+        transfer_plane(0x26,high,screen,false,UINT64_MAX) &&
+        transfer_plane(0x24,low,screen,false,UINT64_MAX) &&
+        activate(0xC0,false) && position(screen) && command(0x21,update,sizeof update);
+    if(ok){
+        drive=rtos_get_time();
+        ok=activate(0xC7,true);
+        elapsed=rtos_get_time()-drive;
+    }
+    if(ok){
+        gray_high_crc=hi;gray_low_crc=lo;
+        needs_clean=false;erased_total=0;fast_play=false;
+        full_completed=true;
+    }else{
+        /* No automatic retry of a failed custom preset on this boot. */
+        gray_fault=true;
+        if(powered && board_level(PIN_EPD_BUSY))blocked=true;
+    }
+    shutdown_panel(ok);
+    wait_hook=NULL;
+    BK_LOGI("ink","EP4=%u,%08x,%08x,%u,%u,%u\r\n",(unsigned)start,(unsigned)hi,
+            (unsigned)lo,(unsigned)elapsed,(unsigned)(rtos_get_time()-start),(unsigned)ok);
+    (void)elapsed;
+    return ok;
+}
+
 bool epd_present(const uint8_t *pixels,unsigned policy)
 {
     base_pending=false;
+    if(gray_glass)policy=(policy&~(EPD_RAPID|EPD_PHASE|EPD_PLAY|EPD_SPRITES))|EPD_CLEAN;
     const bool request_base=(policy&EPD_BASE_PASS) && !(policy&(EPD_RAPID|EPD_PLAY));
     policy&=~EPD_BASE_PASS;
     full_completed=rapid_completed=continued_only=false;
@@ -1057,6 +1111,7 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
     /* Count only an experimental waveform which reached BUSY release,
      * never a duplicate frame or a safety fallback to a factory full. */
     full_completed=full;
+    gray_glass=false;
     rapid_completed=rapid;
     phase_n=rapid?want:0u;
     phase_work=phase_n?work:(ink_work_t){0};
@@ -1165,6 +1220,9 @@ done:
     return ok;
 }
 #else
+bool epd_gray_available(void){return false;}
+bool epd_present_gray_poll(const uint8_t *high,const uint8_t *low,bool force,epd_idle_fn poll)
+{(void)high;(void)low;(void)force;(void)poll;return false;}
 uint32_t epd_air_wait(uint32_t now){(void)now;return 0;}
 uint32_t epd_base_wait(uint32_t now){(void)now;return UINT32_MAX;}
 bool epd_base_poll(uint32_t now,bool allow,epd_idle_fn poll)

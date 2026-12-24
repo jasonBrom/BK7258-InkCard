@@ -66,7 +66,8 @@ typedef struct {
     uint32_t book_save_at;
     unsigned page_pick,place;
     uint8_t type_size,type_space,type_margin;
-    bool cover_solid;
+    uint8_t cover_mode;
+    bool gray_fault,gray_shown;
     bool part_pick;
     uint32_t trial_until;
     unsigned quick_pages,quick_profile;
@@ -75,7 +76,7 @@ typedef struct {
     unsigned focus, photo, photo_count;
     uint8_t ids[101]; /* 100 TF photos and a volatile projection */
     uint8_t *projection;
-    uint8_t frame_style,frame_tone;
+    uint8_t frame_style,frame_tone,frame_gray;
     bool auto_photo, sample_request, bridge, uid_ok, imu_ok, csv_failed;
     uint8_t uid[7];
     int16_t imu[6];
@@ -110,7 +111,13 @@ bool ui_ahead_step(void);
 void ui_reader_measure(uint8_t *frame,uint32_t (*us)(void),uint32_t out[7]);
 void ui_ahead_stop(void);
 void ui_boot(uint8_t *frame,const model_t *m,bool reveal);
+enum { GRAY_OFF, GRAY_PURE, GRAY_SMOOTH, GRAY_COUNT };
+enum { COVER_SOFT, COVER_INK, COVER_PURE, COVER_SMOOTH, COVER_COUNT };
 void ui_render(uint8_t *frame,const model_t *m);
+/* Returns NULL for an ordinary complete 1-bit frame. Release a returned
+ * low plane on every exit, including power refusal or SPI failure. */
+uint8_t *ui_render_panel(uint8_t *frame,const model_t *m);
+void ui_release_plane(uint8_t *low);
 bool app_tag_expire(model_t *m);
 bool app_compare_tick(model_t *m);
 bool app_trial_ok(const model_t *m);

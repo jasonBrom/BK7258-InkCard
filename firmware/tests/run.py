@@ -29,6 +29,8 @@ cases["air_readout"]=["elevation.c"]
 cases["epd_care"]=["display.c"]
 cases["epd_bus"]=["display.c"]
 cases["epd_power"]=[]
+cases["gray_panel"]=[]
+cases["gray_pixels"]=[]
 cases["tf_power"]=[]
 cases["tf_wake"]=[]
 cases["tf_meter"]=[]
@@ -52,9 +54,9 @@ with tempfile.TemporaryDirectory() as temp:
         if "book.c" in files:files=files+["../../tests/mock/books.c"]
         exe = Path(temp)/(name + (".exe" if os.name == "nt" else ""))
         flags = ["-DBOOK_HOST_TEST"]
-        if name=="epd_power":flags.append("-O2")
+        if name in ("epd_power","gray_panel","gray_pixels"):flags.append("-O2")
         if name=="ui":flags.append("-DINK_LAYOUT_TEST")
-        if name in ("air", "display", "ink", "phase", "epd_care", "epd_bus", "epd_power"):
+        if name in ("air", "display", "ink", "phase", "epd_care", "epd_bus", "epd_power", "gray_panel"):
             flags.append("-DBADGE_EPD_ENABLE=1")
         subprocess.run(common + flags + [tests/f"test_{name}.c", ap/"terminal.c", ap/"badge_core.c"]
                        + [ap/f for f in files] + ["-lm","-o", exe], check=True)
@@ -73,7 +75,7 @@ with tempfile.TemporaryDirectory() as temp:
         subprocess.run(common+flags+["-DINK_NO_CACHE",tests/'test_ui.c',ap/'terminal.c',ap/'badge_core.c']
                        +[ap/f for f in files]+["-lm","-o",exe],check=True)
         subprocess.run([exe],check=True,env=dict(os.environ,INK_FRAMES=str(b)))
-        frames=list(b.glob("*.raw"))
+        frames=list(b.glob("*.raw"))+list(b.glob("*.g4"))
         assert len(frames)>=100
         for frame in frames:
             assert (a/frame.name).read_bytes()==frame.read_bytes(),frame.name

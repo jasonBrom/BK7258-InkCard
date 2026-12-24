@@ -1,6 +1,7 @@
 /* Two ready-to-print originals, plus optional 4 bpp originals on TF.
- * The controller always receives the same 480 x 800 one-bit frame. */
-#include "photo_raster.h"
+ * Previews and slideshows use the standard one-bit pipeline. */
+#include "gray_raster.h"
+static gray_job_t *gray_target;
 #include "photo_files.h"
 #include "frame_presets.inc"
 #ifdef BOOK_HOST_TEST
@@ -15,6 +16,10 @@ static const char *const photo_methods[]={"随文件","细腻扩散","有序网�
 
 static bool render_photo(photo_source_t src,unsigned w,unsigned h,unsigned method)
 {
+    if(gray_target && src.depth==4 &&
+       gray_image(gray_target,fb,(480-w)/2,s->frame_style==FRAME_PRINT?32:(800-h)/2,
+                  w,h,&src,NULL,s->frame_gray==GRAY_SMOOTH,s->frame_style==FRAME_NEGATIVE))
+        return true;
     bool flow=method==PRINT_DIFFUSE || method==PRINT_ATKINSON;
     photo_errors_t *err=flow?print_alloc(sizeof *err):NULL;
     if(flow && !err)return false;
@@ -48,6 +53,17 @@ static bool local_print(unsigned id,unsigned w,unsigned h,unsigned mode)
     if(!pw)pw=1;
     if(!ph)ph=1;
     unsigned x=(w-pw)/2,y=(h-ph)/2;
+    if(gray_target){
+        photo_source_t src={img.pixels,img.w,img.h,8};
+        bool negative=s->frame_style==FRAME_NEGATIVE;
+        /* Match the black letterbox of the one-bit negative. */
+        if(negative)memset(fb,0,BADGE_FB_SIZE);
+        if(gray_image(gray_target,fb,(480-w)/2+x,(s->frame_style==FRAME_PRINT?32:(800-h)/2)+y,
+                      pw,ph,&src,NULL,s->frame_gray==GRAY_SMOOTH,negative)){
+            original_release(&img);
+            return true;
+        }
+    }
     unsigned pitch=w/8;
     uint8_t *start=fb+y*pitch+x/8;
     unsigned method=mode?mode:PRINT_DIFFUSE;
@@ -99,15 +115,19 @@ static void print_options(bool valid,bool tones)
         box(139,148,202,1);box(139,475,202,1);
         corners(136,145,206,333,10);
     }else center(285,"未能读取照片",28);
-    for(unsigned i=0;i<3;i++){
-        int y=523+56*(int)i;
+    static const char *const labels[]={"画面","黑白处理","屏幕灰阶","返回相册"};
+    static const char *const levels[]={"黑白局刷","纯四灰","平滑四灰"};
+    const char *values[]={photo_frames[s->frame_style],photo_methods[s->frame_tone],
+        s->gray_fault?"暂不可用":levels[s->frame_gray],"确认"};
+    for(unsigned i=0;i<4;i++){
+        int y=508+48*(int)i;
         if(i==s->focus){box(26,y-16,6,32);box(34,y-4,5,8);}
-        put(53,y,i==0?"画面":i==1?"图像处理":"返回相册",28,0,true);
-        const char *value=i==0?photo_frames[s->frame_style]:i==1?photo_methods[s->frame_tone]:"确认";
-        put(450,y,value,24,2,true);
-        box(50,y+27,400,1);
+        put(53,y,labels[i],28,0,true);
+        put(450,y,values[i],24,2,true);
+        box(50,y+23,400,1);
     }
-    center(694,tones?"样式保留至关机":"图像处理适用于灰度源图",22);
+    center(702,s->gray_fault?"已回到黑白显示":!s->frame_gray?"样式保留至关机":
+        tones?"返回相册后四灰全刷":s->frame_gray==GRAY_SMOOTH?"单色图仅平滑边缘":"单色图保持黑白",22);
     hints("上下选择  中键切换","长按返回");
 }
 #define PLATE(dst,pitch,rows,art) ink_unpack_strip(dst,pitch,rows,pic_##art,sizeof pic_##art)
@@ -157,8 +177,12 @@ static void album(void)
         }
     }
     if(valid && !ready){
-        if(style==FRAME_NEGATIVE)for(unsigned i=0;i<w*h/8;i++)fb[i]^=255;
-        if(w<480)place_photo(x,y,w,h);
+        if(!gray_target || !gray_target->painted){
+            if(style==FRAME_NEGATIVE)for(unsigned i=0;i<w*h/8;i++)fb[i]^=255;
+            if(w<480)place_photo(x,y,w,h);
+            /* A 1-bit source has no tonal data. Only anti-alias existing edges. */
+            if(gray_target && !tones && s->frame_gray==GRAY_SMOOTH)gray_target->painted=true;
+        }
         if(style==FRAME_PRINT){
             if(options)box(160,445,63,4);
             else{

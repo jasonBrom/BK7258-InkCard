@@ -79,6 +79,9 @@ export const version=(v:number)=>[v>>>16,v>>>8&255,v&255].join('.')
 export const code=(v:number)=>v.toString(16).toUpperCase().padStart(8,'0')
 export function parseSnapshot(a:Uint8Array) {
   const n=(x:number)=>u32(a,x), s=(x:number)=>n(x)|0
+  const packed=!!(a[135]&1)&&a[133]<4&&a[134]<5
+  const fg=(a[135]>>2)&3,bg=(a[135]>>4)&3
+  const canGray=packed&&!!(a[135]&2)&&fg<3&&bg<3
   const flags=n(16),valid=(bit:number)=>!!(flags & (1<<bit)) && n(12)<20000
   const v=(bit:number,x:number,divisor=1)=>valid(bit)?s(x)/divisor:null
   check(n(4)>>>16===4 && a[64]<8, '需要山岚 4.x 显示固件')
@@ -94,7 +97,9 @@ export function parseSnapshot(a:Uint8Array) {
     confirm:a[79],ownerScreen:a[181],ip:str(a.subarray(80,96)),trim:[96,100,104,108].map(s),
     bookCount:a[182],bookChoice:a[183],chapters:n(184),bookCRC:n(188),
     bookPage:n(112),bookPages:n(116),builtin:n(120),epoch:n(124),localHeight:s(128)/10,
-    frameStyle:a[133],frameTone:a[134],canPrint:!!(a[135]&1)&&a[133]<4&&a[134]<5,
+    frameStyle:a[133],frameTone:a[134],canPrint:packed,
+    canGray,frameGray:canGray?fg:0,bookGray:canGray?bg:0,
+    grayCover:canGray&&a[64]===3&&!!(a[135]&64),grayShown:canGray&&!!(a[135]&128),
     model:{state:a[132],id:n(136),label:str(a.subarray(144,176)),complete:a[176],votes:a[177],best:a[178],classes:a[179],error:a[180]},
     paused:!!(flags&64),running:!!(flags&128),online:!!(flags&256),direct:!!(flags&8192),checkHeight:!!(flags&512),
     at:Date.now(),

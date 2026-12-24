@@ -17,7 +17,7 @@ final class Overview {
     int metric;
     Overview(ManagerActivity a){app=a;}
     static Air demo(int i){
-        byte[] b=packet(0,0,1);put(b,4,0x4000c);put(b,8,i+1);put(b,12,650);put(b,16,63|16384);b[135]=1;put(b,20,1);
+        byte[] b=packet(0,0,1);put(b,4,0x40019);put(b,8,i+1);put(b,12,650);put(b,16,63|16384);b[135]=3;put(b,20,1);
         put(b,24,3910);put(b,28,2440+(int)(Math.sin(i/9.0)*14));put(b,32,5035+(int)(Math.sin(i/22.0)*140));
         put(b,36,101256+(int)(Math.cos(i/20.0)*13));put(b,40,147800+(int)(Math.cos(i/9.0)*4700));
         put(b,44,580+(int)(105*Math.sin(i/16.7+.58)+24*Math.sin(i/7.0)+11*Math.sin(i/2.9)));
@@ -33,9 +33,18 @@ final class Overview {
         if(key==16){b[64]=0;b[65]=25;}
         if(key==11||key==18){b[64]=1;b[65]=2;}
         if(key==21&&current.canPrint()&&current.printPage()&&value>=0&&value<64&&(value&15)<5){
-            b[65]=2;b[133]=(byte)(value>>4);b[134]=(byte)(value&15);
+            b[65]=2;b[133]=(byte)(value>>4);b[134]=(byte)(value&15);b[135]&=3;
+        }
+        if(key==23&&current.canGray()&&current.printPage()&&value>=0&&value<32){
+            int level=value&3;
+            boolean layout=(value&16)!=0;
+            if(level<3&&(layout?level!=0:(value&12)==0)){
+                if(layout)b[133]=(byte)((value>>2)&3);
+                b[65]=2;b[135]=(byte)(3|(level<<2)|(level==2?128:0));
+            }
         }
         if(key==15){b[64]=3;b[65]=0;}
+        if(b[64]!=1||b[65]!=2)b[135]&=127;
         try{return new Air(b);}catch(IOException ex){throw new AssertionError(ex);}
     }
     static int grade(Air a){

@@ -35,6 +35,23 @@ public final class CardTest {
         byte[] levels=new byte[480*800];
         for(int y=0;y<800;y++)for(int x=0;x<480;x++)
             levels[480*y+x]=(byte)((((x*17+y*3+(x^y))%256)>>4)*17);
+        int[][] grayCrc={{0xd57ce91a,0xeb0b1992},{0xe5cf4f51,0xee7c6920}};
+        byte[] copy=levels.clone();
+        for(int level=1;level<=2;level++){
+            byte[] planes=Halftone.grayProof(levels,level);
+            assert planes.length==96000;
+            for(int i=0;i<2;i++)assert crc(planes,i*48000,48000)==grayCrc[level-1][i];
+            int sum=0,mask=0;
+            for(int shade:Halftone.previewPixels(planes,480,800)){
+                int light=shade&255;
+                assert light%85==0;
+                mask|=1<<(light/85);
+                sum+=light;
+            }
+            assert mask==15;
+            assert (Halftone.previewPixels(planes,1,1)[0]&255)==(sum+192000)/384000;
+            assert Arrays.equals(copy,levels);
+        }
         int[] golden={0,0xb6dc47fb,0x7a2529c3,0x87d0bfbe,0xda4a5161};
         for(int i=1;i<=4;i++){
             byte[] packed=Halftone.pack(levels,i);
@@ -49,7 +66,12 @@ public final class CardTest {
         }
         byte[] dm=packet(0,0,1);put(dm,4,0x40005);put(dm,16,16384|32);put(dm,56,-33);put(dm,140,-328);dm[135]=1;
         assert new Air(dm).canPrint()&&new Air(dm).metric(4).equals("-32.8");
-        put(dm,16,32);dm[135]=0;
+        assert !new Air(dm).canGray();
+        dm[64]=3;dm[135]=(byte)(3|64|128|4|32);
+        Air four=new Air(dm);
+        assert four.canGray()&&four.grayCover()&&four.grayShown()&&four.frameGray()==1&&four.bookGray()==2;
+        dm[135]=(byte)255;assert !new Air(dm).canGray();
+        dm[64]=0;put(dm,16,32);dm[135]=0;
         assert !new Air(dm).canPrint()&&new Air(dm).metric(4).equals("-33");
         System.out.println("PASS four print modes, BKG4, signed decimetres and legacy card");
         byte[] photo=Media.photo(new byte[48000]);

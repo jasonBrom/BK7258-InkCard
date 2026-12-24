@@ -121,5 +121,11 @@ static void shelf(void)
         box(28,714,(int)(424u*page/total),3);
     }else snprintf(id,sizeof id,"%s",book_list_kind(book_choice()));
     pair_text(28,452,691,by,24,id,24,true);
-    footer(book_count()>1?"选择书籍":actions[3]);
+    if(b->tone && !s->quick_pages){
+        const char *effect=s->gray_fault?"灰阶暂不可用":
+            s->cover_mode>=COVER_PURE && (!gray_target || !gray_target->painted)?"本次黑白显示":
+            s->cover_mode==COVER_PURE?"纯四灰 · 下长拨切换":
+            s->cover_mode==COVER_SMOOTH?"平滑四灰 · 下长拨切换":"下长拨切换灰阶";
+        hints(book_count()>1?"中键选书":"中键阅读",effect);
+    }else footer(book_count()>1?"选择书籍":actions[3]);
 }

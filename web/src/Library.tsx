@@ -5,7 +5,7 @@ import {BitmapView} from './BitmapView'
 import {Box,Choose,HomeCheck,InfoLink,Popup,Row} from './ui'
 import {fileName,u16,check,Type,decoder,LIMIT} from './protocol'
 import {useCard,errorText} from './session'
-import {makePrint,readPrint,reprint,raster,methods,papers,styles,type Method} from './print'
+import {makePrint,readPrint,reprint,raster,methods,papers,styles,grayModes,grayProof,type Method} from './print'
 import {drawBits,humanSize,picture,makeJacket,makePhoto,validate} from './media'
 import {occupied,useStorage,firstFree,Storage} from './storage'
 import {png} from './panel'
@@ -66,6 +66,25 @@ function PrintProof({tones,current,pick,close}:{
   </Popup>
 }
 
+// Keep this display-only control local to the modal. No setting, transport
+// or export should pick up the gray preview buffer.
+function EnlargedPrint({art}:{art:Bitmap}){
+  const [level,choose]=useState(0)
+  const canPreview=!!art.tones&&!!art.method
+  const shown=useMemo(()=>canPreview&&level&&art.tones?
+    {w:art.w,h:art.h,pixels:grayProof(art.tones,level)}:art,[art,level,canPreview])
+  return <>
+    {canPreview&&<div className="mt-3 grid grid-cols-3 gap-1" role="group" aria-label="本地灰阶预览">
+      {grayModes.map((label,i)=><button type="button" key={i} aria-pressed={level===i}
+        className={'btn btn-sm min-h-10 px-1 '+(level===i?'btn-neutral':'btn-outline')}
+        onClick={()=>choose(i)}>{label}</button>)}
+    </div>}
+    <div className="mt-3 grid place-items-center bg-base-200 p-2 zoomPaper">
+      <BitmapView art={shown} alt={'放大的'+grayModes[canPreview?level:0]+'相片'}/>
+    </div>
+    {canPreview&&<p className="mt-3 text-sm">满屏预览，切换只影响本窗口。四灰在卡片上需要全刷，实际灰度以屏幕为准。</p>}
+  </>
+}
 function Gallery({store:s}:{store:Storage}){
   const {dev,action,run,busy,setPicture,previewing,a,notice}=useCard()
   const [source,select]=useState<File|(Bitmap&{name:string})>(),[art,preview]=useState<Bitmap>()
@@ -82,7 +101,10 @@ function Gallery({store:s}:{store:Storage}){
   const packed=editable&&a.canPrint&&(!source||adjustable)
   const [frame,changeFrame]=useState(a.frameStyle)
   const [toneChoice,chooseTone]=useState(a.frameTone)
-  useEffect(()=>{changeFrame(a.frameStyle);chooseTone(a.frameTone)},[dev,a.frameStyle,a.frameTone])
+  const [gray,chooseGray]=useState(a.frameGray)
+  useEffect(()=>{
+    changeFrame(a.frameStyle);chooseTone(a.frameTone);chooseGray(a.frameGray)
+  },[dev,a.frameStyle,a.frameTone,a.frameGray,a.canGray])
   const printReady=a.page===1&&[0,2,41].includes(a.view)
   function openMaster(item:Bitmap,name:string){
     chosen.current=true;isDemo(false);tone(1);crop('fit')
@@ -131,7 +153,7 @@ function Gallery({store:s}:{store:Storage}){
       const item=readPrint(b,display?methods[a.frameTone-1]:undefined)
       if(display){
         const c=document.createElement('canvas')
-        drawBits(c,item.pixels,item.w,item.h)
+        drawBits(c,a.frameGray&&item.tones?grayProof(item.tones,a.frameGray):item.pixels,item.w,item.h)
         await dev.action(11,i)
         if(a.frameStyle===0)setPicture({url:c.toDataURL(),index:2+ids.indexOf(i),epoch:a.epoch})
         return '已切换到指定图片，可在总览查看示意'
@@ -153,7 +175,7 @@ function Gallery({store:s}:{store:Storage}){
         {proof&&art?.tones&&<PrintProof tones={art.tones} current={mode}
           close={()=>compare(false)} pick={m=>{dots(m);compare(false)}}/>}
         {zoom&&art&&<Popup title={source?.name||'卡片相片'} close={()=>enlarge(false)}>
-          <div className="mt-4 grid place-items-center bg-base-200 p-2 zoomPaper"><BitmapView art={art} alt="放大的黑白相片"/></div>
+          <EnlargedPrint art={art}/>
         </Popup>}
         <div className="stack">
           <Choose accept={accept+',.bin'} pick={importMaster} disabled={!!busy}>{!demo&&source?.name||'选择或拖入照片'}<small>PNG / JPG / WebP / BMP / BIN</small></Choose>
@@ -191,13 +213,23 @@ function Gallery({store:s}:{store:Storage}){
           {label}
         </button>)}
       </div>
-      <label>卡片处理<select className="select select-sm mt-2 min-h-10 w-full" disabled={!!busy} value={toneChoice} onChange={e=>chooseTone(Number(e.target.value))}>
+      {a.canGray&&<div className="mb-3 grid grid-cols-3 gap-1" role="group" aria-label="屏幕灰阶">
+        {grayModes.map((label,i)=><button key={i} type="button" disabled={!!busy} aria-pressed={gray===i}
+          className={'btn btn-sm min-h-10 px-1 '+(gray===i?'btn-neutral':'btn-outline')}
+          onClick={()=>chooseGray(i)}>{label}</button>)}
+      </div>}
+      {!gray&&<label>卡片处理<select className="select select-sm mt-2 min-h-10 w-full" disabled={!!busy} value={toneChoice} onChange={e=>chooseTone(Number(e.target.value))}>
         {papers.map((label,i)=><option key={i} value={i}>{label}</option>)}
-      </select></label>
-      <p className="mt-3 text-sm leading-6">切换效果适用于 BKG4 和 PHOTOS 目录里的 JPG、PNG。内置图和 BKG1 可换版式。应用后停止轮播，原文件保留。</p>
+      </select></label>}
+      <p className="mt-3 text-sm leading-6">{gray?
+        (gray===1?'纯四灰适合插画和文字，渐变会分层。内置图和 BKG1 保留黑白。':
+          '平滑四灰适合照片，渐变处保留细点。内置图和 BKG1 只平滑边缘。')+
+        '使用 BKG4、JPG 或 PNG，应用时会全刷。':
+        '切换效果适用于 BKG4 和 PHOTOS 目录里的 JPG、PNG。内置图和 BKG1 可换版式。应用后停止轮播，原文件保留。'}</p>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <span className="text-sm">当前　{styles[a.frameStyle]} / {papers[a.frameTone]}</span>
-        {printReady?<button className="btn btn-sm btn-neutral min-h-10" disabled={!!busy} onClick={()=>action(21,(frame<<4)|toneChoice)}><Monitor/>应用到画框</button>
+        <span className="text-sm">当前　{styles[a.frameStyle]} / {a.frameGray?grayModes[a.frameGray]:papers[a.frameTone]}
+          {a.view===2&&a.page===1&&!!a.frameGray&&!a.grayShown&&' · 上一帧黑白'}</span>
+        {printReady?<button className="btn btn-sm btn-neutral min-h-10" disabled={!!busy} onClick={()=>gray&&a.canGray?action(23,16|(frame<<2)|gray):action(21,(frame<<4)|toneChoice)}><Monitor/>应用到画框</button>
           :<button className="btn btn-sm btn-neutral min-h-10" disabled={!!busy||a.running} onClick={()=>action(1)}>先打开相框<ArrowRight/></button>}
       </div>
     </Box>}

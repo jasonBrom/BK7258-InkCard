@@ -3,13 +3,26 @@ import assert from 'node:assert/strict'
 import {Demo,simulated} from '../src/demo'
 import {crc32,put,parseSnapshot,Controller} from '../src/protocol'
 import {makePhoto,previewLuma,validate} from '../src/media'
-import {methods,raster,luminance,makePrint,readPrint,reprint} from '../src/print'
+import {methods,raster,luminance,makePrint,readPrint,reprint,grayProof} from '../src/print'
 
 test('480 × 800 BKG4 produces the same four bitmaps as the card and Android',()=>{
   const tones=Uint8Array.from({length:480*800},(_,i)=>{
     const x=i%480,y=Math.floor(i/480)
     return (((x*17+y*3+(x^y))%256)>>4)*17
   })
+  const master=tones.slice()
+  for(const [mode,hi,lo] of [[1,0xd57ce91a,0xeb0b1992],[2,0xe5cf4f51,0xee7c6920]]){
+    const planes=grayProof(tones,mode)
+    assert.equal(planes.length,96000)
+    assert.equal(crc32(planes.subarray(0,48000)),hi)
+    assert.equal(crc32(planes.subarray(48000)),lo)
+    const full=previewLuma(planes,480,800,480,800)
+    assert.deepEqual([...new Set(full)].sort((a,b)=>a-b),[0,85,170,255])
+    assert.equal(previewLuma(planes,480,800,1,1)[0],Math.round(full.reduce((a,b)=>a+b,0)/full.length))
+    assert.deepEqual(tones,master)
+  }
+  assert.throws(()=>grayProof(tones,0))
+  assert.throws(()=>grayProof(tones.subarray(1),2))
   const crc=[0xb6dc47fb,0x7a2529c3,0x87d0bfbe,0xda4a5161]
   for(const [k,method] of methods.entries()){
     const b=makePrint(tones,method)
@@ -77,6 +90,33 @@ test('signed decimetres and legacy fallback, packed photo transfer and remote pr
     assert.equal(a.frameStyle,style);assert.equal(a.frameTone,method)
   }
   for(const v of [5,64,255])await assert.rejects(dev.action(21,v))
+})
+
+test('still levels, photo framing and jacket capability are independent of BKG4',async()=>{
+  const raw=simulated(1)
+  raw[135]=1
+  assert.ok(parseSnapshot(raw).canPrint)
+  assert.equal(parseSnapshot(raw).canGray,false)
+  raw[135]=0xff
+  assert.equal(parseSnapshot(raw).canGray,false)
+  raw[64]=3;raw[135]=3|64|128|(1<<2)|(2<<4)
+  const a=parseSnapshot(raw)
+  assert.ok(a.canGray&&a.grayCover&&a.grayShown)
+  assert.equal(a.frameGray,1);assert.equal(a.bookGray,2)
+  const d=new Controller(new Demo())
+  await assert.rejects(d.action(23,1))
+  await d.action(1)
+  await d.action(23,1)
+  assert.equal((await d.air()).grayShown,false)
+  for(const frame of [0,1,2,3]){
+    await d.action(23,16|(frame<<2)|2)
+    const t=await d.air()
+    assert.equal(t.frameStyle,frame);assert.equal(t.frameGray,2)
+    assert.ok(t.grayShown)
+  }
+  for(const v of [3,4,16,19,32,254])await assert.rejects(d.action(23,v))
+  await d.action(21,17)
+  assert.equal((await d.air()).frameGray,0)
 })
 
 test('dot previews preserve coverage at odd scales and skip padding bits',()=>{

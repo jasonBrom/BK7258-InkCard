@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-<title>山岚 · 趋势与图像对照</title>
+<title>山岚 · 墨水屏显示对照</title>
 <style>
 *{box-sizing:border-box}
 :root{--ink:#1d2021;--dim:#616361;--sulfur:#f8e747;--paper:#edeee9;--rule:#c8cac3}
@@ -46,11 +46,12 @@ figcaption .tag{color:#fcfcf9;background:var(--ink);padding:5px 10px}
 img{width:100%;max-width:480px;display:block;margin:auto;height:auto}
 #sheets[data-zoom="1"] img{width:480px;max-width:none;image-rendering:pixelated}
 #sheets[data-zoom="2"] img{width:960px;max-width:none;image-rendering:pixelated}
+#sheets[data-zoom="3"] img{width:1920px;max-width:none;image-rendering:pixelated}
 #sheets.one{grid-template-columns:100%}
 #sheets.one .frame{height:min(810px,79vh)}
 footer{border-top:1px solid var(--rule);display:flex;gap:24px;justify-content:space-between;align-items:baseline;margin:28px 0 35px;padding-top:16px;color:var(--dim);font-size:13px;line-height:1.85}
 footer .mono{white-space:nowrap}
-#sheets:not([data-zoom="2"]):not([data-zoom="1"]) .frame{max-height:none}
+#sheets[data-zoom="0"] .frame{max-height:none}
 @media (max-width:940px){
  main,.wrap{width:calc(100% - 36px)}
  .intro{align-items:flex-start;flex-direction:column;gap:17px;margin:22px 0 16px}
@@ -76,17 +77,17 @@ footer .mono{white-space:nowrap}
  footer{display:block;font-size:12px}
  footer span{display:block;margin-top:8px}
 }
-@media (max-width:389px){.controls button{padding:7px 8px}.toolbar{gap:3px}}
+@media (max-width:410px){.controls button{padding:8px 7px}.toolbar{gap:3px}}
 </style>
 </head>
 <body>
-<header><div class="wrap"><span class="brand" aria-hidden="true"></span><b>山岚</b><span class="word mono">INKCARD / DISPLAY</span><span class="mono right">480 × 800　1 BIT</span></div></header>
+<header><div class="wrap"><span class="brand" aria-hidden="true"></span><b>山岚</b><span class="word mono">INKCARD / DISPLAY</span><span class="mono right">480 × 800　1 / 2 BIT</span></div></header>
 <main>
 <div class="intro">
- <div><div class="mono kicker">DISPLAY STUDY　/　4.0.23</div><h1>趋势与图像对照</h1></div>
+ <div><div class="mono kicker">DISPLAY STUDY　/　4.0.25</div><h1>墨水屏显示对照</h1></div>
  <div class="toolbar">
   <div id="side" class="controls" role="group" aria-label="选择左右样张"><button>并排</button><button>左图</button><button>右图</button></div>
-  <div id="zoom" class="controls" role="group" aria-label="缩放"><button>适应</button><button>1×</button><button>2×</button></div>
+  <div id="zoom" class="controls" role="group" aria-label="缩放"><button>适应</button><button>1×</button><button>2×</button><button>4×</button></div>
  </div>
 </div>
 <nav id="topics" aria-label="比较内容"></nav>
@@ -95,13 +96,19 @@ footer .mono{white-space:nowrap}
 <figure id="left"><figcaption><span class="mono tag">A</span><span class="title"></span><span class="footnote"></span></figcaption><div tabindex="0" class="frame"><img alt="" width="480" height="800"></div></figure>
 <figure id="right"><figcaption><span class="mono tag">B</span><span class="title"></span><span class="footnote"></span></figcaption><div tabindex="0" class="frame"><img alt="" width="480" height="800"></div></figure>
 </section>
-<footer>用相同输入运行固件绘图代码，直接保存 480 × 800 黑白帧。选 1× 或 2× 查看网点，并排时左右同步滚动。屏面实际的黑度和残影要在实物上看。<span class="mono">MiSans　/　EPD0426A02</span></footer>
+<footer>用相同输入运行固件绘图代码，直接取出黑白或四灰像素。放大后左右同步滚动。网页用等间隔亮度示意四档灰，实际黑度、残影和速度以屏幕为准。<span class="mono">MiSans　/　EPD0426A02</span></footer>
 </main>
 <noscript>请在浏览器里启用本地脚本查看样张。</noscript>
 <script>
 'use strict'
 const files = /*DATA*/[]
 const options = [
+ ['gray','四灰封面','雾线以北','在同一张书封上看山脊和天空。纯四灰直接使用黑、深灰、浅灰和白，减少网点。大面积渐变会出现分界。','柔和黑白','纯四灰'],
+ ['smooth','渐变层次','雾线以北','对比日轮下方的山。平滑四灰只混合相邻的两个灰度，远山更容易分清，放大后仍能看见细点。','纯四灰','平滑四灰'],
+ ['jacket','小图细节','书籍信息','把书封缩到 172 × 260 像素，再生成两种画面。留意反白小字、山间的亮部和页头图标。','柔和黑白','平滑四灰'],
+ ['landscape','灰阶相框','山间缆车','左右使用同一份 BKG4。观察雪坡、树林和天空中相邻像素的明暗差别。','黑白扩散','平滑四灰'],
+ ['poster','四灰相框','山间缆车','一边保留大块平整的灰色，一边让天空有更多层次。喜欢版画效果可以用纯四灰，照片可以先试平滑四灰。','纯四灰','平滑四灰'],
+ ['aa','斜线边缘','山间中继站','原图只有黑白。选 4× 查看左上缆绳的台阶。右图用中间灰过渡，按灰度中点还原后，所有像素与左图一致。','黑白原图','四灰抗锯齿'],
  ['trend','空气趋势','三个样本','前两次同为 21.2 °C，第三次略有上升。两次采样间隔都是五分钟，右图把这十分钟铺满横轴。'],
  ['single','单个样本','一次读数','只有一个有效读数时，居中标出它的数值和采样时间。下一次采样后才有连线。'],
  ['pair','两个样本','两次读数','两个样本都为 21.2 °C。横线表达这两次读数相同，左右两端都标出相对时间。'],
@@ -163,11 +170,17 @@ for(const id of ['topics','side','zoom']){
   Array.from($(id).children).forEach((btn,i)=>btn.addEventListener('click',()=>{
     const from=panes[side===2?1:0]
     const pos=[from.scrollLeft,from.scrollTop]
+    const scale=from.querySelector('img').clientWidth
+    const center=pos.map((p,j)=>(p+(j?from.clientHeight:from.clientWidth)/2)/scale)
     if(id==='topics'){subject=i;location.hash=options[i][0]}
     if(id==='side')side=i
     if(id==='zoom')zoom=i
     render(id==='topics')
     if(id==='side')panes.forEach(p=>p.scrollTo(...pos))
+    if(id==='zoom' && zoom){
+      const scale=from.querySelector('img').clientWidth
+      panes.forEach(p=>p.scrollTo(center[0]*scale-p.clientWidth/2,center[1]*scale-p.clientHeight/2))
+    }
   }))
 }
 addEventListener('hashchange',()=>{

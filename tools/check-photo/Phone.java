@@ -19,6 +19,7 @@ public final class Phone {
         for (int i = 0; i < argb.length; i++) argb[i] = Integer.rotateRight(bytes.getInt(), 8);
         try (var raw = new BufferedOutputStream(Files.newOutputStream(dir.resolve("phone.bkg")));
              var out = new BufferedOutputStream(Files.newOutputStream(dir.resolve("phone.mono")));
+             var gray = new BufferedOutputStream(Files.newOutputStream(dir.resolve("phone.gray")));
              var luma = new BufferedOutputStream(Files.newOutputStream(dir.resolve("phone.luma")))) {
             for (int contrast = 50; contrast <= 200; contrast += 5) {
                 luma.write(Halftone.luma(argb, contrast));
@@ -27,6 +28,11 @@ public final class Phone {
                     byte[] file = Halftone.pack(tones, method);
                     if (contrast == 100 && method == 1 && !Arrays.equals(file, img))
                         throw new AssertionError("BKG4 round trip");
+                    if (method == 1) {
+                        byte[] light = Halftone.unpack(file);
+                        gray.write(Halftone.grayProof(light, 1));
+                        gray.write(Halftone.grayProof(light, 2));
+                    }
                     raw.write(file);
                     out.write(Halftone.preview(file));
                 }

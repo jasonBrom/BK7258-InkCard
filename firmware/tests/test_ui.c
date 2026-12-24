@@ -42,6 +42,27 @@ static void snap(const char *name)
         FILE *f=fopen(p,"wb");assert(f);assert(fwrite(memory+1,1,BADGE_FB_SIZE,f)==BADGE_FB_SIZE);fclose(f);
     }
 }
+static void planes(const char *name,bool gray)
+{
+#ifdef INK_LAYOUT_TEST
+    nb=0;case_count++;
+#endif
+    memory[0]=memory[BADGE_FB_SIZE+1]=0x5a;
+    uint8_t *high=memory+1,*low=ui_render_panel(high,&m);
+    assert(memory[0]==0x5a && memory[BADGE_FB_SIZE+1]==0x5a && !!low==gray);
+    if(low){
+        assert(memcmp(high,low,BADGE_FB_SIZE));
+        const char *dir=getenv("INK_FRAMES");
+        if(dir && name){
+            char p[512];snprintf(p,sizeof p,"%s/%s.g4",dir,name);
+            FILE *f=fopen(p,"wb");assert(f);
+            assert(fwrite(high,1,BADGE_FB_SIZE,f)==BADGE_FB_SIZE);
+            assert(fwrite(low,1,BADGE_FB_SIZE,f)==BADGE_FB_SIZE);
+            fclose(f);
+        }
+    }
+    ui_release_plane(low);
+}
 static void key(button_t k){app_input(&m,k,false);}
 static void le32(uint8_t *p,uint32_t n)
 {for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(n>>(i*8));}
@@ -376,6 +397,13 @@ int main(void)
     assert(book_count()==6 && book_show_front(0));
     assert(book_jacket_step(0,1)&BOOK_PREVIEW_IMAGE);
     snap("lighthouse");
+    assert(m.page==BOOK_PAGE && m.view==ROOT);
+    key(KEY_AUTO);assert(m.cover_mode==COVER_SMOOTH);
+    planes("lighthouse_soft4",true);
+    key(KEY_AUTO);assert(m.cover_mode==COVER_PURE);
+    planes("lighthouse_pure4",true);
+    key(KEY_AUTO);assert(m.cover_mode==COVER_SOFT);
+    planes(NULL,false);
     key(KEY_OK);
     assert(m.view==BOOK_LIST);
     for(unsigned i=0;i<6;i++)book_jacket_step(0,6);
@@ -384,14 +412,16 @@ int main(void)
     assert(m.view==READING && book_sections()==3);
     snap("lighthouse_first");
     key(KEY_OK);key(KEY_PREV);key(KEY_OK);
-    assert(m.view==BOOK_INFO && !m.cover_solid && book_card()->tone);
+    assert(m.view==BOOK_INFO && m.cover_mode==COVER_SOFT && book_card()->tone);
     snap("lighthouse_info");
     unsigned soft=badge_crc32(memory+1,BADGE_FB_SIZE);
-    key(KEY_NEXT);assert(m.view==BOOK_INFO && m.cover_solid);
+    key(KEY_NEXT);assert(m.view==BOOK_INFO && m.cover_mode==COVER_INK);
     snap("lighthouse_ink");
     assert(soft!=badge_crc32(memory+1,BADGE_FB_SIZE));
-    key(KEY_PREV);snap(NULL);
-    assert(!m.cover_solid && soft==badge_crc32(memory+1,BADGE_FB_SIZE));
+    key(KEY_NEXT);assert(m.cover_mode==COVER_PURE);planes("info_pure4",true);
+    key(KEY_NEXT);assert(m.cover_mode==COVER_SMOOTH);planes("info_soft4",true);
+    key(KEY_PREV);key(KEY_PREV);key(KEY_PREV);snap(NULL);
+    assert(m.cover_mode==COVER_SOFT && soft==badge_crc32(memory+1,BADGE_FB_SIZE));
     key(KEY_OK);assert(m.view==READING && book_page()==1);
     key(KEY_NEXT);snap("lighthouse_next");
     assert(book_total()==3);
@@ -560,6 +590,9 @@ int main(void)
     for(unsigned j=1;j<4;j++){m.frame_style=j;snap(orbit[j]);}
     m.frame_style=0;
     key(KEY_NEXT);snap("08album");
+    m.frame_gray=GRAY_PURE;planes(NULL,false);
+    m.frame_gray=GRAY_SMOOTH;planes("relay_aa",true);
+    m.frame_gray=GRAY_OFF;
     key(KEY_SOUND);assert(m.view==FRAME_OPTIONS && !m.auto_photo);snap("frame_options");
     const char *const names[]={"frame_full","frame_matte","frame_print","frame_reverse"};
     for(unsigned j=1;j<=4;j++){
@@ -581,17 +614,31 @@ int main(void)
     snap(methods[0]);
     for(unsigned j=1;j<=PRINT_COUNT;j++){
         key(KEY_SOUND);key(KEY_NEXT);key(KEY_OK);assert(m.frame_tone==j%PRINT_COUNT);
-        snap(j==2?"frame_bayer":NULL);key(KEY_NEXT);key(KEY_OK);assert(m.view==ALBUM);
+        snap(j==2?"frame_bayer":NULL);key(KEY_NEXT);key(KEY_NEXT);key(KEY_OK);assert(m.view==ALBUM);
         snap(methods[j%PRINT_COUNT]);
     }
-    key(KEY_BACK);snap("gray_shelf");key(KEY_OK);
-    gray[16]^=1;snap("gray_corrupt");
+    key(KEY_SOUND);key(KEY_NEXT);key(KEY_NEXT);key(KEY_OK);
+    assert(m.view==FRAME_OPTIONS && m.frame_gray==GRAY_PURE);
+    snap("frame_four");planes(NULL,false);key(KEY_BACK);
+    planes("gray_pure4",true);
+    key(KEY_SOUND);key(KEY_NEXT);key(KEY_NEXT);key(KEY_OK);key(KEY_NEXT);key(KEY_OK);
+    assert(m.view==ALBUM && m.frame_gray==GRAY_SMOOTH);
+    planes("gray_soft4",true);
+    for(unsigned k=1;k<FRAME_COUNT;k++){m.frame_style=k;planes(NULL,true);}
+    m.frame_style=0;
+    m.gray_fault=true;planes(NULL,false);m.gray_fault=false;
+    m.quick_pages=3;planes(NULL,false);m.quick_pages=0;
+    key(KEY_AUTO);assert(m.auto_photo);planes(NULL,false);
+    key(KEY_AUTO);assert(!m.auto_photo);planes(NULL,true);
+    key(KEY_BACK);snap("gray_shelf");planes(NULL,false);key(KEY_OK);
+    gray[16]^=1;snap("gray_corrupt");planes(NULL,false);
     fixture_photo=NULL;
     for(unsigned i=0;i<3;i++){
         m.ids[0]=(uint8_t)(100+i);snap(i?i==1?"tf_portrait":"tf_line":"tf_landscape");
+        planes(i?NULL:"local_soft4",true);
         key(KEY_BACK);snap(i?NULL:"tf_preview");key(KEY_OK);
     }
-    m.ids[0]=1;
+    m.ids[0]=1;m.frame_gray=GRAY_OFF;
     puts("PASS BKG4, CRC rejection, four print methods, full, matte, caption and negative");
     key(KEY_AUTO);assert(m.auto_photo);key(KEY_BACK);key(KEY_NEXT);
     key(KEY_AUTO);assert(m.view==TRANSCRIBE && !m.focus);snap("28words");

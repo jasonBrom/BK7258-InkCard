@@ -814,7 +814,7 @@ static void connection(void)
         row(433,"TF 卡",!(s->status&8)?"未插卡":card_no_reply()?"卡未响应":s->tf==0?"日志正常":s->tf<0?"待写入":"写入异常");
         row(509,"小智助手",s->bridge?"语音桥":"官网直连");
         row(585,s->player_ip[0]?"点歌地址":"无线网络",s->player_ip[0]?s->player_ip:wifi_name());
-        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.23",24,true);
+        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.25",24,true);
         hints("按下查看六轴","下拨测麦克风");
     } else if(s->view==MIC_CHECK){
         const mic_meter_t *m=&s->meter;
@@ -890,4 +890,30 @@ void ui_render(uint8_t *frame,const model_t *m)
     case STATUS_PAGE: connection();break;
     default:break;
     }
+}
+
+/* One synchronous renderer, one owner. Clear the borrowed pointer even
+ * when decoding falls back to the paper title or an error page. */
+uint8_t *ui_render_panel(uint8_t *frame,const model_t *m)
+{
+    bool print=m->page==CARD_PAGE && m->view==ALBUM && !m->auto_photo &&
+        m->frame_gray && (m->photo>=2 || m->frame_gray==GRAY_SMOOTH);
+    bool jacket=m->page==BOOK_PAGE && (m->view==ROOT || m->view==BOOK_INFO) &&
+        m->cover_mode>=COVER_PURE;
+    gray_job_t *job=NULL;
+    if((print || jacket) && !m->quick_pages && !m->music && !m->gray_fault){
+        job=print_alloc(sizeof *job);
+        if(job){job->painted=false;job->left=job->top=job->w=job->h=0;}
+    }
+    gray_target=job;
+    ui_render(frame,m);
+    gray_target=NULL;
+    if(!job)return NULL;
+    if(!job->painted){print_free(job);return NULL;}
+    gray_finish(job,frame);
+    return job->low;
+}
+void ui_release_plane(uint8_t *low)
+{
+    if(low)print_free((gray_job_t *)low);
 }

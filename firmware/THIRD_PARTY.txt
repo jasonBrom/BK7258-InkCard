@@ -75,3 +75,12 @@ https://endfield.hypergryph.com/news/5906
 https://icaruszezen.github.io/endfield-ui/design/
 InkCard has no affiliation with Hypergryph. The device and preview use
 original symbols and layouts. No game interface graphics are bundled.
+
+EPD0426A02 panel data
+The 4-level register preset in project/ap/osp_gray.inc derives from
+s_lut_4g by © 2026 OSPTEK 鱼鹰光电. The data is used under CC BY 4.0.
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/osptek/display-epd-4.26inch-480x800/blob/8c5828fcee5a9fafc14241276cc21de7d34d635f/examples/esp32s3-ssd1677-spi-bringup/main/app_init/epd_ssd1677.c
+The first 105 bytes and the five register arguments are stored separately.
+Two padding bytes are omitted. No voltage or phase values have been changed.
+The new InkCard rasterizer and BK7258 transfer code are original MIT code.

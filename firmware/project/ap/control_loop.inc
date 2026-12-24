@@ -119,11 +119,32 @@ static unsigned action(model_t *m,const uint8_t *q,bool *redraw)
         m->view=READING;m->focus=0;
         break;
     }
+    case 23:{
+        /* Single still transaction. 0..2 changes only the level preference.
+         * Bit 4 optionally applies a frame style in the same paint. */
+        unsigned level=value&3u,style=(value>>2)&3u;
+        bool layout=(value&16u)!=0;
+        if(value>=32 || level>=GRAY_COUNT || (layout && !level) ||
+           (!layout && style))return C_RANGE;
+        if(transfer.p || m->music)return C_BUSY;
+        if(level && m->gray_fault)return C_UNSUPPORTED;
+        if(m->page==CARD_PAGE && (m->view==ALBUM || m->view==ROOT || m->view==FRAME_OPTIONS)){
+            if(layout)m->frame_style=(uint8_t)style;
+            m->frame_gray=(uint8_t)level;
+            m->auto_photo=false;m->view=ALBUM;m->focus=0;
+        }else if(!layout && m->page==BOOK_PAGE && (m->view==ROOT || m->view==BOOK_INFO)){
+            const book_card_t *b=m->view==ROOT?book_jacket(book_choice()):NULL;
+            if(level && !(b?b:book_card())->tone)return C_MISSING;
+            m->cover_mode=level==GRAY_PURE?COVER_PURE:level==GRAY_SMOOTH?COVER_SMOOTH:COVER_SOFT;
+        }else return C_INPUT;
+        m->quick_pages=0;
+        break;
+    }
     case 21:{
         unsigned style=value>>4,method=value&15u;
         if(style>=FRAME_COUNT || method>=PRINT_COUNT)return C_RANGE;
         if(m->page!=CARD_PAGE || (m->view!=ALBUM && m->view!=ROOT && m->view!=FRAME_OPTIONS))return C_INPUT;
-        m->frame_style=(uint8_t)style;m->frame_tone=(uint8_t)method;
+        m->frame_style=(uint8_t)style;m->frame_tone=(uint8_t)method;m->frame_gray=GRAY_OFF;
         m->auto_photo=false;m->view=ALBUM;m->focus=0;break;
     }
     case 18:if(m->page!=CARD_PAGE)app_open_page(m,CARD_PAGE);app_input(m,KEY_AUTO,false);break;

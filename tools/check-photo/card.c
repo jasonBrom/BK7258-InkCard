@@ -1,5 +1,5 @@
 /* Exercise the actual firmware as a host build. No panel or TF card needed. */
-#include "photo_raster.h"
+#include "gray_raster.h"
 #include <stdio.h>
 
 static uint8_t album[PHOTO_PACKED], out[48000];
@@ -7,19 +7,30 @@ static photo_errors_t errors;
 
 int main(int argc, char **argv)
 {
-    if (argc != 6) return 1;
+    if (argc != 7) return 1;
     FILE *src = fopen(argv[1], "rb");
     FILE *dst = fopen(argv[2], "wb");
-    if (!src || !dst) return 2;
+    FILE *planes = fopen(argv[6], "wb");
+    static gray_job_t job;
+    if (!src || !dst || !planes) return 2;
     for (unsigned i = 0; i < 124; i++) {
         if (fread(album, 1, sizeof album, src) != sizeof album) return 3;
         if (!photo_packed_valid(album, sizeof album) || album[12] != i % 4 + 1) return 4;
         photo_source_t photo = {album + 16, 480, 800, 4};
         if (!photo_raster(out, 60, 480, 800, photo, album[12], &errors)) return 5;
         if (fwrite(out, 1, sizeof out, dst) != sizeof out) return 6;
+        /* All four black-and-white print choices store the same brightness.
+         * For each contrast setting, compare both full-screen gray modes. */
+        if (i % 4 == 0) for (unsigned smooth = 0; smooth < 2; smooth++) {
+            memset(&job, 0, sizeof job);
+            if (!gray_image(&job, out, 0, 0, 480, 800, &photo, NULL, smooth, false)) return 14;
+            gray_finish(&job, out);
+            if (fwrite(out, 1, sizeof out, planes) != sizeof out ||
+                fwrite(job.low, 1, sizeof job.low, planes) != sizeof job.low) return 15;
+        }
     }
     if (fgetc(src) != EOF || ferror(src)) return 7;
-    if (fclose(src) || fclose(dst)) return 8;
+    if (fclose(src) || fclose(dst) || fclose(planes)) return 8;
     FILE *raw = fopen(argv[3], "rb");
     FILE *bits = fopen(argv[4], "wb");
     static uint8_t source[480*800];

@@ -73,12 +73,15 @@ final class Library {
                 TextView[] examples=new Proof(a).layouts(frame,this::editFrame);
                 TextView summary=a.label(frame,"",8);
                 a.btn(frame,"调整画框",true,()->editFrame(-1));
-                a.label(frame,"可调图和 PHOTOS 目录下的 JPG、PNG 可以切换处理方式。固定黑白图只改变版式。",8);
+                a.label(frame,a.state.canGray()?"BKG4、JPG 和 PNG 能显示四灰。内置图和 BKG1 用平滑四灰时只处理边缘。":
+                    "可调图和 PHOTOS 目录下的 JPG、PNG 可以切换处理方式。固定黑白图只改变版式。",8);
                 a.refresh(()->{
                     Air now=a.state;
                     if(now.canPrint()){
                         int index=u(now.raw,133);
-                        summary.setText(Halftone.STYLE[index]+"    /    "+Halftone.METHOD[u(now.raw,134)]);
+                        String effect=now.frameGray()==0?Halftone.METHOD[u(now.raw,134)]:Halftone.GRAY[now.frameGray()];
+                        if(now.page==1&&now.view==2&&now.frameGray()!=0&&!now.grayShown())effect+=" · 上一帧黑白";
+                        summary.setText(Halftone.STYLE[index]+"    /    "+effect);
                         for(int i=0;i<examples.length;i++){
                             examples[i].setBackgroundColor(i==index?SIGNAL:SOFT);examples[i].setSelected(i==index);
                         }
@@ -427,6 +430,23 @@ final class Library {
                     s.firmware>=0x40003?"已发现 "+u(s.raw,182)+" 本书":"更新固件后可浏览多本原书");
             });
             a.both(docs,"卡片书架",()->a.command(15,0),"返回主页",()->a.command(0,0));
+            if(a.state.canGray()){
+                TextView levels=a.action("封面灰阶",FG,SIGNAL,()->{
+                    Air now=a.state;
+                    if(!now.grayCover())return;
+                    new AlertDialog.Builder(a).setTitle("封面灰阶 · 全刷")
+                        .setSingleChoiceItems(Halftone.GRAY,now.bookGray(),(dialog,which)->{
+                            dialog.dismiss();
+                            if(a.front&&!a.busy&&a.state.grayCover())a.command(23,which);
+                        }).setNegativeButton("取消",null).show();
+                });
+                docs.addView(levels,a.fill(9));
+                a.refresh(()->{
+                    Air now=a.state;
+                    levels.setVisibility(now.grayCover()?View.VISIBLE:View.GONE);
+                    levels.setText("封面灰阶  /  "+Halftone.GRAY[now.bookGray()]);
+                });
+            }
         }
         LinearLayout p=a.panel(12);a.title(p,"TXT 自定义书封","UTF-8");
         a.label(p,"可选一个 2 MiB 以内的文本作为 BOOK.TXT，封面按原比例缩放。",10);
@@ -561,12 +581,27 @@ final class Library {
         }
         LinearLayout ui=editor();
         Spinner layout=picker(ui,"版式",Halftone.STYLE,chosen>=0?chosen:u(air.raw,133));
-        Spinner mode=picker(ui,"效果",Halftone.METHOD,u(air.raw,134));
-        a.label(ui,"应用后停止轮播，保留 TF 卡原图。",9);
+        Spinner gray=air.canGray()?picker(ui,"屏幕灰阶",Halftone.GRAY,air.frameGray()):null;
+        Spinner mode=picker(ui,"黑白处理",Halftone.METHOD,u(air.raw,134));
+        TextView note=a.label(ui,"应用后停止轮播，保留 TF 卡原图。",9);
+        if(gray!=null){
+            mode.setEnabled(air.frameGray()==0);
+            gray.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+                public void onItemSelected(AdapterView<?> parent,View view,int index,long id){
+                    mode.setEnabled(index==0);
+                    note.setText(index==0?"应用后停止轮播，保留 TF 卡原图。":
+                        index==1?"适合插画和文字，渐变会分层。应用后全刷一次。":
+                        "适合照片，平滑边缘，渐变保留细点。应用后全刷一次。");
+                }
+                public void onNothingSelected(AdapterView<?> parent){}
+            });
+        }
         new AlertDialog.Builder(a).setTitle("卡片上的画框").setView(scrolling(ui))
             .setNegativeButton("取消",null).setPositiveButton("应用",(d,n)->{
-                if(a.front&&!a.busy&&a.state.canPrint()&&a.state.printPage())
-                    a.command(21,layout.getSelectedItemPosition()*16+mode.getSelectedItemPosition());
+                if(!a.front||a.busy||!a.state.canPrint()||!a.state.printPage())return;
+                int frame=layout.getSelectedItemPosition(),g=gray==null?0:gray.getSelectedItemPosition();
+                if(g==0)a.command(21,frame*16+mode.getSelectedItemPosition());
+                else if(a.state.canGray())a.command(23,16|(frame<<2)|g);
             }).show();
     }
     /** Decode on the I/O worker, coalesce slider changes and never export
@@ -581,7 +616,7 @@ final class Library {
         ImageView preview;
         TextView status,proof,export,send;
         SeekBar contrast;
-        Spinner fit,method,storage;
+        Spinner fit,method,storage,previewGray;
         AlertDialog dialog;
         final Runnable redraw=this::render;
         final byte[] masterTones;
@@ -604,9 +639,13 @@ final class Library {
             proof=a.btn(ui,"对比效果",false,this::compare);
             fit=picker(ui,"取景",masterTones==null?new String[]{"完整照片","居中裁切"}:new String[]{"已固定画幅"},0);
             fit.setEnabled(masterTones==null);
-            method=picker(ui,"效果",Arrays.copyOfRange(Halftone.METHOD,1,5),masterTones==null?0:data[12]-1);
-            storage=picker(ui,"格式",new String[]{"可调 · BKG4 · 188 KiB","快速 · BKG1 · 47 KiB"},1);
+            method=picker(ui,"黑白处理",Arrays.copyOfRange(Halftone.METHOD,1,5),masterTones==null?0:data[12]-1);
+            storage=picker(ui,"格式",new String[]{"可调 · BKG4 · 188 KiB","快速 · BKG1 · 47 KiB"},masterTones!=null&&a.state.canPrint()?0:1);
             storage.setEnabled(a.state.canPrint());
+            if(a.state.canPrint()){
+                previewGray=picker(ui,"本地预览",Halftone.GRAY,0);
+                a.label(ui,"选「可调」可预览四灰。只影响本窗口，在卡片上到「相框样式」开启。",7);
+            }
             TextView caption=a.label(ui,"对比度  100%",6);
             contrast=new SeekBar(a);contrast.setMax(30);contrast.setProgress(10);
             contrast.setContentDescription("对比度");contrast.setMinimumHeight(a.dp(40));
@@ -634,6 +673,7 @@ final class Library {
             };
             fit.setOnItemSelectedListener(listener);method.setOnItemSelectedListener(listener);
             storage.setOnItemSelectedListener(listener);
+            if(previewGray!=null)previewGray.setOnItemSelectedListener(listener);
             contrast.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
                 public void onProgressChanged(SeekBar bar,int pos,boolean user){
                     caption.setText("对比度  "+(50+5*pos)+"%");schedule();
@@ -704,6 +744,7 @@ final class Library {
                     tile.setOnClickListener(v->{
                         if(!a.front||!visible)return;
                         picker.dismiss();
+                        if(previewGray!=null)previewGray.setSelection(0);
                         if(selected!=k){method.setSelection(k);schedule();}
                     });
                     row.addView(tile,a.weighted());
@@ -719,6 +760,11 @@ final class Library {
         }
         void schedule(){
             if(!visible||a.destroyed)return;
+            if(previewGray!=null){
+                boolean useGray=storage.getSelectedItemPosition()==0;
+                previewGray.setEnabled(useGray);
+                if(!useGray)previewGray.setSelection(0);
+            }
             request++;ready(false);fileBytes=sourceTones=null;status.setText("正在转换…");
             a.main.removeCallbacks(redraw);
             a.main.postDelayed(redraw,90);
@@ -728,6 +774,7 @@ final class Library {
             final int id=request,which=fit.getSelectedItemPosition(),m=1+method.getSelectedItemPosition();
             final int value=50+5*contrast.getProgress();
             final boolean packed=storage.getSelectedItemPosition()==0;
+            final int level=packed&&previewGray!=null?Math.max(0,previewGray.getSelectedItemPosition()):0;
             final int pw=preview.getWidth()>0?preview.getWidth():480;
             final int ph=preview.getHeight()>0?preview.getHeight():preview.getLayoutParams().height;
             a.worker.submit(()->{
@@ -740,11 +787,12 @@ final class Library {
                     }
                     byte[] encoded=packed?Halftone.pack(tones,m):Media.photo(Halftone.raster(tones,480,800,m));
                     byte[] master=packed?Halftone.unpack(encoded):tones;
-                    Bitmap bitmap=proofBitmap(Halftone.preview(encoded),pw,ph);
+                    Bitmap bitmap=proofBitmap(level==0?Halftone.preview(encoded):Halftone.grayProof(master,level),pw,ph);
                     a.main.post(()->{
                         if(!visible||a.destroyed||id!=request){bitmap.recycle();return;}
                         preview.setImageBitmap(bitmap);fileBytes=encoded;sourceTones=master;
-                        status.setText("480 × 800    /    "+size(encoded.length));ready(true);
+                        preview.setContentDescription("本地预览 · "+Halftone.GRAY[level]);
+                        status.setText(Halftone.GRAY[level]+"  /  480 × 800  /  "+size(encoded.length));ready(true);
                     });
                 }catch(Exception e){
                     a.main.post(()->{if(visible&&id==request&&!a.destroyed)status.setText(a.reason(e));});

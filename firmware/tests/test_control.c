@@ -313,12 +313,29 @@ int main(void){
     ask(0,0);assert(m.page==CARD_PAGE);
     start(ACT,ENV_PAGE,0);ask(0,0);assert(m.page==ENV_PAGE);
     start(ACT,21,0x12);ask(0,C_INPUT);
+    start(ACT,23,2);ask(0,C_INPUT);
     start(ACT,CARD_PAGE,0);ask(0,0);
     start(ACT,21,0x40);ask(0,C_RANGE);
     start(ACT,21,0x05);ask(0,C_RANGE);
     start(ACT,21,0x23);ask(0,0);
     assert(m.view==ALBUM && m.frame_style==FRAME_PRINT && m.frame_tone==PRINT_ATKINSON);
     start(SNAPSHOT,0,0);ask(0,0);assert(a[133]==2 && a[134]==3 && (a[135]&1));
+    start(ACT,23,GRAY_COUNT);ask(0,C_RANGE);
+    start(ACT,23,GRAY_SMOOTH);ask(0,0);assert(m.frame_gray==GRAY_SMOOTH);
+    start(ACT,23,GRAY_PURE);ask(0,0);assert(m.frame_gray==GRAY_PURE);
+    start(SNAPSHOT,0,0);ask(0,0);assert(a[135]==(3u|(GRAY_PURE<<2)));
+    start(ACT,23,5);ask(0,C_RANGE);
+    start(ACT,23,16);ask(0,C_RANGE);
+    start(ACT,23,32);ask(0,C_RANGE);
+    m.auto_photo=true;
+    start(ACT,23,16|(FRAME_MATTE<<2)|GRAY_SMOOTH);ask(0,0);
+    assert(!m.auto_photo && m.frame_style==FRAME_MATTE && m.frame_gray==GRAY_SMOOTH);
+    m.gray_fault=true;
+    start(SNAPSHOT,0,0);ask(0,0);assert(a[135]==1);
+    start(ACT,23,GRAY_SMOOTH);ask(0,C_UNSUPPORTED);
+    start(ACT,23,GRAY_OFF);ask(0,0);assert(!m.frame_gray);m.gray_fault=false;
+    start(ACT,23,GRAY_SMOOTH);ask(0,0);
+    start(ACT,21,0x23);ask(0,0);assert(!m.frame_gray);
     start(ACT,ENV_PAGE,0);ask(0,0);
     test_options=0;start(ACT,VOICE_PAGE,0);ask(0,C_CONSENT);
     start(OPTION,2,3);ask(0,C_INPUT);
@@ -421,7 +438,7 @@ int main(void){
         start(ACT,21,style*16+method);ask(0,0);
         assert(m.view==ALBUM && !m.auto_photo);
         start(SNAPSHOT,0,0);ask(0,0);
-        assert(a[133]==style && a[134]==method && a[135]==1);
+        assert(a[133]==style && a[134]==method && a[135]==3);
     }
     start(ACT,ENV_PAGE,0);ask(0,0);
     puts("PASS jacket preview D13 bound to TF and catalogue, owner and CRC, no opening; D1/22 and four frame styles");

@@ -8,6 +8,12 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parent
 FILES = TOOLS.parent / "docs" / "assets" / "print"
 FRAMES = (
+    ("425/lighthouse", "425/lighthouse_pure4"),
+    ("425/lighthouse_pure4", "425/lighthouse_soft4"),
+    ("423/lighthouse_info", "425/info_soft4"),
+    ("423/print", "425/print_soft4"),
+    ("425/print_pure4", "425/print_soft4"),
+    ("../screens/08album", "425/relay_aa"),
     *((f"422/{p}", f"423/{p}") for p in (
         "trend_three", "trend_one", "trend_pair", "trend_sparse", "trend_day",
         "height_short", "lighthouse", "lighthouse_info", "print",
@@ -21,8 +27,9 @@ FRAMES = (
 def image(name: str) -> str:
     data = (FILES / (name + ".png")).read_bytes()
     if not (data[:8] == bytes.fromhex("89504e470d0a1a0a")
-            and data[12:26] == bytes.fromhex("49484452000001e0000003200100")):
-        raise ValueError(f"Expected a 480x800 1-bit frame at {name}")
+            and data[12:24] == bytes.fromhex("49484452000001e000000320")
+            and data[24:26] in (b"\x01\0", b"\x02\0")):
+        raise ValueError(f"Expected a 480x800 1- or 2-bit frame at {name}")
     return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
 
 

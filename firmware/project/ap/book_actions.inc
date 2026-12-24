@@ -36,7 +36,10 @@ static void reading_input(model_t *m,button_t key)
         return;
     }
     if(m->view==BOOK_INFO){
-        if(dir && book_card()->tone)m->cover_solid=!m->cover_solid;
+        if(dir && book_card()->tone){
+            m->cover_mode=(uint8_t)cycle(m->cover_mode,dir,m->gray_fault?2:COVER_COUNT);
+            if(m->cover_mode>=COVER_PURE)m->quick_pages=0;
+        }
         else if(!dir){m->view=READING;m->focus=0;}
         return;
     }

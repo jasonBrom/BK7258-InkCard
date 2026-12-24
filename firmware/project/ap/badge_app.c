@@ -385,7 +385,7 @@ static void task(void *arg)
     /* Silent boot. Status LEDs are driven only by explicit operations. */
     if (!controls_start()) {BK_LOGE("ink","GPIO/input failed\r\n"); return;}
     sensors_start();
-    BK_LOGI("ink","INKCARD-BK7258 4.0.23 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
+    BK_LOGI("ink","INKCARD-BK7258 4.0.25 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
     energy_load(&app);
     energy_policy_t power={.used_at=rtos_get_time()};
     bool paper_idle=false;
@@ -968,7 +968,7 @@ static void task(void *arg)
                 }else if(!app.hold_air){app.env=(reading_t){0};app.air=(env_report_t){0};}
             }
             render_clock(true);
-            ui_render(frame,&app);
+            uint8_t *low=ui_render_panel(frame,&app);
             bool quiet_frame=false,restore_wave=false;
             bool ok=true;
             if (BADGE_EPD_ENABLE){
@@ -977,7 +977,8 @@ static void task(void *arg)
                 if((mode&EPD_RAPID) && ((app.status&1u)!=cable || !app_trial_ok(&app) ||
                    (badge_due(rtos_get_time(),app.trial_until)))){
                     end_trial();mode=0;
-                    ui_render(frame,&app);
+                    ui_release_plane(low);
+                    low=ui_render_panel(frame,&app);
                 }
                 if((mode&EPD_USB_CACHE) && !cable){
                     epd_service(rtos_get_time(),true);
@@ -999,7 +1000,13 @@ static void task(void *arg)
                 else if(base_ok && ((app.status&1u)!=0)==cable)mode|=EPD_BASE_PASS;
                 render_wait.tried=false;
                 ok=display_power_ok(cable,app.mv) &&
-                    epd_present_poll(frame,mode,panel_idle);
+                    (low?epd_present_gray_poll(frame,low,app.clean_request,panel_idle):
+                         epd_present_poll(frame,mode,panel_idle));
+                if(low && !ok && !epd_gray_available()){
+                    app.gray_fault=true;
+                    app.frame_gray=GRAY_OFF;
+                    app.cover_mode=COVER_SOFT;
+                }
                 home_return_painted(&returning,ok,home,epd_last_full(),eligible && !early &&
                     epd_base_wait(rtos_get_time())==UINT32_MAX &&
                     !(mode&EPD_RAPID) && !app.air.recovering && (!app.air.serial || app.air.env.valid),
@@ -1040,6 +1047,8 @@ static void task(void *arg)
                     BK_LOGI("ink","IMU read=%d A=%d,%d,%d G=%d,%d,%d\r\n",app.imu_ok,
                         app.imu[0],app.imu[1],app.imu[2],app.imu[3],app.imu[4],app.imu[5]);
             }
+            if(ok)app.gray_shown=low!=NULL;
+            ui_release_plane(low);
             if(ok)chat_commit(&chat,revision,started);
             forget_visible=BADGE_EPD_ENABLE && ok && app.view==FORGET && app.focus==1;
             mic_shown=BADGE_EPD_ENABLE && ok && app.view==MIC_CHECK;

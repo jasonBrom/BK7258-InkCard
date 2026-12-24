@@ -10,7 +10,9 @@ static void jacket_view(int left,int top,unsigned w,unsigned h,const book_card_t
     if(!w || !h || w>INK_JACKET_W || h>INK_JACKET_H ||
        !b->width || !b->height || b->width>INK_JACKET_W || b->height>INK_JACKET_H)return;
     jacket_source_t src={b->pixels,b->tone,b->width,b->height,w,h};
-    bool solid=s->cover_solid && b->tone;
+    if(gray_target && b->tone && gray_image(gray_target,fb,(unsigned)left,(unsigned)top,w,h,
+            NULL,&src,s->cover_mode==COVER_SMOOTH,false))return;
+    bool solid=s->cover_mode==COVER_INK && b->tone;
     bool original=w==b->width && h==b->height && !solid;
     for(unsigned y=0;y<h;y++){
         const uint8_t *p=original?b->pixels+y*((w+7u)>>3):jacket_row(&scratch,&src,y,solid);
@@ -218,7 +220,13 @@ static void book_info_view(void)
     if(book_parts()>1)snprintf(t,sizeof t,"%u / %u",book_part(),book_parts());
     else snprintf(t,sizeof t,"%u KiB",(b->bytes+1023u)/1024u);
     pair_text(28,452,680,book_parts()>1?"文件分段":"文件大小",24,t,24,true);
-    if(b->tone)hints(s->cover_solid?"上下切换 · 纯黑白":"上下切换 · 柔和","中键阅读");
+    if(b->tone){
+        static const char *const states[]={"上下切换 · 柔和","上下切换 · 纯黑白",
+                                           "上下切换 · 纯四灰","上下切换 · 平滑四灰"};
+        hints(s->gray_fault?"灰阶暂不可用":
+              s->cover_mode>=COVER_PURE && (!gray_target || !gray_target->painted)?
+              "本次黑白显示":states[s->cover_mode],"中键阅读");
+    }
     else hints("按下继续阅读","长按返回");
 }
 static void book_links_view(void)

@@ -7,6 +7,7 @@ import {BookEntry,Jacket,check,fileName,LIMIT,MAX_ORIGINAL,Original,originalType
 import {humanSize,validate} from './media'
 import {Storage} from './storage'
 import {Story} from './Story'
+import {grayModes} from './print'
 
 const accepts=suffixes.map(s=>'.'+s.toLowerCase()).concat('.htm','.xhtml','.prc','.markdown').join(',')
 type Pick={type:Original,name:string,source:File|Uint8Array}
@@ -154,6 +155,15 @@ export function Books({store:s}:{store:Storage}){
       {reading&&<><Row name="当前页">{a.bookPage} / {a.bookPages}</Row>
         {!!a.chapters&&<Row name="章节">{a.chapters}</Row>}
         <progress className="progress" value={a.bookPage} max={a.bookPages}/></>}
+      {a.grayCover&&<div className="my-4">
+        <Row name="卡片书封">{grayModes[a.bookGray]}{a.bookGray&&!a.grayShown?' · 上一帧黑白':''}</Row>
+        <div className="mt-2 grid grid-cols-3 gap-1" role="group" aria-label="书封灰阶">
+          {grayModes.map((label,i)=><button key={i} type="button" disabled={!!busy}
+            className={'btn btn-sm min-h-10 px-1 '+(i===a.bookGray?'btn-neutral':'btn-outline')}
+            aria-pressed={i===a.bookGray} onClick={()=>action(23,i)}>{label}</button>)}
+        </div>
+        <p className="mt-2 text-sm">灰阶封面会全刷。目录与正文仍用黑白显示。</p>
+      </div>}
       {previewing?<p>连接卡片后可按需读取封面，点书名直接在卡片上阅读。</p>:
       <div className="actions">
         {reading&&<><button className="btn" disabled={!!busy||a.bookPage<=1} onClick={()=>action(12)}>上一页</button>

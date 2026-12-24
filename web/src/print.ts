@@ -37,9 +37,44 @@ const taps=new Uint8Array([
 
 // In each output byte the leftmost pixel is the MSB, white = 1.
 export function raster(luma:Uint8Array,w:number,h:number,method:Method){
+  return render(luma,w,h,method,0)
+}
+
+// Full-bleed BKG4 preview. Use the *unpacked master*, never a previously
+// dithered bitmap. The two 48,000-byte planes are display-only and in
+// gray_raster.h order. The saved file remains BKG4 regardless of preview.
+export function grayProof(tones:Uint8Array,mode:number){
+  check(tones.length===480*800&&(mode===1||mode===2),'需要可调图和四灰显示模式')
+  const light=new Uint8Array(tones)
+  for(let i=0;i<light.length;i++){
+    const v=tones[i]
+    const left=i-i%480,right=left+480
+    let lo=i,hi=i,sum=v,n=1
+    while(lo>left&&i-lo<8&&Math.abs(v-tones[lo-1])<=17){sum+=tones[--lo];n++}
+    while(hi+1<right&&n<17&&Math.abs(v-tones[hi+1])<=17){sum+=tones[++hi];n++}
+    while(lo>left&&n<17&&Math.abs(v-tones[lo-1])<=17){sum+=tones[--lo];n++}
+    light[i]=Math.round(sum/n)
+  }
+  return render(light,480,800,'dither',mode)
+}
+function edge(line:Uint8Array,i:number){
+  const c=line[i],dx=Math.abs(line[i-1]-c)>Math.abs(line[i+1]-c)?-1:1
+  const a=line[i+dx]
+  if(Math.abs(c-a)<96||Math.abs(c-line[i-dx])>38)return c
+  const dy=Math.abs(line[i+480]-c)>Math.abs(line[i-480]-c)?480:-480
+  const b=line[i+dy]
+  if(Math.abs(c-b)<96||Math.abs(c-line[i-dy])>38||(a<c)!==(b<c))return c
+  if(Math.abs(line[i+dy-dx]-c)>64&&Math.abs(line[i-dy+dx]-c)>64)return c
+  return (6*c+a+b+4)>>3
+}
+function dot(bits:Uint8Array,index:number,mask:number,v:number){
+  if(!(v&2))bits[index]&=~mask
+  if(!(v&1))bits[index+48000]&=~mask
+}
+function render(luma:Uint8Array,w:number,h:number,method:Method,levels:number){
   check(Number.isInteger(w)&&Number.isInteger(h)&&w>0&&h>0&&w<=480&&h<=800&&luma.length===w*h,'像素缓冲区尺寸错误')
   check(methods.includes(method),'不支持的黑白转换方式')
-  const pitch=(w+7)>>>3, bits=new Uint8Array(pitch*h).fill(255)
+  const pitch=(w+7)>>>3, bits=new Uint8Array(pitch*h*(levels?2:1)).fill(255)
   const row=[new Int16Array(w+4),new Int16Array(w+4),new Int16Array(w+4)]
   const flow=method==='dither'||method==='atkinson'
   for(let y=0;y<h;y++){
@@ -47,7 +82,17 @@ export function raster(luma:Uint8Array,w:number,h:number,method:Method){
     let phase=Math.imul(0x9e3779b9,y+1)
     for(let j=0;j<w;j++){
       const x=step>0?j:w-j-1,k=x+2
-      const c=luma[y*w+x]
+      let c=luma[y*w+x],base=0
+      if(levels){
+        const v=x&&x+1<w&&y&&y+1<h?edge(luma,y*w+x):c
+        const r=v%85
+        if(levels===1||v!==c||!r){
+          dot(bits,y*pitch+(x>>3),128>>(x&7),Math.floor((v+42)/85))
+          continue
+        }
+        base=(v-r)/85
+        c=r*3
+      }
       if(method==='dither'){
         let black=c===0
         if(c!==0&&c!==255||line[k]!==0){
@@ -61,7 +106,8 @@ export function raster(luma:Uint8Array,w:number,h:number,method:Method){
           line[k+step]+=front
           next[k-step]+=back;next[k]+=e-front-back-ahead;next[k+step]+=ahead
         }
-        if(black)bits[y*pitch+(x>>3)]&=~(128>>(x&7))
+        if(levels)dot(bits,y*pitch+(x>>3),128>>(x&7),base+Number(!black))
+        else if(black)bits[y*pitch+(x>>3)]&=~(128>>(x&7))
         continue
       }
       const v=c+Math.trunc(line[k]/16)
@@ -126,3 +172,5 @@ export function readPrint(b:Uint8Array,override?:Method):Bitmap{
   }
   return {w:480,h:800,tones,method,pixels:raster(tones,480,800,method)}
 }
+
+export const grayModes=['黑白','纯四灰','平滑四灰'] as const

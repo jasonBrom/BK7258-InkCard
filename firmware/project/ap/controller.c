@@ -411,6 +411,16 @@ void app_input(model_t *m,button_t key,bool can_confirm)
     if(m->view==TRIM_LIST || m->view==TRIM_EDIT || m->view==TRIM_COMPARE || m->view==TRIM_CONFIRM){
         trim_input(m,key,can_confirm);return;
     }
+    if(m->page==BOOK_PAGE && m->view==ROOT && key==KEY_AUTO){
+        const book_card_t *b=book_jacket(book_choice());
+        if(!b)b=book_card();
+        if(b->tone && !m->gray_fault){
+            m->quick_pages=0;
+            m->cover_mode=m->cover_mode==COVER_SMOOTH?COVER_PURE:
+                m->cover_mode==COVER_PURE?COVER_SOFT:COVER_SMOOTH;
+        }
+        return;
+    }
     if(m->page==ENV_PAGE && m->view==ROOT && key==KEY_AUTO){
         m->quick_pages=0;m->clean_request=true;return;
     }
@@ -529,10 +539,17 @@ void app_input(model_t *m,button_t key,bool can_confirm)
         else m->sample_request=true;
         break;
     case FRAME_OPTIONS:
-        if(dir)m->focus=cycle(m->focus,dir,3);
+        if(dir)m->focus=cycle(m->focus,dir,4);
         else if(m->focus==0)m->frame_style=(m->frame_style+1)%FRAME_COUNT;
-        else if(m->focus==1)m->frame_tone=(m->frame_tone+1)%PRINT_COUNT;
-        else {m->view=ALBUM;m->focus=0;}
+        else if(m->focus==1){
+            m->frame_tone=(m->frame_tone+1)%PRINT_COUNT;
+            m->frame_gray=GRAY_OFF;
+        }else if(m->focus==2){
+            if(!m->gray_fault){
+                m->frame_gray=(m->frame_gray+1)%GRAY_COUNT;
+                m->quick_pages=0;
+            }
+        }else {m->view=ALBUM;m->focus=0;}
         break;
     case ALBUM:
         m->auto_photo=false;

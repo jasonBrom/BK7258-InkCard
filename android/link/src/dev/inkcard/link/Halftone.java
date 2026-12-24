@@ -8,6 +8,7 @@ import static dev.inkcard.link.Card.*;
  * Does not depend on Android. Unit tests compare the whole 480×800 panel. */
 final class Halftone {
     static final int PACKED=192016;
+    static final String[] GRAY={"黑白","纯四灰","平滑四灰"};
     static final String[] STYLE={"满屏","留白","题签","负片"};
     static final String[] METHOD={"随文件","细腻扩散","有序网点","柔和颗粒","黑白线稿"};
     private static final int[] GRID={0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5};
@@ -41,10 +42,45 @@ final class Halftone {
     };
 
     static byte[] raster(byte[] tones,int w,int h,int mode){
+        return render(tones,w,h,mode,0);
+    }
+
+    // Keep these two display planes separate from the BKG4 file. Use the
+    // exact quantised master that the card will receive, full bleed.
+    static byte[] grayProof(byte[] master,int level){
+        if(master.length!=480*800 || (level!=1&&level!=2))
+            throw new IllegalArgumentException("需要可调图和四灰显示模式");
+        byte[] light=master.clone();
+        for(int i=0;i<light.length;i++){
+            int v=u(master,i);
+            int left=i-i%480,right=left+480,lo=i,hi=i,sum=v,n=1;
+            while(lo>left&&i-lo<8&&Math.abs(v-u(master,lo-1))<=17){sum+=u(master,--lo);n++;}
+            while(hi+1<right&&n<17&&Math.abs(v-u(master,hi+1))<=17){sum+=u(master,++hi);n++;}
+            while(lo>left&&n<17&&Math.abs(v-u(master,lo-1))<=17){sum+=u(master,--lo);n++;}
+            light[i]=(byte)((sum+n/2)/n);
+        }
+        return render(light,480,800,1,level);
+    }
+
+    private static int edge(byte[] light,int i){
+        int c=u(light,i),dx=Math.abs(u(light,i-1)-c)>Math.abs(u(light,i+1)-c)?-1:1;
+        int a=u(light,i+dx);
+        if(Math.abs(c-a)<96||Math.abs(c-u(light,i-dx))>38)return c;
+        int dy=Math.abs(u(light,i+480)-c)>Math.abs(u(light,i-480)-c)?480:-480;
+        int b=u(light,i+dy);
+        if(Math.abs(c-b)<96||Math.abs(c-u(light,i-dy))>38||(a<c)!=(b<c))return c;
+        if(Math.abs(u(light,i+dy-dx)-c)>64&&Math.abs(u(light,i-dy+dx)-c)>64)return c;
+        return (6*c+a+b+4)>>3;
+    }
+    private static void dot(byte[] bits,int index,int mask,int value){
+        if((value&2)==0)bits[index]&=~mask;
+        if((value&1)==0)bits[index+48000]&=~mask;
+    }
+    private static byte[] render(byte[] tones,int w,int h,int mode,int levels){
         if(w<1||h<1||w>480||h>800||tones.length!=w*h||mode<1||mode>4)
             throw new IllegalArgumentException("无效的相片参数");
         int pitch=(w+7)/8;
-        byte[] result=new byte[pitch*h];
+        byte[] result=new byte[pitch*h*(levels==0?1:2)];
         Arrays.fill(result,(byte)255);
         short[][] row=new short[3][w+4];
         boolean flow=mode==1||mode==3;
@@ -54,7 +90,17 @@ final class Halftone {
             int phase=0x9e3779b9*(y+1);
             for(int j=0;j<w;j++){
                 int x=step>0?j:w-j-1,k=x+2;
-                int c=u(tones,y*w+x);
+                int c=u(tones,y*w+x),base=0;
+                if(levels!=0){
+                    int v=x>0&&x+1<w&&y>0&&y+1<h?edge(tones,y*w+x):c;
+                    int residual=v%85;
+                    if(levels==1||v!=c||residual==0){
+                        dot(result,y*pitch+(x>>3),128>>(x&7),(v+42)/85);
+                        continue;
+                    }
+                    base=v/85;
+                    c=residual*3;
+                }
                 if(mode==1){
                     boolean black=c==0;
                     if(c!=0&&c!=255||r[k]!=0){
@@ -68,7 +114,8 @@ final class Halftone {
                         r[k+step]+=front;
                         next[k-step]+=back;next[k]+=e-front-back-ahead;next[k+step]+=ahead;
                     }
-                    if(black)result[y*pitch+(x>>3)]&=~(128>>(x&7));
+                    if(levels!=0)dot(result,y*pitch+(x>>3),128>>(x&7),base+(black?0:1));
+                    else if(black)result[y*pitch+(x>>3)]&=~(128>>(x&7));
                     continue;
                 }
                 int v=c+r[k]/16;
@@ -88,8 +135,8 @@ final class Halftone {
     // Integrate the actual ink coverage. Sampling individual pixels while
     // shrinking an ordered screen creates low-frequency interference.
     static int[] previewPixels(byte[] bits,int width,int height){
-        final int w=480,h=800;
-        if(width<1||height<1||width>w||height>h||bits.length!=w*h/8)
+        final int w=480,h=800,second=bits.length==96000?48000:0;
+        if(width<1||height<1||width>w||height>h||bits.length!=w*h/8+second)
             throw new IllegalArgumentException("无效的预览大小");
         int[] pixels=new int[width*height];
         for(int y=0;y<height;y++)for(int x=0;x<width;x++){
@@ -97,11 +144,12 @@ final class Halftone {
             for(int row=top/height;row*height<bottom;row++){
                 int weight=Math.min(bottom,(row+1)*height)-Math.max(top,row*height);
                 for(int col=left/width;col*width<right;col++){
-                    if((bits[row*(w/8)+(col>>3)]&(128>>(col&7)))!=0)
-                        white+=weight*(Math.min(right,(col+1)*width)-Math.max(left,col*width));
+                    int i=row*(w/8)+(col>>3),mask=128>>(col&7);
+                    int level=((bits[i]&mask)!=0?2:0)+((bits[i+second]&mask)!=0?1:0);
+                    white+=level*weight*(Math.min(right,(col+1)*width)-Math.max(left,col*width));
                 }
             }
-            int gray=(255*white+w*h/2)/(w*h);
+            int gray=(85*white+w*h/2)/(w*h);
             pixels[y*width+x]=0xff000000|(gray*0x010101);
         }
         return pixels;

@@ -143,6 +143,14 @@ final class Card {
         boolean modernFiles(){return (flags&32768)!=0;}
         boolean withoutCard(){return modernFiles()&&(flags&65536)==0;}
         boolean canPrint(){return (raw[135]&1)!=0&&u(raw,133)<Halftone.STYLE.length&&u(raw,134)<Halftone.METHOD.length;}
+        boolean canGray(){
+            int b=u(raw,135);
+            return canPrint()&&(b&2)!=0&&((b>>2)&3)<3&&((b>>4)&3)<3;
+        }
+        int frameGray(){return canGray()?u(raw,135)>>2&3:0;}
+        int bookGray(){return canGray()?u(raw,135)>>4&3:0;}
+        boolean grayCover(){return canGray()&&page==3&&(raw[135]&64)!=0;}
+        boolean grayShown(){return canGray()&&(raw[135]&128)!=0;}
         boolean printPage(){return page==1&&(view==0||view==2||view==41);}
         boolean fresh(){return unsigned(get(raw,12))<20000;}
         boolean valid(int bit){return fresh()&&(flags&(1<<bit))!=0;}

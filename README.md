@@ -18,6 +18,8 @@
 
 打开[网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)，试试拖动卡片、切换相框、[打开书架](https://jasonbrom.github.io/BK7258-InkCard/#reader)或[玩一局熄灯时刻](https://jasonbrom.github.io/BK7258-InkCard/#games)。模拟预览使用示例读数。不登录账号、不接硬件也能用这些功能。
 
+**4.0.25** 书封和相框多了两种四灰显示。看到封面后向下长拨，先看平滑四灰，再拨一次看纯四灰。相框在全屏时向上长拨，选「屏幕灰阶」。这块样机一次四灰全刷约 4.33 秒，正文翻页照旧。[对照书封](https://jasonbrom.github.io/BK7258-InkCard/compare.html#gray) · [看缆绳的锯齿](https://jasonbrom.github.io/BK7258-InkCard/compare.html#aa) · [怎么选](docs/frame.md#两种四灰)
+
 **4.0.23** 开机只采到三个点，也能看清这十分钟的变化。断采的位置会留白。书封和相框也换了网点算法，浅色背景的分层更轻。[怎么看趋势图](docs/trends.md) · [对照三个点](https://jasonbrom.github.io/BK7258-InkCard/compare.html#trend) · [看同一张书封](https://jasonbrom.github.io/BK7258-InkCard/compare.html#cover) · [相框原图对照](https://jasonbrom.github.io/BK7258-InkCard/compare.html#photo)
 
 **4.0.22** 从空气页拨到电子书，预读好的封面和书名一起显示，图片没出来也能继续拨动。按中键读书，直接沿用这张封面。[第一次进书架](docs/reader.md#第一次进书架)
@@ -66,7 +68,7 @@ Windows 和网页共用一套 React、daisyUI 和 Three.js 界面。桌面外壳
 
 ### 看照片，先选构图还是先选网点
 
-把 JPG 或 PNG 放到 `PHOTOS` 就能看。想精细调整，管理台先选取景和对比度，再从四种黑白效果里选一张。用 BKG4 保存，卡片上还可以换效果。进入全屏后向上长拨，切换满屏、留白、题签或负片。[相框用法和图像大小限制](docs/frame.md)
+把 JPG 或 PNG 放到 `PHOTOS` 就能看。想精细调整，管理台先选取景和对比度，再从四种黑白效果里选一张。选 BKG4 可以在管理台预览四灰，也能在卡片上换效果。进入全屏后向上长拨，切换满屏、留白、题签或负片。[相框用法和图像大小限制](docs/frame.md)
 
 ![同一幅画在四种黑白处理下的样子](docs/assets/tones.png)
 
