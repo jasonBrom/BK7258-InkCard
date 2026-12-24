@@ -9,6 +9,7 @@
 #include "book.h"
 #include "voice.h"
 #include "air_readout.h"
+#include "ink_beacon.h"
 #include "connectivity.h"
 #include "offline.h"
 #include "ink_update.h"
@@ -20,7 +21,7 @@
 #include <string.h>
 
 enum { IDLE,QUEUED,HANDLING,COMPLETE,ABANDONED,STREAMING };
-enum { SNAPSHOT,ACT,OPTION,LIST,PUT,APPEND,COMMIT,GET,FETCH,REMOVE,CLOSE,RESET,CATALOG,JACKET,TF_METER,PC_SAMPLE,FLUSH_BOOK };
+enum { SNAPSHOT,ACT,OPTION,LIST,PUT,APPEND,COMMIT,GET,FETCH,REMOVE,CLOSE,RESET,CATALOG,JACKET,TF_METER,PC_SAMPLE,FLUSH_BOOK,ENERGY_STATS,HOME_PREVIEW };
 enum { PHOTO=1,TXT,COVER,GAME,NFC_FILE,MODEL,AIR_LOG,CLIMATE_LOG,DISPLAY,ORIGINAL,ORIGINAL_END=ORIGINAL+10,JACKET_DATA=20,PROJECTION=21 };
 enum { CHUNK=176,MAX_BOOK=2097152,MAX_LOG=4194304 };
 static struct {
@@ -200,14 +201,17 @@ static void snapshot(model_t *m,uint8_t *a)
         ((unsigned)job_busy()<<7) | ((unsigned)net_online()<<8) |
         ((unsigned)h.expired<<9) | ((unsigned)m->height_write_failed<<10) |
         ((unsigned)m->beacon_error<<11) | ((unsigned)voice_options_fault()<<12) | ((unsigned)(m->direct==DIRECT_ON)<<13) |
-        (1u<<14) | (1u<<15) | ((unsigned)card_present()<<16); /* signed dm, bulk, TF */
+        (1u<<14) | (1u<<15) | ((unsigned)card_present()<<16) | /* signed dm, bulk, TF */
+        (1u<<17) | ((unsigned)(m->beacon==BEACON_INKCARD)<<18) | ((unsigned)m->energy<<19) |
+        ((unsigned)m->energy_quiet<<21) | ((unsigned)m->paper_idle<<22) |
+        ((unsigned)m->energy_rate<<23) | ((unsigned)m->demand.reserve<<26);
     set32(a+4,UP_VERSION);set32(a+8,r.serial);set32(a+12,age);
     set32(a+16,flags);set32(a+20,m->status);set32(a+24,m->mv);
     set32(a+28,r.env.temp_centi);set32(a+32,r.env.rh_centi);set32(a+36,r.env.pressure_pa);
     set32(a+40,r.env.gas_ohm);set32(a+44,display_iaq(&r));set32(a+48,display_tvoc(&r));
     set32(a+52,r.q.eco2_ppm);set32(a+56,h.metres);set32(a+60,m->now);
     a[64]=m->page;a[65]=m->view;a[66]=m->focus;a[67]=r.q.accuracy;
-    a[68]=m->beacon;a[69]=voice_options();a[70]=m->height.reference_type;a[71]=client_count();
+    a[68]=!!m->beacon;a[69]=voice_options();a[70]=m->height.reference_type;a[71]=client_count();
     set32(a+72,(uint32_t)(m->height.reference+.5f));a[76]=m->photo;
     a[77]=m->photo_count;a[78]=m->air_only;a[79]=last_setting;
     if(flags&(256u|8192u))memcpy(a+80,m->player_ip,16);

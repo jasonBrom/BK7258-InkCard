@@ -61,6 +61,14 @@ static route_t route;
 static bool busy, finish, cancel;
 static beken_semaphore_t command;
 static beken_thread_t worker;
+/* The semaphore is also used for a wake-policy change. Only a command
+ * posted by an explicit action is allowed to start a conversation. */
+static bool turn_requested;
+static void signal_turn(void)
+{
+    __atomic_store_n(&turn_requested,true,__ATOMIC_RELEASE);
+    rtos_set_semaphore(&command);
+}
 
 int voice_state(void)
 {
@@ -483,7 +491,12 @@ static void run(void *unused)
     (void)unused;
     for (;;) {
         woke=false;
-        if (rtos_get_semaphore(&command,120) != BK_OK) {
+        unsigned f=rtos_enter_critical();
+        bool listen=wake_allowed;
+        rtos_exit_critical(f);
+        if(rtos_get_semaphore(&command,listen?120u:BEKEN_WAIT_FOREVER)==BK_OK){
+            if(!__atomic_exchange_n(&turn_requested,false,__ATOMIC_ACQ_REL))continue;
+        }else{
             woke=wait_wake();
             if(!woke)continue;
         }
@@ -565,7 +578,7 @@ static void start_or_finish(route_t mode)
         start = true;
     }
     rtos_exit_critical(flags);
-    if (start) rtos_set_semaphore(&command);
+    if (start) signal_turn();
 }
 
 void voice_toggle(void)

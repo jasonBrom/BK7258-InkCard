@@ -8,6 +8,12 @@ on:
       - 'examples/lights/**'
       - 'firmware/licenses/MiSans*'
       - 'tools/igp.py'
+      - 'tools/package_home.py'
+      - 'custom_components/inkcard/**'
+      - 'tests/home_assistant/test_protocol.py'
+      - 'firmware/project/ap/ink_beacon.h'
+      - 'firmware/tests/test_home_ad.c'
+      - 'LICENSE'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -42,6 +48,10 @@ jobs:
           test -s dist/index.html
           test -s dist/WEB_LICENSES.txt
           test -s dist/MiSans-Agreement.pdf
+      - name: Check the firmware wire format and package the Home Assistant integration
+        run: |
+          python3 tests/home_assistant/test_protocol.py
+          python3 tools/package_home.py web/dist/InkCard-Home-Assistant.zip
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
           path: web/dist

@@ -52,6 +52,36 @@ static inline void ink_decode(uint8_t *bits,unsigned w,const uint8_t *zone,const
 {
     ink_decode_upper(bits,w,zone,p,end,w-2u);
 }
+/* The 36 px face has a 34-bit interior. Keep wider history registers
+ * local to this decoder: rare glyphs and menu text stay on the M33's
+ * 32-bit path. Like ink_decode_upper, end-of-stream bits are zero. */
+static inline void ink_decode36(uint8_t *bits,const uint8_t *zone,
+                                const uint8_t *p,const uint8_t *end)
+{
+    uint32_t code=0,width=UINT32_MAX;
+    for(unsigned k=0;k<4;k++)code=(code<<8)|(p<end?*p++:0u);
+    uint64_t a=0,b=0,c=0;
+    memset(bits,0,5);bits+=5;
+    for(unsigned y=1;y<=34;y++){
+        uint64_t row=0;
+        for(int i=33;i>=0;i--){
+            unsigned ctx=((unsigned)row&7u)|(((unsigned)((a<<2)>>i)&31u)<<3)|
+                (((unsigned)((b<<1)>>i)&7u)<<8)|(((unsigned)(c>>i)&1u)<<11)|((unsigned)*zone++<<12);
+            uint32_t split=(width>>14)*ink_prob[glyph_context[ctx]];
+            row<<=1;
+            if(code>=split){width-=split;code-=split;row|=1u;}
+            else width=split;
+            while(width<(1u<<24)){
+                width<<=8;
+                code=(code<<8)|(p<end?*p++:0u);
+            }
+        }
+        /* One empty leading column, one empty trailing column, four pad bits. */
+        for(int j=4;j>=0;j--)*bits++=(uint8_t)((row<<5)>>(8*j));
+        c=b;b=a;a=row;
+    }
+    memset(bits,0,5);
+}
 static inline const uint8_t *ink_stream(unsigned id)
 {
     const uint8_t *q=glyph_index+3*(id>>5);

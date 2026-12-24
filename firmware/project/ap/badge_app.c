@@ -38,6 +38,7 @@ static model_t app;
 #include "chat_panel.inc"
 #include "height_service.inc"
 #include "profile_store.inc"
+#include "energy_store.inc"
 #include "aux_test.inc"
 
 /* After the final SPI completion and a confirmed BUSY edge the panel
@@ -102,6 +103,37 @@ static bool air_changed(const env_report_t *a,const env_report_t *b,bool usb)
             (20u+display_tvoc(a)/40u)*k) ||
         (eco2_ready(&b->q) && air_difference(a->q.eco2_ppm,b->q.eco2_ppm)>=50u*k);
 }
+static uint32_t live_period(bool usb)
+{
+    if(usb)return BADGE_USB_LIVE_MS;
+    return app.energy_quiet?energy_live_ms(app.energy_rate):BADGE_BAT_LIVE_MS;
+}
+static uint32_t probe_period(bool usb)
+{
+    return usb?3000u:app.energy_quiet?energy_probe_ms(app.energy_rate):6000u;
+}
+static void air_rephase(uint32_t now,bool usb)
+{
+    app.probe_usb=usb;
+    uint32_t first=app.air.published+probe_period(usb)+65u;
+    uint32_t earliest=now+(usb?2200u:4700u);
+    app.probe_time=badge_due(first,earliest)?first:earliest;
+    app.phase_time=app.air.published+live_period(usb)+65u;
+    app.probe_active=true;
+}
+static void air_energy(uint32_t now,bool quiet,bool usb)
+{
+    bool toggled=app.energy_quiet!=quiet;
+    if(toggled)energy_observe(&app.demand,now,quiet,false,false);
+    unsigned rate=energy_rate(&app.demand,now,quiet);
+    if(app.energy_rate!=rate || toggled || (app.air_phased && app.probe_usb!=usb)){
+        app.energy_rate=(uint8_t)rate;
+        app.energy_quiet=quiet;
+        /* A longer heartbeat must not lose the first change probe.
+         * Reuse the original sample timestamp, even on a power edge. */
+        if(app.air_phased)air_rephase(now,usb);
+    }
+}
 /* Align paints with real LP publication rather than another drifting
  * UI timer. Wake early for a material change. No read starts a heater. */
 static uint32_t air_wait(uint32_t now,uint32_t schedule)
@@ -111,7 +143,7 @@ static uint32_t air_wait(uint32_t now,uint32_t schedule)
     if(!app.used || !visible)return wait;
     bool lp=monitor_enabled();
     if(!lp && wait<=GAS_AIR_TIMEOUT_MS)return wait;
-    unsigned interval=(app.status&1)?BADGE_USB_LIVE_MS:BADGE_BAT_LIVE_MS;
+    unsigned interval=live_period((app.status&1)!=0);
     if(!lp)interval=(app.status&1)?30000u:60000u;
     uint32_t live=remaining_ms(now,app.last_air+interval);
     /* LP already has a snapshot, no forced-measurement window needed. */
@@ -125,7 +157,12 @@ static uint32_t air_wait(uint32_t now,uint32_t schedule)
                     env_report_t b;
                     if(monitor_get(&b) && air_changed(&app.air,&b,usb))return 0;
                     if(usb)app.probe_active=false;
-                    else app.probe_time+=6000u;
+                    else{
+                        uint32_t period=probe_period(false);
+                        /* A slow paint, a long scan or time in a different
+                         * view can skip probes. Do not replay old deadlines. */
+                        app.probe_time=now+period-(uint32_t)(now-app.probe_time)%period;
+                    }
                     probe=remaining_ms(now,app.probe_time);
                 }
                 if(app.probe_active && probe<live)live=probe;
@@ -141,15 +178,7 @@ static void publish_sample(reading_t env,bool periodic,bool manual,uint32_t now)
     app.last_air=now;
     app.air_phased=monitor_enabled() && app.air.serial && env.valid &&
         (uint32_t)(now-app.air.published)<=3250u;
-    if(app.air_phased){
-        bool usb=(app.status&1)!=0;
-        app.probe_usb=usb;
-        uint32_t first=app.air.published+(usb?3000u:6000u)+65u;
-        uint32_t earliest=now+(usb?2200u:4700u);
-        app.probe_time=badge_due(first,earliest)?first:earliest;
-        app.phase_time=app.air.published+(usb?BADGE_USB_LIVE_MS:BADGE_BAT_LIVE_MS)+65u;
-        app.probe_active=true;
-    }
+    if(app.air_phased)air_rephase(now,(app.status&1)!=0);
     if(monitor_enabled() && (!app.air.recovering || app.air.climate==CLIMATE_OK))app.hold_air=false;
     app_sample(&app,now,env,periodic);
     if(app.air.climate==CLIMATE_OK)net_publish(&env,app.mv);
@@ -202,10 +231,19 @@ static bool advance_lp(uint32_t now,uint32_t *schedule)
     app.air_waiting=false;
     /* Let a qualified fresh climate pair return before the gas channels.
      * The display snapshot is never assigned to app.air or history. */
+    bool changed=app.air.serial && air_changed(&app.air,&sample,false);
     if(!app_air_accept(&app,&sample)){app.air_waiting=true;app.air_wait_since=now;return false;}
     app.sample_request=false;
     if(manual)board_beep();
-    if(manual || periodic || !app.mv)app.mv=battery_read();
+    bool usb=(app.status&1u)!=0;
+    if(manual || periodic || !app.mv){
+        app.mv=battery_read();
+        energy_voltage(&app.demand,rtos_get_time(),usb,app.mv);
+    }
+    bool valid=sample.serial && sample.env.valid && sample.climate==CLIMATE_OK &&
+        (uint32_t)(now-sample.published)<=3250u && !sample.recovering;
+    energy_observe(&app.demand,now,app.energy_quiet,valid,changed);
+    app.energy_rate=(uint8_t)energy_rate(&app.demand,now,app.energy_quiet);
     if(periodic)*schedule=now+BADGE_SAMPLE_MS;
     publish_sample(sample.env,periodic,manual,now);
     return true;
@@ -312,8 +350,11 @@ static void task(void *arg)
     /* Silent boot. Status LEDs are driven only by explicit operations. */
     if (!controls_start()) {BK_LOGE("ink","GPIO/input failed\r\n"); return;}
     sensors_start();
-    BK_LOGI("ink","INKCARD-BK7258 4.0.16 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
-    net_init();
+    BK_LOGI("ink","INKCARD-BK7258 4.0.17 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
+    energy_load(&app);
+    energy_policy_t power={.used_at=rtos_get_time()};
+    bool paper_idle=false;
+    net_init(!board_level(PIN_USB_PRESENT_N) || app.energy==ENERGY_ONLINE);
     if(!monitor_start())BK_LOGW("ink","BSEC unavailable, raw mode only\r\n");
     air_trim_t settings={.air_only=1u};
     app.air_only=!monitor_trims(&settings) || settings.air_only!=0;
@@ -378,6 +419,7 @@ static void task(void *arg)
                 if(!(status&1))report_due=false;
                 app.mv=battery_read();
                 uint32_t end=rtos_get_time();
+                energy_voltage(&app.demand,end,(status&1u)!=0,app.mv);
                 battery_due=end+(app.mv?(job_busy()?10000u:30000u):2000u);
                 if(!(status&1)){last_battery=app.mv;battery_paints=battery_blocked=0;}
                 unsigned again=status_bits();
@@ -451,7 +493,7 @@ static void task(void *arg)
             bool confirm=app.view==PAIR && app.net==NET_CONFIRM && code_shown==app.code;
             if(app.view==REMOTE_CONFIRM)confirm=remote_visible;
             remote_visible=false;
-            if(app.view==HA_OPTIONS)confirm=beacon_visible;
+            if(app.view==HA_OPTIONS || app.view==ENERGY_OPTIONS)confirm=beacon_visible;
             if(app.view==OWNER_REQUEST)confirm=link_visible && owner_shown==app.owner_code;
             if(app.view==DIRECT_OPTIONS)confirm=direct_visible;
             direct_visible=link_visible=beacon_visible=false;
@@ -643,6 +685,35 @@ static void task(void *arg)
         if(previous_music!=app.music)
             indicators(app.music==1?VOICE_THINKING:app.music==2?VOICE_PLAYING:app.music==8?VOICE_LISTENING:v,n,b);
         bool online=net_online();
+        pending|=energy_tick(&app);
+        bool cable_now=(app.status&1u)!=0;
+        bool serving=net_wifi_busy();
+        bool request_wifi=app.page==VOICE_PAGE || app.page==STATUS_PAGE ||
+            app.view==OWNER_REQUEST || app.view==REMOTE_CONFIRM || app.view==DIRECT_OPTIONS ||
+            direct_running(app.direct) || net_pair_active() || serving || app.music || talking;
+        power.reserve=app.demand.reserve;
+        app.now=rtos_get_time();
+        bool wifi=energy_wifi(&power,app.now,app.energy,cable_now,request_wifi,pressed);
+        air_energy(app.now,power.quiet,cable_now);
+        bool paper=energy_paper(&power,app.now,app.energy,!cable_now && !request_wifi &&
+            monitor_enabled() && app.air_only && !app.beacon && !net_lab_window() &&
+            !scanning && !hp && !app.hp_pending && !app.sensor_owned && !app.sample_request &&
+            !usb_scan && !env_cooling && !job_busy() && !aux.running &&
+            (app.page==BOOK_PAGE || app.page==CARD_PAGE));
+        if(paper)power.grace=wifi=false;
+        net_wifi_request(wifi);
+        if(paper_idle!=paper){
+            bool previous=paper_idle;
+            if(paper)app_air_capture(&app);
+            app.paper_idle=paper_idle=monitor_paper(paper);
+            if(previous!=paper_idle){
+                app.air=(env_report_t){0};app.env=(reading_t){0};
+                app.air_waiting=app.air_phased=false;
+                app.last_air=rtos_get_time()-ENERGY_LIVE_MS;
+                air_dirty=false;
+                BK_LOGI("ink","paper idle=%u\\r\\n",(unsigned)paper_idle);
+            }
+        }
         voice_wake_allow(BADGE_EPD_ENABLE && app.page==VOICE_PAGE && app.view==ROOT &&
                          !app.bridge && !app.music && online && !net_pair_active() && v!=VOICE_BIND);
         bool assistant_visible=app.page==VOICE_PAGE && app.view==ROOT && !app.bridge && !app.music;
@@ -678,7 +749,7 @@ static void task(void *arg)
         }
         app.now=rtos_get_time();
         if (env_cooling && badge_due(app.now,cool_until)) env_cooling=false;
-        if (!talking && n!=NOSE_RUNNING && !hp && !app.hp_pending) {
+        if (!paper_idle && !talking && n!=NOSE_RUNNING && !hp && !app.hp_pending) {
             bool refresh_air=false;
             bool direct_sample=app.sample_request;
             if (env_cooling) {
@@ -700,6 +771,7 @@ static void task(void *arg)
         if(!talking && !hp && n!=NOSE_RUNNING && badge_due(app.now,battery_due) &&
            (!(app.status&1) || !app.mv || pending || air_dirty || (b==NET_LINKED && app.view==PAIR))){
             app.mv=battery_read();
+            energy_voltage(&app.demand,rtos_get_time(),(app.status&1u)!=0,app.mv);
             battery_due=rtos_get_time()+(app.mv?30000u:2000u);
             app.now=rtos_get_time();
         }
@@ -729,7 +801,8 @@ static void task(void *arg)
         if(height_poll(&app,app.now,powered && !talking && !scanning && !hp && !app.music))
             pending=true;
         pending|=profile_tick(&app);
-        net_beacon(app.beacon && powered && !scanning && !hp && !app.sensor_owned && !app.sulfur_auto && !job_busy(),app.mv);
+        bool advertise=powered && !scanning && !hp && !app.sensor_owned && !app.sulfur_auto && !job_busy();
+        net_beacon(advertise?app.beacon:BEACON_OFF,app.mv,app.status,&app.height);
         if(app.quick_pages && (badge_due(app.now,app.trial_until) || !app_trial_ok(&app) ||
            app.music || approval_screen() || app.page==GAME_PAGE))pending|=end_trial();
         if(!powered || app.music || (talking && !showing_chat) || scanning || hp || app.hp_pending)epd_service(app.now,true);
@@ -914,7 +987,7 @@ static void task(void *arg)
             tag_visible=BADGE_EPD_ENABLE && ok && app.view==TAG_WRITE;
             assist_visible=BADGE_EPD_ENABLE && ok && app.view==ASSIST_PREFS && app.focus==PREF_SAVE;
             remote_visible=BADGE_EPD_ENABLE && ok && app.view==REMOTE_CONFIRM;
-            beacon_visible=BADGE_EPD_ENABLE && ok && app.view==HA_OPTIONS;
+            beacon_visible=BADGE_EPD_ENABLE && ok && (app.view==HA_OPTIONS || app.view==ENERGY_OPTIONS);
             direct_visible=BADGE_EPD_ENABLE && ok && app.view==DIRECT_OPTIONS;
             link_visible=BADGE_EPD_ENABLE && ok && app.view==OWNER_REQUEST;
             owner_shown=link_visible?app.owner_code:0;
@@ -985,12 +1058,15 @@ static void task(void *arg)
             }
         }
         uint32_t now=rtos_get_time();
-        bool radio=direct_running(app.direct) || app.view==DIRECT_OPTIONS || app.view==REMOTE_CONFIRM || app.view==OWNER_REQUEST || app.beacon || net_lab_window() || job_busy() || net_pair_active() || b==NET_JOINING || online || app.page==STATUS_PAGE || app.page==VOICE_PAGE;
+        bool radio=direct_running(app.direct) || app.view==DIRECT_OPTIONS || app.view==REMOTE_CONFIRM || app.view==OWNER_REQUEST || serving || net_lab_window() || job_busy() || net_pair_active() || b==NET_JOINING || online || app.page==STATUS_PAGE || app.page==VOICE_PAGE;
         ink_update_poll((online || app.direct==DIRECT_ON || net_lab_window()) && idle_home && !pressed && !pending && !transition && !settling &&
             !hp && !scanning && !metering && !talking && !app.hp_pending && !app.sensor_owned &&
             !usb_scan && !app.quick_pages && !aux.running && !job_busy() &&
             app.page==ENV_PAGE && app.view==ROOT && !app.music);
-        uint32_t timeout=metering?20u:defer?70u:air_wait(now,sample_at);
+        uint32_t timeout=metering?20u:defer?70u:paper_idle?ENERGY_PAPER_WAKE_MS:air_wait(now,sample_at);
+        timeout=soonest(timeout,energy_rest_wait(&power,now));
+        if(!(app.status&1) && !hp && !talking && !scanning)
+            timeout=soonest(timeout,remaining_ms(now,battery_due));
         if(returning.armed)timeout=soonest(timeout,home_return_wait(&returning,now));
         if(air_dirty && !pending && !defer && powered)
             timeout=soonest(timeout,epd_air_wait(now));

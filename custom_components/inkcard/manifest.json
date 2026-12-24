@@ -1,0 +1,19 @@
+{
+  "domain": "inkcard",
+  "name": "InkCard",
+  "bluetooth": [
+    {
+      "connectable": false,
+      "service_data_uuid": "ccf62254-4b46-4193-9159-9dfea61f0db2"
+    }
+  ],
+  "codeowners": ["@jasonBrom"],
+  "config_flow": true,
+  "dependencies": ["bluetooth_adapters"],
+  "documentation": "https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/home-assistant.md",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/jasonBrom/BK7258-InkCard/issues",
+  "requirements": [],
+  "version": "1.0.0"
+}

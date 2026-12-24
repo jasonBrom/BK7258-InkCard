@@ -1,14 +1,18 @@
 #pragma once
 #include "terminal.h"
 #include "direct.h"
+#include "elevation.h"
 
 enum {
     NET_OFFLINE, NET_PAIRING, NET_CONFIRM, NET_LINKED,
     NET_JOINING, NET_ONLINE, NET_ERROR
 };
 
-void net_init(void);
-void net_beacon(bool enabled,uint16_t mv);
+void net_init(bool allow_wifi);
+void net_watch_listener(void (*notify)(void));
+void net_wifi_request(bool enabled);
+bool net_wifi_busy(void);
+void net_beacon(uint8_t mode,uint16_t mv,uint8_t power,const elevation_t *z);
 bool net_lab_open(void);
 bool net_lab_window(void);
 bool net_lab_pending(void);

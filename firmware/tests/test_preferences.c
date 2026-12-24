@@ -62,6 +62,8 @@ static bool adc_pair_read(codec_t *c,uint8_t *p){assert(c->capture);memset(p,0,F
 static void publish(int s){current=s;}
 int voice_state(void){return current;}
 #define BK_LOGW(...) ((void)0)
+static unsigned worker=1, command;
+static void rtos_set_semaphore(unsigned *p){assert(p==&command);++command;}
 #include "wake.inc"
 static void check_mode(unsigned n)
 {
@@ -75,7 +77,9 @@ static void check_mode(unsigned n)
     assistant_apply(0,false,false);assistant_boot();
     assert(voice_options()==n && !voice_options_fault() && speaker==!(n&ASSIST_MUTE));
     unsigned microphones=mic_opened,beeps=chirps;
-    voice_wake_allow(true);
+    unsigned events=command;
+    voice_wake_allow(true);voice_wake_allow(true);
+    assert(command==events+1u);
     assert(wake_can_follow()==!(n&ASSIST_SINGLE));
     online=false;assert(!wait_wake());online=true;
     bridge.address.sin_port=1;assert(!wait_wake());bridge.address.sin_port=0;

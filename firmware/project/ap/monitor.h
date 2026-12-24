@@ -58,6 +58,7 @@ bool monitor_trims(air_trim_t *out);
 bool monitor_save_trims(const air_trim_t *s);
 bool monitor_get(env_report_t *out);
 void monitor_pause(void);
+bool monitor_paper(bool enter);
 void monitor_resume(void);
 void monitor_resume_reference(void);
 uint32_t monitor_sleep_lock(uint32_t timeout);

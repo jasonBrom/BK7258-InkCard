@@ -87,6 +87,9 @@ export function parseSnapshot(a:Uint8Array) {
     mv:n(24),temperature:v(0,28,100),humidity:v(0,32,100),pressure:v(0,36,100),
     gas:v(1,40,1000),iaq:v(2,44,10),tvoc:v(3,48),eco2:v(4,52),height:flags&16384?v(5,140,10):v(5,56),
     uptime:n(60),page:a[64],view:a[65],focus:a[66],accuracy:a[67],beacon:!!a[68],voice:a[69],
+    inkBeacon:!!(flags&(1<<17)),extended:!!a[68]&&!!(flags&(1<<18)),
+    pace:(flags>>>23)&7,reserve:!!(flags&(1<<26)),
+    powerMode:(flags>>>19)&3,quiet:!!(flags&(1<<21)),paperIdle:!!(flags&(1<<22)),
     reference:a[70],owners:a[71],qnh:n(72),photo:a[76],photos:a[77],airOnly:!!a[78],
     confirm:a[79],ownerScreen:a[181],ip:str(a.subarray(80,96)),trim:[96,100,104,108].map(s),
     bookCount:a[182],bookChoice:a[183],chapters:n(184),bookCRC:n(188),
@@ -98,6 +101,13 @@ export function parseSnapshot(a:Uint8Array) {
   }
 }
 export type Air=ReturnType<typeof parseSnapshot>
+export function parseIdle(a:Uint8Array){
+  check(a.length===192&&a[4]===1&&a[5]<3&&a[6]<2&&a[7]<2&&a[44]<5&&a[45]<2,'卡片未返回有效的休眠统计')
+  const seconds=(u32(a,28)+u32(a,32)*4294967296)/1000
+  check(Number.isSafeInteger(Math.round(seconds*1000)),'休眠时长超出范围')
+  return {votes:u32(a,8),skipped:u32(a,12),alarms:u32(a,16),longest:u32(a,24),seconds}
+}
+
 export const jobStates=['空闲','已排队','采集中','批次间恢复','已完成','已停止','已中止']
 export const jobReasons=['','计划参数不支持','请回到空气主页，等待传感器恢复','请插入 TF 卡','电量不足或电压无效','TF 写入失败','任务校验失败','已停止','有效周期不足','读取超时','未找到任务','编号已存在','批次等待超时']
 export const hpNames=['','HP-354','HP-501','两条曲线轮换']
@@ -252,6 +262,7 @@ export class Controller {
     return parseJacket(bytes,list,entry)
   }
   async action(n:number,i=0){await this.send(packet(1,n,i))}
+  async idleStats(){return parseIdle(await this.send(packet(17)))}
   async consent(kind:number,values:number[]=[]){
     const q=kind<=4?packet(2,kind,kind<=2?values[0]:0):packet(11,kind-4)
     if(kind===3||kind===4)values.forEach((v,i)=>put(q,4*(i+1),v))

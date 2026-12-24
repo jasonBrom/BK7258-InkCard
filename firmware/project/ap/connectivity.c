@@ -11,6 +11,7 @@
 #include "net_protocol.h"
 #include "phone_air.h"
 #include "bthome.h"
+#include "ink_beacon.h"
 
 /* Control frames work with the mandatory 23-byte ATT MTU. A single physically
  * approved connection may submit one authenticated Wi-Fi configuration.
@@ -56,15 +57,13 @@ static unsigned forgetting;
 /* This SDK exposes init/deinit but no status getter in the AP library.
  * Only the radio worker owns the Bluetooth host lifecycle. */
 static bool bluetooth_on, advertising_started;
-static bool beacon_enabled;
-static uint16_t beacon_voltage;
-void net_beacon(bool enabled,uint16_t mv)
+static ink_beacon_config_t beacon_config;
+void net_beacon(uint8_t mode,uint16_t mv,uint8_t power,const elevation_t *z)
 {
     if(!ready)return;
     rtos_lock_mutex(&guard);
-    bool changed=enabled!=beacon_enabled;
-    beacon_enabled=enabled;
-    beacon_voltage=mv;
+    bool changed=mode!=beacon_config.mode;
+    beacon_config=ink_beacon_settings(mode,mv,power,z);
     rtos_unlock_mutex(&guard);
     if(changed)rtos_set_semaphore(&wake);
 }
@@ -309,6 +308,7 @@ static void set_wifi(uint8_t status)
 }
 
 #include "direct.inc"
+#include "wlan_idle.inc"
 
 static bool start_wifi(const ink_wifi_t *wifi)
 {
@@ -385,17 +385,17 @@ static void network_worker(void *arg)
     bool known = bk_get_env_enhance(WIFI_SLOT, &saved, sizeof(saved)) == (int)sizeof(saved) &&
                  ink_wifi_valid(&saved);
     bool running = false, joining = false, testing = false,beacon_running=false;
-    uint8_t broadcast_data[31],sequence=0;
+    uint8_t broadcast_data[31],sequence=0,beacon_page=0,prior_mode=BEACON_OFF;
     uint32_t next_beacon=0;
-    bool beacon_wait=false;
+    bool beacon_wait=false,was_needed=false,was_direct=false,allowed=false;
     uint32_t retry_at = rtos_get_time(), join_until = 0;
     for (;;) {
         uint32_t now = rtos_get_time();
         rtos_lock_mutex(&guard);
         if (state.phase && expired(now, state.deadline)) close_session();
         bool needed = state.phase != NET_OFFLINE;
-        bool beacon=beacon_enabled && !needed;
-        uint16_t mv=beacon_voltage;
+        ink_beacon_config_t cfg=beacon_config;
+        bool beacon=cfg.mode && !needed;
         uint32_t epoch = state.epoch;
         bool restart = running && state.advertised_epoch != epoch;
         if (needed && !running) state.advertised_epoch = epoch;
@@ -411,13 +411,17 @@ static void network_worker(void *arg)
         if(beacon_running && !beacon){
             stop_ble(NONE);beacon_running=false;
         }
-        if(!beacon)beacon_wait=false;
+        if(!beacon || cfg.mode!=prior_mode){beacon_wait=false;beacon_page=0;}
+        prior_mode=cfg.mode;
         if(beacon && !running && (!beacon_wait || expired(now,next_beacon))){
             /* The radio worker is the only owner of both advertising
              * modes. Do not run pairing and a public beacon in parallel. */
             env_report_t latest={0};
             bool have=monitor_get(&latest);
-            unsigned count=ink_bthome(broadcast_data,have?&latest:NULL,rtos_get_time(),mv,sequence++);
+            const env_report_t *sample=have?&latest:NULL;
+            bool extended=cfg.mode==BEACON_INKCARD;
+            unsigned count=extended?ink_home_ad(broadcast_data,sample,rtos_get_time(),&cfg,beacon_page,sequence):
+                ink_bthome(broadcast_data,sample,rtos_get_time(),cfg.mv,sequence);
             bool ok=false;
             if(count){
                 if(beacon_running){
@@ -426,8 +430,13 @@ static void network_worker(void *arg)
             }
             if(!ok && bluetooth_on)stop_ble(NONE);
             if(ok!=beacon_running)
-                BK_LOGI("ink","BTHOME=%u,%u\r\n",(unsigned)ok,count);
-            beacon_running=ok;beacon_wait=true;next_beacon=rtos_get_time()+(ok?10000u:5000u);
+                BK_LOGI("ink","BEACON=%u,%u,%u\r\n",cfg.mode,(unsigned)ok,count);
+            if(ok){
+                sequence++;
+                if(extended)beacon_page=(beacon_page+1u)%3u;
+            }else beacon_page=0;
+            uint32_t interval=extended?((cfg.power&1)?4000u:8000u):10000u;
+            beacon_running=ok;beacon_wait=true;next_beacon=rtos_get_time()+(ok?interval:5000u);
         }
         if (needed && !running) {
             running = start_ble(NULL,0);
@@ -450,7 +459,10 @@ static void network_worker(void *arg)
             bk_ble_send_noti_value(conn, sizeof(report), report, PROFILE, STATUS);
         }
 
-        if(direct_worker(&joining,testing,&retry_at)){
+        bool hotspot=direct_worker(&joining,testing,&retry_at);
+        if(needed!=was_needed || hotspot!=was_direct)wake_listener();
+        was_needed=needed;was_direct=hotspot;
+        if(hotspot){
             rtos_get_semaphore(&wake,needed || beacon || beacon_running?250u:500u);
             continue;
         }
@@ -468,8 +480,11 @@ static void network_worker(void *arg)
             continue;
         }
         bool request = process_command(&candidate);
+        bool wanted=station_policy(&joining,testing || request);
         now = rtos_get_time();
-        if (request || (known && !net_online() && !joining && expired(now, retry_at))) {
+        if(wanted && !allowed)retry_at=now;
+        allowed=wanted;
+        if (request || (wanted && known && !net_online() && !joining && expired(now, retry_at))) {
             testing = request;
             set_wifi(NET_JOINING);
             joining = true;
@@ -491,6 +506,10 @@ static void network_worker(void *arg)
             }
             joining = testing = false;
             set_wifi(NET_ONLINE);
+            rtos_lock_mutex(&guard);
+            station_stopping=false;
+            rtos_unlock_mutex(&guard);
+            wake_listener();
         } else if (joining && expired(now, join_until)) {
             bk_wifi_sta_stop();
             if (testing) {
@@ -509,9 +528,16 @@ static void network_worker(void *arg)
         uint32_t wait = BEKEN_WAIT_FOREVER;
         rtos_lock_mutex(&guard);
         if (state.phase) wait = 500;
-        if(beacon || beacon_enabled || beacon_running)wait=500u;
-        if(state.phase && beacon_running)wait=1u;
-        if (joining || (known && state.wifi != NET_ONLINE)) {
+        /* A passive advertisement repeats in the controller. Only a
+         * payload deadline, mode change or management event needs the AP. */
+        now=rtos_get_time();
+        if(beacon && beacon_wait && !state.phase)
+            wait=expired(now,next_beacon)?1u:next_beacon-now;
+        if((beacon && !beacon_wait) || cfg.mode!=beacon_config.mode || (state.phase && beacon_running))wait=1u;
+        if(station_stopping && !wanted && wait>2000u)wait=2000u;
+        if(!station_requested && wanted && wait>1000u)wait=1000u;
+        if(was_needed!=(state.phase!=NET_OFFLINE))wait=1u;
+        if (joining || (wanted && known && state.wifi != NET_ONLINE)) {
             uint32_t next = joining ? join_until : retry_at;
             uint32_t until = expired(now, next) ? 1 : next - now;
             if (until < wait) wait = until;
@@ -522,9 +548,10 @@ static void network_worker(void *arg)
     }
 }
 
-void net_init(void)
+void net_init(bool allow_wifi)
 {
     if (guard) return;
+    station_requested=allow_wifi;
     if (rtos_init_mutex(&guard) || rtos_init_semaphore(&wake, 1) || rtos_init_semaphore(&done, 1))
         return;
     if (bk_event_register_cb(EVENT_MOD_WIFI, EVENT_WIFI_STA_DISCONNECTED, wifi_event, NULL) ||

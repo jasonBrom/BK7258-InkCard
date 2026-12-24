@@ -22,6 +22,8 @@ static track_t music_job;
 static unsigned music_vol=46,music_phase,music_received,music_elapsed;
 static bool music_owned, music_allowed;
 static beken_thread_t player,listener;
+static beken_semaphore_t listen_event;
+static void notify_listener(void){rtos_set_semaphore(&listen_event);}
 static beken_semaphore_t play_next;
 static char music_addr[16];
 #include "music_fetch.inc"
@@ -260,7 +262,7 @@ static void music_dispatch(uint8_t *msg,const uint8_t *usb_key)
     }
     rtos_exit_critical(f);
     if(launch)rtos_set_semaphore(&play_next);
-    if(type=='Z' && usb_key && !status && vol==1)rtos_set_semaphore(&command);
+    if(type=='Z' && usb_key && !status && vol==1)signal_turn();
 }
 /* Independent cancellation and timeouts so that stop also works during fetch. */
 #include "music_usb.inc"
@@ -363,7 +365,15 @@ static void music_listener(void *arg)
 {
     (void)arg;
     for(;;){
-        rtos_delay_milliseconds(85);
+        /* An offline card has no socket to poll. UART, BLE management and
+         * either Wi-Fi interface wake the same bounded listener. Check
+         * pending input first, so registration races cannot lose a start. */
+        if(service_usb())continue;
+        if(!net_link_online()){
+            rtos_get_semaphore(&listen_event,net_lab_window()?85u:BEKEN_WAIT_FOREVER);
+            continue;
+        }
+        rtos_get_semaphore(&listen_event,85u);
         if(service_usb() || !net_link_online())continue;
         uint32_t generation=net_generation();
         netif_ip4_config_t cfg={0};
@@ -387,7 +397,7 @@ static void music_listener(void *arg)
             int conn=lwip_accept(fd,(struct sockaddr*)&peer,&n);
             if(conn<0){
                 if(errno!=EWOULDBLOCK && errno!=EAGAIN && errno!=EINTR)break;
-                rtos_delay_milliseconds(85);continue;
+                rtos_get_semaphore(&listen_event,85u);continue;
             }
             if(local_address(ntohl(peer.sin_addr.s_addr)) && !lwip_ioctl(conn,FIONBIO,&nb))music_peer_session(conn);
             lwip_close(conn);rtos_delay_milliseconds(60);
@@ -399,9 +409,12 @@ static void music_listener(void *arg)
 void music_init(void)
 {
     if(!worker || listener || player)return;
-    if(rtos_init_semaphore(&play_next,1)!=BK_OK ||
+    if(rtos_init_semaphore(&play_next,1)!=BK_OK || rtos_init_semaphore(&listen_event,1)!=BK_OK ||
        rtos_create_psram_thread(&player,5,"mp3",music_player,49152,NULL)!=BK_OK ||
        rtos_create_psram_thread(&listener,6,"musicnet",music_listener,20480,NULL)!=BK_OK)
         LOGM("cannot start\r\n");
-    else if(cli_register_command(&music_usb_command))LOGM("USB inactive\r\n");
+    else{
+        net_watch_listener(notify_listener);
+        if(cli_register_command(&music_usb_command))LOGM("USB inactive\r\n");
+    }
 }

@@ -12,7 +12,7 @@ export function sample(i:number){
 export function simulated(i:number) {
   const r=packet(0);r[3]=1
   const d=sample(i)
-  const values=[0x4000c,i+1,1220,319|16384,1,3945,Math.round(d.temp*100),Math.round(d.rh*100),Math.round(d.pressure*100),Math.round(d.gas*1000),d.iaq*10,143,716,10,3600000+i*3000]
+  const values=[0x40011,i+1,1220,319|16384|(1<<17),1,3945,Math.round(d.temp*100),Math.round(d.rh*100),Math.round(d.pressure*100),Math.round(d.gas*1000),d.iaq*10,143,716,10,3600000+i*3000]
   values.forEach((x,k)=>put(r,4+k*4,x))
   r[67]=3;r[69]=1+8;r[71]=1;put(r,72,101325);r[77]=2;r[78]=1;r[135]=1;put(r,140,Math.round((1013.25-d.pressure)*83))
   return r

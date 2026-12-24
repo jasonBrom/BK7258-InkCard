@@ -106,6 +106,7 @@ static void back(model_t *m)
     case PC_VIEW:m->pc=(pc_panel_t){0};m->view=DIRECTORY;m->focus=DIR_PC;break;
     case FRAME_OPTIONS:m->view=ALBUM;m->focus=0;break;
     case MODULE_PLAY:m->view=ROOT;game_list(m);break;
+    case ENERGY_OPTIONS:m->page=HUB_PAGE;m->view=DIRECTORY;m->focus=DIR_ENERGY;break;
     case HA_OPTIONS:m->page=HUB_PAGE;m->view=DIRECTORY;m->focus=DIR_HA;break;
     case DIRECT_OPTIONS:
         if(direct_running(m->direct))m->direct_end=true;
@@ -246,8 +247,10 @@ static void directory_open(model_t *m)
     }else if(i==DIR_PC){
         change_page(m,HUB_PAGE);m->view=PC_VIEW;m->focus=0;
         m->quick_pages=0;m->pc=(pc_panel_t){0};
+    }else if(i==DIR_ENERGY){
+        change_page(m,HUB_PAGE);m->view=ENERGY_OPTIONS;m->focus=m->energy;
     }else if(i==DIR_HA){
-        change_page(m,HUB_PAGE);m->view=HA_OPTIONS;m->focus=0;
+        change_page(m,HUB_PAGE);m->view=HA_OPTIONS;m->focus=m->beacon?2:0;
     }else if(i==DIR_DIRECT){
         change_page(m,HUB_PAGE);m->focus=0;
         if(m->direct==DIRECT_ON){
@@ -343,9 +346,22 @@ void app_input(model_t *m,button_t key,bool can_confirm)
         else if(key==KEY_OK && !m->owner_code)m->manage_open=true;
         return;
     }
+    if(m->view==ENERGY_OPTIONS){
+        if(key==KEY_PREV || key==KEY_NEXT){
+            m->focus=cycle(m->focus,key==KEY_NEXT?1:-1,ENERGY_COUNT);m->note=NULL;
+        }else if(key==KEY_OK && can_confirm){
+            m->energy_target=(uint8_t)m->focus;m->energy_change=true;m->note=NULL;
+        }
+        return;
+    }
     if(m->view==HA_OPTIONS){
-        if(key==KEY_OK && can_confirm){
-            if(scan_power_ok(m->status&1u,m->mv))m->beacon_change=true;
+        if(key==KEY_PREV || key==KEY_NEXT){
+            m->focus=cycle(m->focus,key==KEY_NEXT?1:-1,3);m->note=NULL;
+        }else if(key==KEY_OK && can_confirm){
+            if(scan_power_ok(m->status&1u,m->mv)){
+                m->beacon_target=m->focus==0?BEACON_INKCARD:m->focus==1?BEACON_BASIC:BEACON_OFF;
+                m->beacon_change=true;m->note=NULL;
+            }
             else m->note="电量不足";
         }
         return;
@@ -441,7 +457,7 @@ void app_input(model_t *m,button_t key,bool can_confirm)
     int dir=key==KEY_PREV?-1:(key==KEY_NEXT||key==KEY_AUTO)?1:0;
     if (!dir && key!=KEY_OK) return;
     switch (m->view) {
-    case PC_VIEW:case DIRECT_OPTIONS:case REMOTE_CONFIRM:case OWNER_REQUEST:case HA_OPTIONS:case MODULE_PLAY:case PLAY: case SPEED_PROMPT: case TRIM_LIST: case TRIM_COMPARE: case TRIM_EDIT: case TRIM_CONFIRM: case ALT_VIEW: case ALT_MENU: case ALT_EDIT: break;
+    case PC_VIEW:case DIRECT_OPTIONS:case REMOTE_CONFIRM:case OWNER_REQUEST:case ENERGY_OPTIONS:case HA_OPTIONS:case MODULE_PLAY:case PLAY: case SPEED_PROMPT: case TRIM_LIST: case TRIM_COMPARE: case TRIM_EDIT: case TRIM_CONFIRM: case ALT_VIEW: case ALT_MENU: case ALT_EDIT: break;
     case DIRECTORY:
         if(dir){
             bool settings=setting_entry(m->focus);

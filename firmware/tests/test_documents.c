@@ -2,6 +2,7 @@
  * driver generates all the books in its own temporary directory. */
 #include "reader/document.h"
 #include "photo_files.h"
+#include "jacket_tone.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -130,6 +131,22 @@ int main(int argc,char **argv)
         if(doc.cover){
             assert(doc.width && doc.height && doc.width<=384 && doc.height<=400);
             save("cover",doc.cover,((doc.width+7)/8)*doc.height);
+            assert(doc.cover_tone==doc.cover+((doc.width+7)/8)*doc.height);
+            save("tone",doc.cover_tone,(doc.width*doc.height+1)/2);
+            /* Uneven reduction, including non-byte-aligned rows and both
+             * orientations of the serpentine kernel, as in the shelf. */
+            for(unsigned mode=0;mode<3;mode++){
+                jacket_source_t in={doc.cover,mode==2?NULL:doc.cover_tone,doc.width,doc.height,173,217};
+                jacket_filter_t f;
+                uint8_t thumb[217*22];
+                memset(&f,0xdb,sizeof f);
+                for(unsigned j=0;j<217;j++){
+                    const uint8_t *p=jacket_row(&f,&in,j,mode==1);
+                    assert((p[21]&7)==7);
+                    memcpy(thumb+22*j,p,22);
+                }
+                save(mode==2?"icv":mode==1?"solid":"thumb",thumb,sizeof thumb);
+            }
         }else assert(!doc.width && !doc.height);
     }else assert(!doc.text && !doc.cover);
     unsigned full_reads=file.reads;

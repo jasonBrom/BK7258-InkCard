@@ -1,0 +1,66 @@
+{
+  "title": "InkCard",
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Select an InkCard",
+        "description": "On the card, open Settings → Home Assistant, select InkCard and press the center key. Nearby Bluetooth receivers can read the unencrypted measurements.",
+        "data": {
+          "address": "InkCard"
+        }
+      },
+      "bluetooth_confirm": {
+        "title": "{name}",
+        "description": "Add {name} ({address})? This integration listens to local environmental and power broadcasts. No pairing or cloud account is needed."
+      }
+    },
+    "abort": {
+      "already_configured": "This card is already configured.",
+      "unsupported": "No valid InkCard broadcast was received.",
+      "no_devices_found": "No new cards detected. Enable InkCard in Settings → Home Assistant, exit device management and try again after 30 seconds. Check that a Bluetooth adapter or proxy is available."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "temperature": {
+        "name": "Temperature"
+      },
+      "humidity": {
+        "name": "Relative humidity"
+      },
+      "pressure": {
+        "name": "Atmospheric pressure"
+      },
+      "voltage": {
+        "name": "Battery voltage"
+      },
+      "altitude": {
+        "name": "Estimated altitude"
+      },
+      "resistance": {
+        "name": "Gas resistance"
+      },
+      "iaq": {
+        "name": "Indoor air quality index"
+      },
+      "tvoc": {
+        "name": "TVOC equivalent"
+      },
+      "eco2": {
+        "name": "Estimated eCO₂"
+      },
+      "accuracy": {
+        "name": "IAQ calibration level"
+      }
+    },
+    "binary_sensor": {
+      "usb": {
+        "name": "USB power"
+      },
+      "charging": {
+        "name": "Charging"
+      }
+    }
+  }
+}

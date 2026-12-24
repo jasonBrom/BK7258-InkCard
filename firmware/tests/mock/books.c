@@ -16,9 +16,11 @@ static void extracted(const char *path,void *data,size_t n)
 }
 static doc_result_t from_story(document_t *out,bool body)
 {
-    out->width=264;out->height=400;out->cover=malloc(13200);
+    out->width=264;out->height=400;out->cover=malloc(13200+52800);
     assert(out->cover);
     extracted("cover",out->cover,13200);
+    out->cover_tone=out->cover+13200;
+    extracted("tone",out->cover+13200,52800);
     strcpy(out->title,"雾线以北");strcpy(out->author,"山岚手记");
     if(body){
         out->length=INK_STORY_SIZE;out->text=malloc(out->length+1);assert(out->text);

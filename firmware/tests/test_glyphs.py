@@ -80,7 +80,7 @@ int main(void){
     fprintf(stderr,"PASS %u direct, %u predicted once, %u bytes incl. indices and context tables\n",
        INK_GLYPH_COUNT-references,references,(unsigned)(sizeof glyph_bytes+sizeof glyph_context+
        sizeof glyph_size+sizeof glyph_index+sizeof ink_equal+sizeof ink_prob+sizeof zone24));
-    uint8_t tmp[134];
+    uint8_t tmp[182];
     unsigned n=sizeof(label_chars)/sizeof(label_chars[0]);
     const unsigned sizes[]={20,22,24,28,32};
     const uint8_t *bases[]={label20,label22,label24,label28,label32};
@@ -107,6 +107,13 @@ int main(void){
         ink_decode(tmp+1,32,zone32,prose32+prose_index[i],prose32+prose_index[i+1]);
         if(tmp[0]!=0x55||tmp[129]!=0x55||fwrite(tmp+1,1,128,stdout)!=128)return 42;
     }
+    if(prose36_index[0] || prose36_index[n]!=sizeof prose36)return 51;
+    for(unsigned i=0;i<n;i++){
+        if(prose36_index[i]>=prose36_index[i+1])return 52;
+        memset(tmp,0x91,sizeof tmp);
+        ink_decode36(tmp+1,zone36,prose36+prose36_index[i],prose36+prose36_index[i+1]);
+        if(tmp[0]!=0x91 || tmp[181]!=0x91 || fwrite(tmp+1,1,180,stdout)!=180)return 53;
+    }
     n=sizeof title_keys/sizeof title_keys[0];
     if(title_offset[0] || title_offset[n]!=sizeof title_bits)return 43;
     for(unsigned i=0;i<n;i++){
@@ -115,9 +122,9 @@ int main(void){
            (i && title_keys[i]<=title_keys[i-1]))return 44;
     }
     if(fwrite(title_bits,1,sizeof title_bits,stdout)!=sizeof title_bits)return 45;
-    const ink_latin_t *const faces[]={&latin16,&latin20,&latin22,&latin24,&latin28,&latin32,&latin40,&latin44};
-    const unsigned dims[]={16,20,22,24,28,32,40,44};
-    for(unsigned j=0;j<8;j++){
+    const ink_latin_t *const faces[]={&latin16,&latin20,&latin22,&latin24,&latin26,&latin28,&latin30,&latin32,&latin34,&latin36,&latin40,&latin44};
+    const unsigned dims[]={16,20,22,24,26,28,30,32,34,36,40,44};
+    for(unsigned j=0;j<sizeof dims/sizeof *dims;j++){
         unsigned h=dims[j],pitch=(h+15)/16;
         for(unsigned i=0;i<(h>=40?15:95);i++){
             memset(tmp,0x67,sizeof tmp);
@@ -183,23 +190,26 @@ with tempfile.TemporaryDirectory() as tmp:
             assert not any(tile[:step]) and not any(tile[-step:])
             assert all((tile[j]&128)==0 and not tile[j+step-1]&((1<<(step*8-w+1))-1) for j in range(0,len(tile),step))
         print("PASS native MiSans",w,"px",ref['glyphs'],"UI glyphs,",n,"bytes bit-exact and 1px clear")
-    for name in ('reader32','headings'):
+    for name in ('reader32','reader36','headings'):
         ref=aux[name]
-        n=ref.get('size',128*ref['glyphs'])
+        n=ref.get('size',(180 if name=='reader36' else 128)*ref['glyphs'])
         part,labels=labels[:n],labels[n:]
         assert len(part)==n and hashlib.sha256(part).hexdigest()==ref['sha256']
+        if name=='reader36':
+            assert all(not any(part[k:k+5]+part[k+175:k+180]) and any(part[k:k+180]) for k in range(0,n,180))
+            assert all(not(part[k]&128 or part[k+4]&31) for k in range(0,n,5))
         if name=='reader32':
             assert all(not any(part[k:k+4]+part[k+124:k+128]) and any(part[k:k+128]) for k in range(0,n,128))
             assert all(not(part[k]&128 or part[k+3]&1) for k in range(0,n,4))
         print('PASS MiSans',name,ref['glyphs'],'native cells',n,'bytes bit-exact')
-    for h in (16,20,22,24,28,32,40,44):
+    for h in (16,20,22,24,26,28,30,32,34,36,40,44):
         ref=aux['latin'][str(h)]
         n=ref['size']
         assert n==(15 if h>=40 else 95)*h*((h+15)//16)
         part,labels=labels[:n],labels[n:]
         assert len(part)==n and hashlib.sha256(part).hexdigest()==ref['sha256']
     assert len(labels)==12*72*112//8 and hashlib.sha256(labels).hexdigest()==meta['digits_sha256']
-    print("PASS 600 Latin cells, 12 MiSans figures, 1..196 scaled edges match old nearest pixel mapping")
+    print("PASS 980 Latin cells, 12 MiSans figures, 1..196 scaled edges match old nearest pixel mapping")
     assert len(raw)==meta["count"]*72==meta["bytes"] and hashlib.sha256(raw).hexdigest()==meta["bitmap_sha256"]
     assert all(not (x[0] or x[-1] or x[1] or x[-2] or x[2] or x[-3]) and
                all(not (x[j]&128 or x[j+2]&1) for j in range(0,72,3)) for x in (raw[i:i+72] for i in range(0,len(raw),72)))

@@ -10,6 +10,7 @@ enum { BOOK_FRONT=512, COVER_WIDTH=384, COVER_HEIGHT=400,
 typedef struct {
     unsigned bytes,width,height;
     const uint8_t *pixels;
+    const uint8_t *tone;  /* Borrowed, only for covers decoded from a book. */
     bool custom,invalid;
     char title[COVER_TITLE+1],author[COVER_AUTHOR+1];
 } book_card_t;

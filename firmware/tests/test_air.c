@@ -9,7 +9,7 @@ void control_init(void){}
 bool card_meter_active(void){return false;}
 bool control_tick(model_t *m,bool idle,bool *redraw){(void)m;(void)idle;(void)redraw;return false;}
 uint32_t sensors_identity(void){return 7;}
-void net_beacon(bool enabled,uint16_t mv){(void)enabled;(void)mv;}
+void net_beacon(uint8_t mode,uint16_t mv,uint8_t power,const elevation_t *z){(void)mode;(void)mv;(void)power;(void)z;}
 int bk_get_env_enhance(const char *k,void *v,int n){(void)k;(void)v;(void)n;return 0;}
 int bk_set_env_enhance(const char *k,const void *v,int n){(void)k;(void)v;(void)n;assert(0);return -1;}
 uint32_t inference_builtin_id(void){return 0xE36D2E1A;}
@@ -48,7 +48,10 @@ void bk_init(void){}
 int rtos_create_thread(beken_thread_t *t,unsigned priority,const char *name,
     void(*fn)(void*),unsigned n,void*arg)
 { (void)t;(void)priority;(void)name;(void)fn;(void)n;(void)arg;return BK_OK; }
-void net_init(void){}
+void net_init(bool enabled){(void)enabled;}
+void net_wifi_request(bool on){(void)on;}
+bool net_wifi_busy(void){return false;}
+bool monitor_paper(bool enter){return enter;}
 void net_live(uint16_t mv,uint8_t supply){(void)mv;(void)supply;assert(0);}
 void voice_init(void){}
 void ink_update_poll(bool idle){(void)idle;}
@@ -145,6 +148,49 @@ static void reset(void)
     cooled=false;
     smell=NOSE_IDLE;
     memset(&app,0,sizeof app);
+}
+/* Feed every three-second report through the production scheduler for a
+ * day. Compare presentation requests, never claim they are mAh or paints. */
+static unsigned desk_day(bool adaptive)
+{
+    reset();mock_monitor=true;app.page=ENV_PAGE;app.status=0;app.mv=4100;
+    mock_report=(env_report_t){.env={true,GAS_VALID,2240,4900,101325,48000},
+        .climate=CLIMATE_OK,
+        .q={.valid=true,.stabilized=true,.run_in=true,.enabled=true,.accuracy=3,.iaq10=615}};
+    uint32_t start=ticks,schedule=start;
+    energy_policy_t p={.used_at=ticks};
+    unsigned count=0,records=0,edges=0,worst=0;
+    bool previous=false,stable_seen=false,burst_seen=false;
+    uint32_t change=0;
+    air_logs=0;
+    for(unsigned i=0;i<28800u;i++){
+        unsigned ms=i*3000u;
+        ticks=start+ms;app.now=ticks;
+        bool focus=ms>=50000000u && ms<50015000u;
+        (void)energy_wifi(&p,ticks,ENERGY_ECO,false,false,focus);
+        air_energy(ticks,adaptive&&p.quiet,false);
+        bool high=i%4800u>=1501u && i%4800u<1541u;
+        if(previous!=high){change=ms;previous=high;edges++;}
+        mock_report.env.rh_centi=4900u+high*300u+(i%5u);
+        mock_report.env.temp_centi=2240u+(i%3u);
+        mock_report.published=ticks-65u;mock_report.serial=i+1;
+        if(advance_lp(ticks,&schedule))count++;
+        if(change && (app.air.env.rh_centi>5100)==high){
+            if(ms-change>worst)worst=ms-change;
+            change=0;
+        }
+        if(change)assert(ms-change<=12000u);
+        if(focus)assert(!app.energy_quiet && app.energy_rate==E_RATE_LIVE);
+        if(app.energy_rate==E_RATE_STILL)stable_seen=true;
+        if(app.energy_rate==E_RATE_TRACK)burst_seen=true;
+        assert(lines==(unsigned)(i%100u==0));
+        records+=lines;lines=0;
+    }
+    assert(records==288 && air_logs==288 && !measures && edges==12 && !change && worst<=12000);
+    assert(adaptive==(stable_seen && burst_seen));
+    printf("PASS daily air schedule adaptive=%u, reports=28800 publications=%u log=%u edges=%u worst_ms=%u\n",
+            adaptive,count,records,edges,worst);
+    return count;
 }
 #include "test_timed.inc"
 int main(void)
@@ -385,6 +431,18 @@ int main(void)
     app.used=1;app.page=ENV_PAGE;app.status=1;
     assert(air_wait(app.last_air,app.last_air+12000)==6000);
     app.status=0;assert(air_wait(app.last_air,app.last_air+17000)==15000);
+    app.energy_quiet=true;
+    assert(air_wait(app.last_air,app.last_air+75000u)==60000u);
+    assert(air_wait(app.last_air,app.last_air+1500u)==1500u);
+    reset();app.page=ENV_PAGE;app.status=0;app.energy_quiet=true;
+    mock_report=(env_report_t){.serial=29,.published=ticks,.env={true,GAS_VALID,2100,5400,101100,37500},
+        .q={.valid=true,.stabilized=true,.run_in=true,.enabled=true,.accuracy=3,.iaq10=481}};
+    next=ticks;assert(advance_air(&o,&next));
+    assert(air_wait(ticks,next)==ENERGY_PROBE_MS+65u);
+    assert(air_wait(ticks+ENERGY_PROBE_MS+65u,next)==ENERGY_PROBE_MS);
+    mock_report.serial++;mock_report.env.rh_centi+=230;
+    assert(air_wait(ticks+2u*ENERGY_PROBE_MS+65u,next)==0);
+    puts("PASS static battery interval, earlier history deadline and significant-change probe");
     reset();app.page=ENV_PAGE;app.status=1;
     mock_report=(env_report_t){.serial=10,.published=ticks-2900,.env={true,GAS_VALID,2200,5600,100100,35000},
         .q={.valid=true,.stabilized=true,.run_in=true,.enabled=true,.accuracy=3,.iaq10=770}};
@@ -411,6 +469,8 @@ int main(void)
     app.now+=118000u;assert(!app_air_bucket(&app) && !app_gas_held(&app));
     assert(app_display_gas(&app)==&app.air && !app.previous_air.env.valid);
     assert(tvoc_outside(49) && !tvoc_outside(50) && !tvoc_outside(1200) && tvoc_outside(1201));
+    unsigned fixed=desk_day(false),governed=desk_day(true);
+    assert(governed*4u<fixed);
     puts("PASS adaptive 3 s update, 6 s heartbeat, wrap, independent climate, UI-only gas, expiry, assistant and TVOC flags");
     puts("PASS BSEC snapshot, 6s USB and 15s battery cadence, log, late start, manual refresh and stale invalidation");
     puts("PASS event loop: USB 30s, battery 60s, 9 live + 2 logged batches, wrap, delayed display, manual overlap, deadline, first TPH,  scan interruption and 30s cooldown");

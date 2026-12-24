@@ -263,6 +263,20 @@ int main(void)
     if(stream)fclose(stream);
     printf("PASS OD2 paired with AQ2: %u CRC and 23-field checks\n",extensions);
 #endif
+    /* Simulate a long paper interval with a conversion in flight. */
+    t=due;wait=tick();assert(wait && converting);
+    unsigned old_cancels=cancels;
+    assert(monitor_paper(true) && !converting && cancels==old_cancels+1);
+    assert(monitor_paper(true) && !monitor_get(&v) && tick()==BEKEN_NEVER_TIMEOUT);
+    assert(monitor_sleep_lock(30000u)==30000u);monitor_sleep_unlock();
+    t+=7200000u;
+    assert(!monitor_paper(false) && !suspended && reset_pending && due==t && !settling.active);
+    assert(!monitor_get(&v));wait=tick();assert(wait && converting);
+    t+=wait;wait=tick();assert(monitor_get(&v) && v.published==t && !v.recovering);
+    assert(monitor_paper(true));monitor_pause();
+    assert(!monitor_paper(false) && suspended && reset_pending);
+    monitor_resume();assert(tick()==GAS_COOLDOWN_MS);
+    puts("PASS paper idle: heater released, no synthetic samples, 2 h wake and exclusive HP ownership");
     assert(!locked && !critical);
     printf("PASS real BSEC LP worker, %u telemetry packets, max %u bytes, CRC, wrap, priority, I2C hold, USB veto, stale, checkpoint failure, ADC edge, retry and recovery\n",telemetry,maximum);
     return 0;

@@ -17,7 +17,7 @@ static void card_clear_art(void)
 {
     if(card_alloc)psram_free(card_alloc);
     card_alloc=NULL;
-    front.pixels=NULL;
+    front.pixels=NULL;front.tone=NULL;
     front.custom=false;
     front.width=front.height=0;
     front.author[0]=0;

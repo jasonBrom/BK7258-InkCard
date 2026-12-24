@@ -8,12 +8,7 @@ static void shelf_mark(int x,int y,int h)
 static void shelf_cover(int x,int y,const book_card_t *b)
 {
     if(b->pixels){
-        unsigned pitch=(b->width+7u)>>3;
-        for(unsigned j=0;j<b->height;j++){
-            const uint8_t *row=b->pixels+j*pitch;
-            for(unsigned i=0;i<b->width;i++)if(!(row[i>>3]&(128u>>(i&7u))))
-                badge_pixel(fb,x+(int)i,y+(int)j,true);
-        }
+        jacket_view(x,y,b->width,b->height,b);
     }else{
         /* Type jacket for files without artwork. Its rhythm derives from
          * the title, so the same volume keeps its spine on every visit. */
@@ -55,8 +50,9 @@ static void shelf_cover(int x,int y,const book_card_t *b)
 }
 static void shelf_caption(const char *t,int y)
 {
-    if(width(t,32)<=424){put(28,y,t,32,0,true);return;}
-    if(width(t,24)<=424){put(28,y,t,24,0,true);return;}
+    int centered=s->view==BOOK_INFO,x=centered?240:28;
+    if(width(t,32)<=424){put(x,y,t,32,centered,true);return;}
+    if(width(t,24)<=424){put(x,y,t,24,centered,true);return;}
     char first[COVER_TITLE+1];
     const char *split=t;int extent=0;
     while(*split){
@@ -69,8 +65,8 @@ static void shelf_caption(const char *t,int y)
     size_t bytes=(size_t)(split-t);
     if(bytes>COVER_TITLE)bytes=COVER_TITLE;
     memcpy(first,t,bytes);first[bytes]=0;
-    text_box(28,y-13,first,24,0,true,424);
-    text_box(28,y+17,split,24,0,true,424);
+    text_box(x,y-13,first,24,centered,true,424);
+    text_box(x,y+17,split,24,centered,true,424);
 }
 static void shelf(void)
 {

@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {ArrowRight,Bluetooth,CheckCircle,Download,FileCheck2,FolderOpen,LoaderCircle,Nfc,Radio,RotateCw,ShieldCheck,Upload,Wifi} from 'lucide-react'
 import {Box,Row,Choose,HomeCheck,InfoLink,Popup} from './ui'
 import {useCard,errorText} from './session'
-import {encoder,decoder,check,crc32,fileName,u32,version} from './protocol'
+import {encoder,decoder,check,crc32,fileName,u32,version,parseIdle} from './protocol'
 import {humanSize,validate} from './media'
 import {power} from './data'
 import {useStorage,occupied} from './storage'
@@ -26,7 +26,9 @@ function Feedback(){
   return result?<div className="soft">{result}</div>:null
 }
 export function Preferences(){
-  const {a,busy,action,consent,confirm,previewing,dev,issue}=useCard()
+  const {a,busy,action,consent,confirm,previewing,dev,issue,run}=useCard()
+  const [counters,setCounters]=useState<{device:typeof dev,up:number,values:ReturnType<typeof parseIdle>}>()
+  const stats=counters?.device===dev&&counters.up<=a.uptime?counters.values:undefined
   const [edits,set]=useState<number>(),[pressure,change]=useState<string>(),[adjust,trim]=useState<string[]>()
   const [showMeter,setMeter]=useState(false)
   const voice=edits??a.voice
@@ -49,12 +51,34 @@ export function Preferences(){
           <div className="actions"><button className="btn" disabled={edits==null} onClick={()=>set(undefined)}>还原</button>
             <button className="btn btn-primary" disabled={disabled||voice===a.voice} onClick={()=>consent(1,[voice])}>申请保存</button></div>
         </Box>
-        <Box heading="Home Assistant" kicker="BTHOME">
+        <Box heading="Home Assistant" kicker="BLUETOOTH">
           <div className="beacon"><div className={'dotLogo '+(a.beacon?'enabled':'')}><Bluetooth/></div><div>
-            <h3>{a.beacon?'广播已开启':'广播已关闭'}</h3><p>温度、湿度、气压与电池电压</p></div></div>
-          <p>开启后，Home Assistant 的蓝牙适配器或代理可发现 BTHome 设备。配对管理时广播会暂停。附近设备也能读取未加密的广播。</p>
-          <div className="actions"><button className="btn" disabled={disabled} onClick={()=>consent(2,[a.beacon?0:1])}><Radio/>{a.beacon?'申请关闭':'申请开启'}广播</button></div>
+            <h3>{a.extended?'InkCard 已开启':a.beacon?'BTHome 已开启':'广播已关闭'}</h3>
+            <p>蓝牙适配器或代理接收，无需配网</p></div></div>
+          {a.inkBeacon&&<p>安装 InkCard 集成可以接收 12 项数据，包括 IAQ、气阻、TVOC 与 eCO₂ 估计值、海拔和充电状态。</p>}
+          <p>内置 BTHome 可读取温度、湿度、气压和电池电压。两种广播均未加密，附近设备也可读取。配对、传输或扫描时暂停。</p>
+          <div className="actions">
+            {a.inkBeacon&&!a.extended&&<button className="btn btn-primary" disabled={disabled} onClick={()=>consent(2,[2])}><Radio/>申请启用 InkCard</button>}
+            {(!a.beacon||a.extended)&&<button className="btn" disabled={disabled} onClick={()=>consent(2,[1])}>申请启用 BTHome</button>}
+            {a.beacon&&<button className="btn" disabled={disabled} onClick={()=>consent(2,[0])}>申请关闭广播</button>}
+          </div>
+          <InfoLink path="/blob/main/docs/home-assistant.md">接入说明与下载</InfoLink>
         </Box>
+        {a.inkBeacon&&<Box heading="电池与续航" kicker="POWER">
+          <Row name="卡片偏好">{['节能监测','持续联网','长时阅读'][a.powerMode]??'未知'}</Row>
+          <Row name="当前状态">{a.usb?'USB 供电':a.paperIdle?'暂停监测与记录':['常规运行','节能刷新','环境稳定','跟随读数变化','低电量节能'][a.pace]??'未知'}</Row>
+          {!previewing&&<button className="btn" disabled={!!busy} onClick={()=>run('读取休眠统计',async()=>{
+            setCounters({device:dev,up:a.uptime,values:await dev.idleStats()})
+          },{refresh:false})}>读取本次开机统计</button>}
+          {stats&&<>
+            <Row name="允许休眠期间累计等待">{(stats.seconds/60).toFixed(1)} 分钟</Row>
+            <Row name="单次最长等待">{(stats.longest/1000).toFixed(2)} 秒</Row>
+            <Row name="申请成功 / 中止">{stats.votes} / {stats.skipped} 次</Row>
+            <Row name="定时器回调">{stats.alarms} 次</Row>
+            <p>统计主循环在允许休眠时的等待时间。无线模块可能仍在运行，实际耗电量需要另测。</p>
+          </>}
+          <p>在卡片「设置 → 电池与续航」切换。开启环境广播后，长时阅读仍会保留监测。</p>
+        </Box>}
         <Box heading="设备信息">
           <Row name="固件版本">{a.firmware} / DISPLAY</Row>
           <Row name="卡片 Wi-Fi">{previewing?'预览':issue?'状态未知':a.direct?'临时直连':a.online?'已接入路由器':'离线'}</Row>
@@ -98,7 +122,7 @@ export function Preferences(){
           <p>每项操作都需要在墨水屏上再次确认。重启前请连接 USB 供电。</p>
           <div className="zone">
             <button className="btn" disabled={disabled||!a.usb} onClick={()=>reset(5,'申请重启','运行中的页面会关闭，空气数据需要重新稳定。')}><RotateCw/>重启卡片</button>
-            <button className="btn" disabled={disabled} onClick={()=>reset(6,'恢复偏好设置','恢复语音、广播、气压基准和环境修正值，保留网络设置。')}>恢复偏好设置</button>
+            <button className="btn" disabled={disabled} onClick={()=>reset(6,'恢复偏好设置','恢复语音、广播、续航、气压基准和环境修正值，保留网络设置。')}>恢复偏好设置</button>
             <button className="btn danger" disabled={disabled} onClick={()=>reset(7,'撤销管理授权','清除 4.x 授权槽位。客户端需要重新配对，旧电脑兼容配对不受此项影响。')}>撤销管理授权</button>
           </div>
         </Box>

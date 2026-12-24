@@ -151,9 +151,19 @@ void controls_flush(void)
     rtos_exit_critical(flags);
 }
 
+static energy_stats_t idle_stats;
+static uint32_t rtc_events;
+energy_stats_t energy_stats(void)
+{
+    energy_stats_t sample=idle_stats; /* single foreground owner */
+    sample.rtc_events=__atomic_load_n(&rtc_events,__ATOMIC_RELAXED);
+    return sample;
+}
+
 static bk_err_t rtc_event(pm_sleep_mode_e mode, pm_wakeup_source_e source, void *arg)
 {
     (void)mode; (void)source; (void)arg;
+    __atomic_add_fetch(&rtc_events,1u,__ATOMIC_RELAXED);
     rtos_set_semaphore(&wake);
     return BK_OK;
 }
@@ -193,8 +203,12 @@ void wait_for_event(uint32_t timeout)
                 before == __atomic_load_n(&activity, __ATOMIC_ACQUIRE)))
             voted = bk_pm_module_vote_sleep_ctrl(PM_SLEEP_MODULE_NAME_APP, 1, 0) == BK_OK;
     }
-    rtos_get_semaphore(&wake, timeout);
     if (voted) {
+        uint32_t started=rtos_get_time();
+        rtos_get_semaphore(&wake, timeout);
+        uint32_t elapsed=(uint32_t)(rtos_get_time()-started);
+        idle_stats.votes++;idle_stats.voted_ms+=elapsed;idle_stats.last_ms=elapsed;
+        if(elapsed>idle_stats.longest_ms)idle_stats.longest_ms=elapsed;
         bk_pm_ap_sleep_mode_set(PM_MODE_DEFAULT);
         bk_pm_module_vote_sleep_ctrl(PM_SLEEP_MODULE_NAME_APP, 0, 0);
     }
@@ -202,4 +216,10 @@ void wait_for_event(uint32_t timeout)
     monitor_sleep_unlock();
     if (rtc) bk_pm_ap_rtc_unregsiter_wakeup(PM_MODE_LOW_VOLTAGE);
     while (registered) bk_gpio_unregister_wakeup_source(wake_pins[--registered]);
+    if(!voted){
+        /* An edge/USB insertion can race alarm setup. Give back I2C
+         * before retrying; never block it for the full paper timeout. */
+        idle_stats.refused++;
+        rtos_get_semaphore(&wake,60u);
+    }
 }

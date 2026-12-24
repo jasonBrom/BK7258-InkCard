@@ -5,28 +5,30 @@
 #include "module.h"
 #include "monitor.h"
 #include "elevation.h"
+#include "beacon_mode.h"
+#include "energy.h"
 #include "pc_panel.h"
 #include "tag.h"
 #include "inference.h"
 
 #define HISTORY_POINTS 288u
 typedef enum { ROOT, TREND, ALBUM, READING, BOOK_MENU, SMELL_MENU, SMELL_RESULT,
-               SETTINGS, PAIR, TAG, DEVICE, AXES, FORGET, FORGET_RESULT, MIC_CHECK, TRANSCRIBE, HP_RESULT, PLAY, SPEED_PROMPT, DIRECTORY, DISPLAY_OPTIONS, KEY_GUIDE, TRIM_LIST, TRIM_EDIT, TRIM_CONFIRM, ALT_VIEW, ALT_MENU, ALT_EDIT, TAG_DETAIL, TAG_WRITE, TAG_RESULT, BOOK_CONTENTS, BOOK_SEEK, TRIM_COMPARE, ASSIST_PREFS, MODULE_PLAY, HA_OPTIONS, OWNER_REQUEST, REMOTE_CONFIRM, DIRECT_OPTIONS, BOOK_LIST, FRAME_OPTIONS, PC_VIEW, BOOK_STYLE, BOOK_LINKS, BOOK_INFO } view_t;
+               SETTINGS, PAIR, TAG, DEVICE, AXES, FORGET, FORGET_RESULT, MIC_CHECK, TRANSCRIBE, HP_RESULT, PLAY, SPEED_PROMPT, DIRECTORY, DISPLAY_OPTIONS, KEY_GUIDE, TRIM_LIST, TRIM_EDIT, TRIM_CONFIRM, ALT_VIEW, ALT_MENU, ALT_EDIT, TAG_DETAIL, TAG_WRITE, TAG_RESULT, BOOK_CONTENTS, BOOK_SEEK, TRIM_COMPARE, ASSIST_PREFS, MODULE_PLAY, HA_OPTIONS, OWNER_REQUEST, REMOTE_CONFIRM, DIRECT_OPTIONS, BOOK_LIST, FRAME_OPTIONS, PC_VIEW, BOOK_STYLE, BOOK_LINKS, BOOK_INFO, ENERGY_OPTIONS } view_t;
 enum { ENV_STRATEGY=TRIM_COUNT, ENV_COMPARE, ENV_SAVE, ENV_RESET, ENV_OPTIONS };
 enum { PREF_WAKE, PREF_LIGHT, PREF_FOLLOW, PREF_VOICE, PREF_DATA, PREF_SAVE, PREF_COUNT };
 enum { BOOK_TOC_ROWS=6 };
 enum { QUICK_BALANCED, QUICK_LIGHT, QUICK_DEEP, QUICK_PROFILES };
 enum { DISPLAY_STANDARD, DISPLAY_TRIAL, DISPLAY_CLEAR, DISPLAY_KEYS, DISPLAY_CHAT, DISPLAY_COUNT };
-enum { DIR_NFC=7, DIR_TRIM, DIR_HEIGHT, DIR_DISPLAY, DIR_ASSISTANT, DIR_HA, DIR_OWNER, DIR_DIRECT, DIR_PC, DIRECTORY_COUNT };
+enum { DIR_NFC=7, DIR_TRIM, DIR_HEIGHT, DIR_DISPLAY, DIR_ASSISTANT, DIR_HA, DIR_OWNER, DIR_DIRECT, DIR_PC, DIR_ENERGY, DIRECTORY_COUNT };
 static inline bool setting_entry(unsigned id){
-    return id==STATUS_PAGE || id==DIR_TRIM || id==DIR_DISPLAY || (id>=DIR_ASSISTANT && id<=DIR_DIRECT);
+    return id==STATUS_PAGE || id==DIR_TRIM || id==DIR_ENERGY || id==DIR_DISPLAY || (id>=DIR_ASSISTANT && id<=DIR_DIRECT);
 }
 static inline unsigned menu_entry(bool settings,unsigned k){
     static const uint8_t functions[]={NOSE_PAGE,DIR_HEIGHT,DIR_PC,DIR_NFC,GAME_PAGE,ENV_PAGE,CARD_PAGE,VOICE_PAGE,BOOK_PAGE};
-    static const uint8_t options[]={STATUS_PAGE,DIR_OWNER,DIR_DIRECT,DIR_DISPLAY,DIR_ASSISTANT,DIR_TRIM,DIR_HA};
+    static const uint8_t options[]={STATUS_PAGE,DIR_OWNER,DIR_DIRECT,DIR_DISPLAY,DIR_ASSISTANT,DIR_TRIM,DIR_HA,DIR_ENERGY};
     return settings?options[k%sizeof options]:functions[k%sizeof functions];
 }
-static inline unsigned menu_size(bool settings){return settings?7u:9u;}
+static inline unsigned menu_size(bool settings){return settings?8u:9u;}
 static inline unsigned menu_position(unsigned id){
     bool settings=setting_entry(id);
     for(unsigned n=0;n<menu_size(settings);n++)if(menu_entry(settings,n)==id)return n;
@@ -36,7 +38,12 @@ typedef struct {
     page_t page;
     view_t view;
     unsigned reply_page,voice_draft;
-    bool beacon, beacon_change, beacon_error, height_write_failed, restored_height;
+    uint8_t energy,energy_target;
+    bool energy_change,energy_quiet,paper_idle;
+    uint8_t energy_rate;
+    energy_demand_t demand;
+    uint8_t beacon,beacon_target;
+    bool beacon_change, beacon_error, height_write_failed, restored_height;
     bool manage_open,owner_accept,owner_deny;
     direct_state_t direct;
     bool via_direct,direct_begin,direct_end,can_join;
@@ -58,6 +65,7 @@ typedef struct {
     uint32_t book_save_at;
     unsigned page_pick,place;
     uint8_t type_size,type_space,type_margin;
+    bool cover_solid;
     bool part_pick;
     uint32_t trial_until;
     unsigned quick_pages,quick_profile;

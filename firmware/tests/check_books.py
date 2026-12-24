@@ -10,7 +10,7 @@ here=Path(__file__).resolve().parent
 ap=here.parent/'project/ap'
 sys.path.insert(0,str(here.parent/'tools'))
 from prepare_reader import stage
-from camera import check_camera
+from camera import check_camera, four_fields
 
 def png_chunk(kind,body):
     return struct.pack('>I',len(body))+kind+body+struct.pack('>I',zlib.crc32(kind+body))
@@ -236,6 +236,42 @@ def run(folder):
     read('mobi',palm(body)[:-7],error=4)
     read('txt',b'A'*(4*1024*1024+1),error=3)
     read('txt',b'',error=8)
+    # Source-frequency checkerboard, deliberately out of band for a 2:1
+    # reduction. Nearest-neighbour would collapse it to a single endpoint.
+    def gray_image(width,height,pixels):
+        return (b'\x89PNG\r\n\x1a\n'+png_chunk(b'IHDR',struct.pack('>IIBBBBB',width,height,8,0,0,0,0))
+                +png_chunk(b'IDAT',zlib.compress(pixels))+png_chunk(b'IEND',b''))
+    pattern=(b'\0'+b'\0\xff'*384+b'\0'+b'\xff\0'*384)*400
+    read('epub',epub(gray_image(768,800,pattern)),layout=(384,400))
+    assert (folder/'tone').read_bytes()==b'\x88'*(384*200)
+    flat=(folder/'cover').read_bytes()
+    ink=1-sum(byte.bit_count() for byte in flat)/(384*400)
+    assert .42<ink<.52,ink
+    # A straight ordered screen is identical at every fourth row. The
+    # modulated error diffuser must not leave that grid on solid gray.
+    diff=sum((a^b).bit_count() for a,b in zip(flat,flat[4*48:]))/(384*396)
+    assert diff>.2,diff
+    assert set((folder/'solid').read_bytes())=={255}
+    # Gradients at a non-integer scale retain both endpoints. All rows of
+    # the pure black/white version must agree and have only one boundary.
+    row=b'\0'+bytes((i*255)//836 for i in range(837))
+    read('epub',epub(gray_image(837,951,row*951)),layout=(352,400))
+    small=(folder/'solid').read_bytes()
+    assert small==small[:22]*217
+    line=''.join(format(v,'08b') for v in small[:22])[:173]
+    assert line=='0'*line.count('0')+'1'*line.count('1') and 81<=line.index('1')<=92,line
+    # Distinct source and destination aspect ratios test partial JPEG MCUs
+    # and EXIF transforms across strip boundaries, including rotations.
+    for i,key in enumerate(['0123','1032','3210','2301','0213','2031','3120','1302'],1):
+        size=(384,256) if i<=4 else (267,400)
+        read('epub',epub(four_fields(i,768,512)),layout=size)
+        plane=(folder/'tone').read_bytes()
+        w,h=size
+        indices=[y*w+x for y in (h//5,h*4//5) for x in (w//5,w*4//5)]
+        levels=[((plane[k//2]>>(4*(k%2)))&15)*17 for k in indices]
+        assert all(abs(level-[32,96,152,208][int(z)])<11 for level,z in zip(levels,key)),(i,levels)
+    print(f'PASS filtered covers, checkerboard ink {ink:.3f}, four-row residual {diff:.3f}, 8 JPEG transforms, binary and legacy thumbnails')
+
     # The full repository also includes an optional, reproducible EPUB.
     # Validate the embedded cover byte-for-byte, not just the dimensions.
     sample=here.parents[1]/'examples/reader/folio.py'

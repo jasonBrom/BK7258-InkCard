@@ -45,9 +45,12 @@ final class Tools {
             options=options&15|i<<4;share.setText(SHARE[i]);
         }));
         a.btn(voice,"申请保存小智设置",true,()->a.setting(1,"更改小智设置",options));
-        LinearLayout beacon=a.panel(12);a.title(beacon,"Home Assistant","BTHOME");
-        a.label(beacon,"蓝牙接收器可发现温度、湿度、气压、电池电压。广播未加密，附近设备也能读取。配对和传输期间暂停。",10);
-        TextView change=a.btn(beacon,"",true,()->a.setting(2,a.state.beacon?"关闭家庭助理广播":"开启家庭助理广播",a.state.beacon?0:1));
+        LinearLayout beacon=a.panel(12);a.title(beacon,"Home Assistant","BLE");
+        TextView description=a.label(beacon,"",10);
+        TextView full=a.btn(beacon,"申请启用 InkCard",true,()->a.setting(2,"开启 InkCard 广播",2));
+        TextView basic=a.btn(beacon,"申请启用 BTHome",false,()->a.setting(2,"开启 BTHome 广播",1));
+        TextView stop=a.btn(beacon,"申请关闭广播",false,()->a.setting(2,"关闭环境广播",0));
+        TextView battery=a.label(device,"",10);
         LinearLayout alt=a.panel(12);a.title(alt,"海拔基准","ALT");
         TextView now=a.label(alt,"",12);
         a.altitude.layout(alt);
@@ -68,7 +71,7 @@ final class Tools {
             a.setting(4,"保存环境读数修正",data);
         });
         LinearLayout reset=a.panel(12);a.title(reset,"设备维护","SERVICE");
-        a.label(reset,"操作需要在卡片上确认。恢复默认设置会重置语音、环境校准、海拔基准和家庭助理广播。",9);
+        a.label(reset,"操作需要在卡片上确认。恢复默认设置会重置语音、环境校准、海拔基准、续航和 Home Assistant 广播。",9);
         a.row(reset,"重启设备","需 USB 供电",()->{
             if(!a.state.power)a.alert("未接外部电源","请连接 USB 后重试。");else a.setting(5,"申请重启");
         });
@@ -83,7 +86,19 @@ final class Tools {
                     "临时直连    "+(s.ip.isEmpty()?"等待服务就绪":s.ip)+"\n长按卡片直连密码页的中键可关闭":
                     (s.flags&256)==0?"卡片 Wi-Fi 离线":s.ip.isEmpty()?"已接入路由器，等待管理服务就绪":
                     "已接入路由器    "+s.ip+"\n"+(a.channel.startsWith("Wi-Fi")?"无线管理通信正常":"无线管理可达性未验证")));
-            change.setText(s.beacon?"申请关闭广播":"申请开启广播");
+            boolean capable=(s.flags&(1<<17))!=0,extended=s.beacon&&(s.flags&(1<<18))!=0;
+            description.setText((extended?"InkCard 已开启":s.beacon?"BTHome 已开启":"广播已关闭")+"\n"+
+                (capable?"安装 InkCard 集成可接收 12 项数据，含 IAQ、气阻、海拔和充电状态。\n":"")+
+                "内置 BTHome 接收温湿度、气压和电压。广播未加密，附近设备也能读取，配对、传输或扫描时暂停。");
+            full.setVisibility(capable&&!extended?View.VISIBLE:View.GONE);
+            basic.setVisibility(!s.beacon||extended?View.VISIBLE:View.GONE);
+            stop.setVisibility(s.beacon?View.VISIBLE:View.GONE);
+            battery.setVisibility(capable?View.VISIBLE:View.GONE);
+            int mode=(s.flags>>>19)&3;
+            battery.setText("电池偏好    "+new String[]{"节能监测","持续联网","长时阅读","未知"}[mode]+
+                ((s.flags&(1<<22))!=0?" · 暂停监测":new String[]{""," · 节能刷新"," · 环境稳定",
+                    " · 跟随读数变化"," · 低电量节能","","",""}[(s.flags>>>23)&7])+
+                "\n可在卡片「设置 → 电池与续航」切换。开启环境广播后，长时阅读仍会保留监测。");
             now.setText("已用基准    "+(b[70]==1?fmt("本地 %.1f m",get(b,128)/10.0):b[70]==2?fmt("%.2f hPa",s.qnh/100.0):"标准气压")
                 +((s.flags&512)!=0?" · 需要复核":"")+((s.flags&1024)!=0?" · 保存失败":""));
         });

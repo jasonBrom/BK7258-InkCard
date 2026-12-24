@@ -37,12 +37,15 @@ static void usb_input(char *out,int len,int argc,char **argv)
     }
     if(*s=='h' && (!s[1] || (!s[2] && ((s[1]>='0' && s[1]<='3') || s[1]=='p')))){
         uint32_t f=rtos_enter_critical();
-        if(!usb_live && !usb_start && (s[1]!='p' || enrollment_bytes==65)){
+        bool start=!usb_live && !usb_start && (s[1]!='p' || enrollment_bytes==65);
+        if(start){
             memcpy(usb_header,s[1]?"IC20":"ICM1",4);
             if(s[1])usb_header[3]=s[1]=='p'?'P':s[1];
             usb_start=true;enrollment_bytes=0;
         }
-        rtos_exit_critical(f);return;
+        rtos_exit_critical(f);
+        if(start)notify_listener();
+        return;
     }
     if(*s<'0'||*s>'6')return;
     unsigned offset=(unsigned)(*s++-'0')*32;

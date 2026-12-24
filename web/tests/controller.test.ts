@@ -4,13 +4,33 @@ import {readFileSync} from 'node:fs'
 import {apply,readGame} from '../src/game'
 import {Demo,simulated} from '../src/demo'
 import {appendHistory,band,csv} from '../src/data'
-import {Controller,ShortUsbFrame,canReplay,packet,put,u32,parseSnapshot,crc32,Link,encoder,Type,jobPacket,jobName} from '../src/protocol'
+import {Controller,ShortUsbFrame,canReplay,packet,put,u32,parseSnapshot,parseIdle,crc32,Link,encoder,Type,jobPacket,jobName} from '../src/protocol'
 import {validate,halftone,makeJacket,makePhoto} from '../src/media'
 import {fetchBatch} from '../src/capture'
 import {inspectOTA} from '../src/ota'
 
 const lights=()=>new Uint8Array(readFileSync(new URL('../../examples/lights/G00.IGP',import.meta.url)))
 const ignore=()=>{}
+test('D17 preserves multi-week idle counters and rejects unknown rates',()=>{
+  const b=new Uint8Array(192);b[4]=1
+  put(b,28,23456);put(b,32,1);put(b,8,23)
+  assert.equal(parseIdle(b).seconds,(2**32+23456)/1000)
+  assert.equal(parseIdle(b).votes,23)
+  b[44]=5;assert.throws(()=>parseIdle(b))
+})
+
+test('Home Assistant and battery capabilities use flags, never the firmware label',()=>{
+  const a=simulated(0)
+  a[68]=1
+  const old=parseSnapshot(put(a,16,63))
+  assert.ok(old.beacon&&!old.inkBeacon&&!old.extended)
+  const ink=parseSnapshot(put(a,16,63|(1<<17)|(1<<18)|(2<<19)|(1<<21)|(1<<22)))
+  assert.ok(ink.inkBeacon&&ink.extended&&ink.quiet&&ink.paperIdle)
+  assert.equal(ink.powerMode,2)
+  a[68]=0
+  assert.equal(parseSnapshot(a).extended,false)
+})
+
 test('IAQ bands match displayed integer on card. Stale and missing values stay blank',()=>{
   assert.deepEqual([0,50,50.49,50.51,100,101,151,201,251,351,500,null].map(x=>band(x).i),[0,0,0,1,1,2,3,4,5,6,6,-1])
   const raw=simulated(3)

@@ -99,7 +99,7 @@ static const char *load_document(void)
         strcpy(front.author,d.author);
         front.custom=*d.title || *d.author || d.cover;
         front.width=d.width;front.height=d.height;
-        front.pixels=card_alloc=d.cover;
+        front.pixels=card_alloc=d.cover;front.tone=d.cover_tone;
         d.cover=NULL;
         front.invalid=false;
         front_loaded=true;

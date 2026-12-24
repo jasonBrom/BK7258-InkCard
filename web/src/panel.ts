@@ -9,7 +9,7 @@ export function screen(a:Air,demo=false){
     return group[a.canPrint?a.frameStyle:0]||group[0]
   }
   if(a.page===1&&a.photo===1)return 'gallery_relay'
-  const special:Record<number,string>={1:'07history',7:'settings',10:'link',16:'hp_card',19:'directory',25:'alt_calibrated',35:'game_play',36:'bthome',37:'link'}
+  const special:Record<number,string>={1:'07history',7:'settings',10:'link',16:'hp_card',19:'directory',25:'alt_calibrated',35:'game_play',36:a.inkBeacon?(a.focus===1?'bthome':a.focus===2?'beacon_off':'home_assistant'):'bthome',37:'link',46:a.focus===1?'energy_lan':a.focus===2?'energy_read':'energy'}
   return special[a.view]||['air_ready','02photo','03voice','book_absent','05nose','06link','game_empty','hub_functions'][a.page]||'boot_right'
 }
 // A projection, not a screen capture. Do not request private books,

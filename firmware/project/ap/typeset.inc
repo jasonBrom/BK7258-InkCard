@@ -42,25 +42,28 @@ static const uint8_t *headline(unsigned c,int size)
     }
     return a<COUNT(title_keys) && title_keys[a]==key?title_bits+title_offset[a]:NULL;
 }
-static const uint8_t *large_prose(unsigned c)
+static const uint8_t *large_prose(unsigned c,unsigned size)
 {
     unsigned a=0,b=COUNT(prose_chars);
     while(a<b){
         unsigned m=(a+b)/2;
         if(prose_chars[m]<c)a=m+1;else b=m;
     }
-    return a<COUNT(prose_chars) && prose_chars[a]==c?face_tile(PROSE_BASE+a,32):NULL;
+    if(a>=COUNT(prose_chars) || prose_chars[a]!=c)return NULL;
+    return size==36?face_tile(PROSE36_BASE+a,36):face_tile(PROSE_BASE+a,32);
 }
 static bool native_letter(int x,int y,unsigned c,int size,bool black)
 {
     const uint8_t *p=NULL;
     int w=size,h=size;
-    if(size>32 && (p=headline(c,size))!=NULL){
+    if(!reading_body && size>32 && (p=headline(c,size))!=NULL){
         if(c<128)w/=2;
         ink(x,y,p,w,h,w,h,black);return true;
     }
-    if(reading_body && size>=30 && c>=128 && (p=large_prose(c))!=NULL){
-        ink(x,y,p,32,32,w,h,black);return true;
+    if(reading_body && size>=28 && c>=128){
+        int native=size>32?36:32;
+        p=large_prose(c,(unsigned)native);
+        if(p){ink(x,y,p,native,native,w,h,black);return true;}
     }
     if(c>=32 && c<127){
         unsigned i=c-32;
@@ -71,7 +74,11 @@ static bool native_letter(int x,int y,unsigned c,int size,bool black)
         case 22:face=&latin22;break;
         case 28:face=&latin28;break;
         case 24:face=&latin24;break;
+        case 26:face=&latin26;break;
+        case 30:face=&latin30;break;
         case 32:face=&latin32;break;
+        case 34:face=&latin34;break;
+        case 36:face=&latin36;break;
         default:
             if(reading_body){
                 if(size<28)latin_ink(x,y,&latin24,i,24,size,black);

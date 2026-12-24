@@ -6,7 +6,7 @@
 #include <string.h>
 
 enum { BK_OK, NET_ONLINE, NET_LAB, NET_OFFLINE, NETIF_IF_AP,
-       WIFI_SECURITY_WPA2_AES,WIFI_SECURITY_WPA3_WPA2_MIXED };
+       WIFI_SECURITY_WPA2_AES,WIFI_SECURITY_WPA3_WPA2_MIXED,NET_JOINING };
 typedef struct {
     char ssid[33],password[65];
     unsigned channel,max_con,disable_dns_server,security;
@@ -59,6 +59,37 @@ static int bk_netif_get_ip4_config(int i,netif_ip4_config_t *c){
 static int bk_wifi_ap_stop(void){assert(!guard);ap=false;return 0;}
 #include "direct.inc"
 #include "direct_panel.inc"
+#include "wlan_idle.inc"
+static unsigned notifications;
+static void notify(void){assert(!guard);notifications++;}
+static void standby_tests(void)
+{
+    state.phase=NET_OFFLINE;state.wifi=NET_ONLINE;
+    net_watch_listener(notify);assert(notifications==1);
+    net_wifi_request(true);assert(wake);
+    wake=0;net_wifi_request(true);assert(!wake);
+    assert(net_link_enter(net_generation(),true,true));
+    net_wifi_request(false);
+    assert(station_policy(&joining,false) && net_wifi_busy() && net_link_online());
+    net_link_leave();
+    uint32_t old=net_generation();
+    failed=4;
+    assert(!station_policy(&joining,false) && net_wifi_busy() && !net_link_online());
+    assert(!net_link_enter(old,true,true) && notifications==2);
+    failed=0;
+    assert(!station_policy(&joining,false) && !net_wifi_busy() && notifications==3);
+    assert(!station_policy(&joining,false) && notifications==3);
+    state.wifi=NET_JOINING;joining=true;
+    assert(station_policy(&joining,true) && joining);
+    assert(!station_policy(&joining,false) && !joining);
+    state.phase=NET_LAB;
+    assert(!station_policy(&joining,false));
+    state.phase=1;
+    assert(station_policy(&joining,false));
+    net_wifi_request(true);state.phase=NET_OFFLINE;
+    assert(station_policy(&joining,false) && !net_wifi_busy());
+    puts("PASS station standby: network events, file and OTA veto, stop retry, pairing and stale leases");
+}
 
 static bool radio(void){return direct_worker(&joining,false,&retry_at);}
 static void open_direct(void){
@@ -123,6 +154,7 @@ int main(void){
     tick+=600000;stopped();
     assert(direct_panel(&m,true) && direct_paint(&m) && m.owner_deny && !m.via_direct &&
         m.view==DIRECT_OPTIONS && !m.hotspot.password[0]);
+    standby_tests();
     puts("PASS direct AP, 12 faults, rollover, password redraw, enrollment, idle and hard bounds, protected file/OTA, station retry");
     return 0;
 }

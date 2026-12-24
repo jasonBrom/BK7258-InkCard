@@ -6,7 +6,7 @@ static unsigned confirm_request(model_t *m,const uint8_t *q,bool *redraw)
     if(q[1]==OPTION){
         if(q[2]<1 || q[2]>4)return C_INPUT;
         if(q[2]==1 && (q[3]>63 || (q[3]&ASSIST_DATA)==ASSIST_DATA))return C_INPUT;
-        if(q[2]==2 && q[3]>1)return C_INPUT;
+        if(q[2]==2 && q[3]>BEACON_INKCARD)return C_INPUT;
         if(q[2]==3 && le(q+4) && (le(q+4)<80000 || le(q+4)>110000))return C_RANGE;
         if(q[2]==4){
             for(unsigned i=0;i<TRIM_COUNT;i++){
@@ -39,7 +39,11 @@ static bool finish_consent(model_t *m)
     bool ok=false;
     if(confirmed)switch(reset_mode){
     case 1:ok=voice_options_save(consent[3]);break;
-    case 2:m->beacon_change=(m->beacon!=!!consent[3]);ok=true;break;
+    case 2:
+        /* Legacy controllers can request basic mode or disable either
+         * mode. Extended sensor broadcasts require the on-card selector. */
+        m->beacon_target=consent[3];
+        m->beacon_change=(m->beacon!=m->beacon_target);ok=true;break;
     case 3:ok=height_reference(&m->height,le(consent+4)?HEIGHT_QNH:HEIGHT_STANDARD,le(consent+4),rtos_get_time());break;
     case 4:{
         air_trim_t t={0};
@@ -56,7 +60,8 @@ static bool finish_consent(model_t *m)
         ok=monitor_save_trims(&(air_trim_t){.air_only=1}) && ok;
         if(ok)m->air_only=true;
         ok=height_reference(&m->height,HEIGHT_STANDARD,0,rtos_get_time()) && ok;
-        m->beacon_change=m->beacon;
+        m->beacon_target=BEACON_OFF;m->beacon_change=m->beacon!=BEACON_OFF;
+        m->energy_target=ENERGY_ECO;m->energy_change=m->energy!=ENERGY_ECO;
         break;
     case 7:
         ok=true;
@@ -131,6 +136,33 @@ static unsigned perform(model_t *m,bool idle,bool *redraw)
 {
     const uint8_t *q=mailbox.request;uint8_t *a=mailbox.answer;
     if(q[1]==SNAPSHOT){snapshot(m,a);return C_OK;}
+    if(q[1]==ENERGY_STATS){
+        energy_stats_t p=energy_stats();
+        a[4]=1;a[5]=m->energy;a[6]=m->energy_quiet;a[7]=m->paper_idle;
+        set32(a+8,p.votes);set32(a+12,p.refused);set32(a+16,p.rtc_events);
+        set32(a+20,p.last_ms);set32(a+24,p.longest_ms);
+        set32(a+28,(uint32_t)p.voted_ms);set32(a+32,(uint32_t)(p.voted_ms>>32));
+        set32(a+36,rtos_get_time());set32(a+40,m->status);
+        a[44]=m->energy_rate;a[45]=m->demand.reserve;
+        return C_OK;
+    }
+    if(q[1]==HOME_PREVIEW){
+        /* Wired self-test only. Build all pages from one fresh report,
+         * without changing saved consent, the radio or the screen. */
+        if(!mailbox.wired)return C_UNSUPPORTED;
+        if(!(m->status&1u))return C_POWER;
+        if(m->sensor_owned || m->sulfur_auto || m->hp_pending || job_busy())return C_BUSY;
+        env_report_t r={0};
+        if(!monitor_get(&r))return C_BUSY;
+        uint32_t now=rtos_get_time();
+        ink_beacon_config_t cfg=ink_beacon_settings(BEACON_INKCARD,m->mv,m->status,&m->height);
+        for(unsigned i=0;i<3;i++){
+            if(ink_home_ad(a+16+i*31,&r,now,&cfg,i,(uint8_t)(r.serial*3u+i))!=31)return C_BUSY;
+        }
+        a[4]=1;a[5]=m->beacon;a[6]=3;a[7]=31;
+        set32(a+8,r.serial);set32(a+12,now-r.published);
+        return C_OK;
+    }
     if(q[1]==PC_SAMPLE){
         /* A separate, explicit view is the only input gate. Never
          * navigate the card, change settings, or queue a late sample. */

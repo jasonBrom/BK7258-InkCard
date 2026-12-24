@@ -18,7 +18,7 @@ static unsigned quick_mode(bool text)
  * altering a record. Ordinary menu transitions stay on one waveform. */
 static bool approval_screen(void)
 {
-    return app.view==DIRECT_OPTIONS || app.view==REMOTE_CONFIRM || app.view==HA_OPTIONS || app.view==OWNER_REQUEST || app.view==PAIR || app.view==FORGET || app.view==TAG_WRITE ||
+    return app.view==DIRECT_OPTIONS || app.view==REMOTE_CONFIRM || app.view==ENERGY_OPTIONS || app.view==HA_OPTIONS || app.view==OWNER_REQUEST || app.view==PAIR || app.view==FORGET || app.view==TAG_WRITE ||
         app.view==TRIM_CONFIRM || app.view==MIC_CHECK || app.view==SPEED_PROMPT ||
         (app.view==ASSIST_PREFS && app.focus==PREF_SAVE) ||
         (app.page==VOICE_PAGE && app.view==ROOT && app.voice==VOICE_BIND);

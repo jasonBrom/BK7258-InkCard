@@ -29,6 +29,7 @@ typedef struct {
     unsigned length;
     char title[121],author[73];
     uint8_t *cover;                /* Optional one-bit bitmap, MSB left, 0 black. */
+    const uint8_t *cover_tone;     /* Borrowed tail of cover, four bits per pixel. */
     unsigned width,height;
     doc_link_t *links;
     unsigned link_count;

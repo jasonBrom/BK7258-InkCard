@@ -3,7 +3,7 @@
 static void launcher(void)
 {
     if(s->view==REMOTE_CONFIRM){
-        static const char *const action[]={"管理设备","小智设置","家庭助理广播","海平面参考","环境校准","重启设备","恢复默认设置","撤销客户端授权"};
+        static const char *const action[]={"管理设备","小智设置","Home Assistant","海平面参考","环境校准","重启设备","恢复默认设置","撤销客户端授权"};
         unsigned k=s->remote_action<=7?s->remote_action:0;
         header("设备请求");
         eyebrow(126,"来自已授权客户端","确认");
@@ -16,8 +16,8 @@ static void launcher(void)
             row(545,"连续对话",v&ASSIST_SINGLE?"关":"开");
             row(625,"提示音",v&ASSIST_LIGHT?"关":"开");
         }else if(k==2){
-            center(373,v?"开启":"关闭",32);
-            center(468,"附近的设备可读取环境数据",24);
+            center(373,v==BEACON_INKCARD?"开启 InkCard":v?"开启 BTHome":"关闭广播",32);
+            if(v)center(468,"附近设备可直接读取，未加密",24);
         }else if(k==3){
             char a[32];snprintf(a,sizeof a,"%u.%02u hPa",v/100,v%100);
             center(394,v?a:"标准气压",36);
@@ -30,22 +30,54 @@ static void launcher(void)
                 row(321+83*i,labels[i],a);
             }
         }else{
-            center(365,k==5?"需要保持 USB 供电":k==6?"重置语音、广播和环境校准":"移除所有已配对客户端",24);
+            center(365,k==5?"需要保持 USB 供电":k==6?"重置语音、广播、续航与校准":"移除所有已配对客户端",24);
             center(439,"保留 TF 文件和模型",24);
         }
         hints("中键确认  /  45 秒","长按取消");return;
     }
+    if(s->view==ENERGY_OPTIONS){
+        static const char *const modes[]={"节能监测","持续联网","长时阅读"};
+        header("电池与续航");
+        eyebrow(117,"电池供电",modes[s->energy<ENERGY_COUNT?s->energy:0]);
+        field_choice(195,54,0,modes[0],"推荐");
+        field_choice(279,54,1,modes[1],"Wi-Fi");
+        field_choice(363,54,2,modes[2],"按需采样");
+        if(s->focus==ENERGY_READER){
+            center(455,"书页和相框停留 20 秒",24);
+            center(502,"暂停监测与记录，退出后恢复",24);
+            center(549,"开启广播时保持监测",24);
+        }else if(s->focus==ENERGY_ONLINE){
+            center(473,"保持 Wi-Fi 和空气监测",24);
+            center(526,"方便局域网管理，耗电较多",24);
+        }else{
+            center(455,"保留每 3 秒采样",24);
+            center(502,"读数稳定后降低刷新频率",24);
+            center(549,"读数变化时加速刷新",24);
+        }
+        center(645,s->note?s->note:"接入 USB 后恢复常规运行",24);
+        hints("上下选择  中键应用","长按返回");return;
+    }
     if(s->view==HA_OPTIONS){
-        header("家庭助理");
-        eyebrow(126,"Home Assistant","BTHome v2");
-        corners(28,180,422,200,18);
-        for(int i=0;i<3;i++)box(204+27*i,263-17*i,17,35+17*i);
-        center(335,s->beacon?"广播已开启":"广播已关闭",32);
-        center(451,"附近的设备可读取环境数据",24);
-        center(502,"温湿度  /  气压  /  电压",24);
-        center(555,"配对或传输时暂停广播",24);
-        if(s->beacon_error || s->note)center(638,s->note?s->note:"未能保存设置",24);
-        hints(s->beacon?"中键关闭广播":"中键开启广播","长按返回");return;
+        header("Home Assistant");
+        eyebrow(119,"蓝牙广播",s->beacon==BEACON_INKCARD?"InkCard 已开启":
+            s->beacon==BEACON_BASIC?"BTHome 已开启":"已关闭");
+        field_choice(203,56,0,"InkCard","完整数据");
+        field_choice(293,56,1,"BTHome","基础数据");
+        field_choice(383,56,2,"关闭广播","");
+        if(!s->focus){
+            center(471,"温湿度  气压  电压  海拔",24);
+            center(516,"气阻  IAQ  TVOC 与 eCO2 等效",22);
+            center(568,"请安装 InkCard 集成",24);
+        }else if(s->focus==1){
+            center(473,"温湿度  气压  电压",24);
+            center(528,"使用内置 BTHome 集成",24);
+        }else center(503,"停止向周围发送环境数据",24);
+        if(s->beacon_error || s->note)center(640,s->note?s->note:"未能保存设置",24);
+        else if(s->focus!=2){
+            center(628,"附近设备可直接读取，未加密",22);
+            center(673,"配对、传输或扫描时暂停",22);
+        }
+        hints("上下选择  中键应用","长按返回");return;
     }
     if(s->view==DIRECT_OPTIONS){
         header("临时直连");
@@ -125,16 +157,16 @@ static void launcher(void)
 static void directory(void)
 {
     static const char *const names[]={"空气质量","我的相框","小智助手","电子书","气体识别","无线与设备",
-        "游戏","NFC 标签","环境设置","海拔计","刷新与按键","小智设置","家庭助理","设备管理","临时直连","电脑副屏"};
+        "游戏","NFC 标签","环境设置","海拔计","刷新与按键","小智设置","Home Assistant","设备管理","临时直连","电脑副屏","电池与续航"};
     static const char *const help[]={"实时与趋势","照片轮播","语音对话","TF 卡","采集与推理",
-        "配网","TF 卡","读写","校准","高度与校准","显示","语音与数据","BTHome","授权","Wi-Fi","蓝牙"};
+        "配网","TF 卡","读写","校准","高度与校准","显示","语音与数据","蓝牙","授权","Wi-Fi","蓝牙","电源"};
     _Static_assert(COUNT(names)==DIRECTORY_COUNT && COUNT(help)==DIRECTORY_COUNT,"directory");
     bool settings=setting_entry(s->focus);
     header(settings?"设置":"功能");
     eyebrow(121,settings?"SYSTEM":"FUNCTIONS",settings?"02":"01");
     for(unsigned j=0;j<menu_size(settings);j++){
         unsigned id=menu_entry(settings,j);
-        field_choice((settings?191:182)+(settings?79:61)*j,48,id,names[id],help[id]);
+        field_choice((settings?184:182)+(settings?69:61)*j,48,id,names[id],help[id]);
     }
     hints("上下选择  中键打开","长按返回");
 }

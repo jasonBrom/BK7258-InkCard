@@ -11,8 +11,10 @@ static uint32_t last_sent;
 void voice_wake_allow(bool yes)
 {
     unsigned f=rtos_enter_critical();
+    bool start=yes && !wake_allowed && worker;
     wake_allowed=yes;
     rtos_exit_critical(f);
+    if(start)rtos_set_semaphore(&command);
 }
 static bool wake_can_follow(void)
 {

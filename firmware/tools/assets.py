@@ -10,7 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageFont, ImageDraw
 from fontTools.ttLib import TTFont
 from ink_grid import strike
-from compress_font import pack,compress,encode,data,native_stream,load_probs,digit_stream,latin_stream
+from compress_font import ZONES,pack,compress,encode,data,native_stream,load_probs,digit_stream,latin_stream
 folder=Path(__file__).resolve().parent
 ap=folder.parent/"project/ap"
 HASH={
@@ -64,7 +64,7 @@ def glyph(ch,style,px,size):
     return strike(ch,style,px,size,size,font,base,115 if size<=24 else 119)
 
 def reader_face(probs,meta,ui):
-    """Common reading glyphs at native 32 px, with 24 px universal fallback."""
+    """Common reading glyphs at native 32 and 36 px, with 24 px universal fallback."""
     cells=set(ui+'，。？！「」《》：；、·（）‘’“”…—【】')
     # GB 2312 level 1, in code-point order on the card.
     for row in range(0xb0,0xd8):
@@ -72,21 +72,24 @@ def reader_face(probs,meta,ui):
             c=bytes((row,col)).decode('gb2312',errors='ignore')
             if c and ord(c) in cmap:cells.add(c)
     chars=sorted(c for c in cells if ord(c) in cmap)
-    stream=bytearray()
-    offsets=[0]
-    raw=hashlib.sha256()
-    for ch in chars:
-        tile=glyph(ch,'Medium',30,32)
-        raw.update(tile)
-        stream.extend(encode(tile,32,probs))
-        offsets.append(len(stream))
-    meta['reader32']=dict(glyphs=len(chars),sha256=raw.hexdigest())
     with (ap/'mi_reading.inc').open('w',encoding='ascii',newline='\n') as f:
         f.write('/* MiSans. See licenses/MiSans.txt. */\n')
         f.write('static const unsigned short prose_chars[]={'+','.join(str(ord(c))for c in chars)+'};\n')
-        f.write('static const unsigned int prose_index[]={'+','.join(map(str,offsets))+'};\n')
-        f.write(data('prose32',stream))
-    print('Reading 32 px',len(chars),'cells,',len(stream)+4*len(offsets)+2*len(chars),'bytes')
+        for size,px in ((32,30),(36,34)):
+            stream=bytearray()
+            offsets=[0]
+            raw=hashlib.sha256()
+            for ch in chars:
+                tile=glyph(ch,'Medium',px,size)
+                raw.update(tile)
+                stream.extend(encode(tile,size,probs))
+                offsets.append(len(stream))
+            meta['reader'+str(size)]=dict(glyphs=len(chars),sha256=raw.hexdigest())
+            index='prose_index' if size==32 else 'prose36_index'
+            if size==36:f.write(data('zone36',ZONES[size]))
+            f.write('static const unsigned int '+index+'[]={'+','.join(map(str,offsets))+'};\n')
+            f.write(data('prose'+str(size),stream))
+            print('Reading',size,'px',len(chars),'cells,',len(stream)+4*len(offsets),'bytes')
 
 def headline_faces(meta):
     # Size-specific strikes for the most common large headings. Each entry
@@ -138,7 +141,10 @@ def labels():
             f.write(native_stream(bits,size,probs))
         meta['latin']={}
         for size,style,chars in [(16,'Demibold',range(32,127)),(20,'Demibold',range(32,127)),(22,'Demibold',range(32,127)),
-                                 (24,'Demibold',range(32,127)),(28,'Demibold',range(32,127)),(32,'Demibold',range(32,127)),
+                                 (24,'Demibold',range(32,127)),(26,'Demibold',range(32,127)),
+                                 (28,'Demibold',range(32,127)),(30,'Demibold',range(32,127)),
+                                 (32,'Demibold',range(32,127)),(34,'Demibold',range(32,127)),
+                                 (36,'Demibold',range(32,127)),
                                  (40,'Demibold',map(ord,numbers)),(44,'Demibold',map(ord,numbers))]:
             w=size//2
             bits=bytearray()

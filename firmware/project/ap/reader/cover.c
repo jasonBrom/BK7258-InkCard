@@ -3,8 +3,14 @@
 #include "internal.h"
 #include "tjpgd.h"
 #include "../photo_files.h"
+#include "../jacket_tone.h"
+/* One JPEG MCU strip is at most 16 rows high. The extra row spans two
+ * strips. PNG uses the same accumulator one scanline at a time. */
+enum { AREA_ROWS=17 };
 typedef struct {
-    byte *cover;
+    byte *cover,*tone;
+    uint32_t *area;
+    unsigned done;
     unsigned width,height;
     bool luminance;
     unsigned orientation;
@@ -38,19 +44,77 @@ static bool canvas(image_target_t *d,unsigned width,unsigned height)
     else w=(width*h+height/2)/height;
     if(!w || !h || (!d->luminance && (w<32 || h<32)))return false;
     unsigned bytes=d->luminance?w*h:((w+7u)>>3)*h;
-    d->cover=doc_malloc(bytes);
-    if(!d->cover)return false;
-    memset(d->cover,255,bytes);
     d->width=w;
     d->height=h;
+    if(!d->luminance){
+        d->cover=doc_malloc(bytes+(w*h+1u)/2u);
+        if(d->cover){
+            d->tone=d->cover+bytes;
+            memset(d->tone,255,(w*h+1u)/2u);
+            if(w<=width && h<=height && (w<width || h<height)){
+                unsigned span=d->orientation>=5u?h:w;
+                d->area=doc_malloc(AREA_ROWS*span*sizeof(uint32_t));
+                if(d->area)memset(d->area,0,AREA_ROWS*span*sizeof(uint32_t));
+            }
+        }
+    }
+    /* Low-memory path still produces a readable, binary book cover. */
+    if(!d->cover)d->cover=doc_malloc(bytes);
+    if(!d->cover)return false;
+    memset(d->cover,255,bytes);
     return true;
 }
-static void dither(image_target_t *d,unsigned x,unsigned y,unsigned gray)
+static void shade_pixel(image_target_t *d,unsigned x,unsigned y,unsigned gray)
 {
-    if(d->luminance){d->cover[y*d->width+x]=(byte)gray;return;}
-    static const byte bayer[16]={0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5};
-    if(gray<8u+16u*bayer[(y&3)*4+(x&3)])
+    unsigned at=y*d->width+x;
+    if(d->luminance)d->cover[at]=(byte)gray;
+    else if(d->tone){
+        unsigned shift=(at&1)*4;
+        byte *v=d->tone+(at>>1);
+        *v=(byte)((*v&~(15u<<shift))|(((gray+8u)/17u)<<shift));
+    }else if(gray<128)
         d->cover[y*((d->width+7u)>>3)+(x>>3)]&=(byte)~(128u>>(x&7));
+}
+static void oriented_pixel(image_target_t *d,unsigned x,unsigned y,unsigned gray)
+{
+    unsigned f=d->orientation,i=f>=5?y:x,j=f>=5?x:y;
+    if(f==2 || f==3 || f==6 || f==7)i=d->width-1-i;
+    if(f==3 || f==4 || f==7 || f==8)j=d->height-1-j;
+    shade_pixel(d,i,j,gray);
+}
+/* In units of 1/(w*h) source pixels. Destination cells have area rw*rh;
+ * 255 * 4,194,304 + rounding fits comfortably in uint32_t. */
+static inline unsigned overlap(unsigned a,unsigned b,unsigned c,unsigned d)
+{
+    return (b<d?b:d)-(a>c?a:c);
+}
+static void finish_strip(image_target_t *d,unsigned rows,unsigned rw,unsigned rh)
+{
+    unsigned w=d->orientation>=5?d->height:d->width;
+    unsigned h=d->orientation>=5?d->width:d->height;
+    unsigned den=rw*rh;
+    while(d->done<h && (d->done+1)*rh<=rows*h){
+        uint32_t *row=d->area+(d->done%AREA_ROWS)*w;
+        for(unsigned x=0;x<w;x++){
+            oriented_pixel(d,x,d->done,(row[x]+den/2)/den);
+            row[x]=0;
+        }
+        d->done++;
+    }
+}
+static void finish_bitmap(image_target_t *d)
+{
+    if(!d->tone)return;
+    jacket_source_t src={NULL,d->tone,d->width,d->height,d->width,d->height};
+    jacket_filter_t *filter=doc_malloc(sizeof *filter);
+    unsigned pitch=(d->width+7u)/8u;
+    for(unsigned y=0;y<d->height;y++){
+        byte *p=d->cover+y*pitch;
+        if(filter)memcpy(p,jacket_row(filter,&src,y,false),pitch);
+        else for(unsigned x=0;x<d->width;x++)
+            if(jacket_light(&src,x,y)<128)p[x>>3]&=(byte)~(128u>>(x&7));
+    }
+    if(filter)doc_free(filter);
 }
 static size_t next_bytes(JDEC *decoder,byte *dst,size_t len)
 {
@@ -107,6 +171,28 @@ static int block_pixels(JDEC *decoder,void *rgb,JRECT *rect)
     unsigned first=rect->left*w/rw,last=((rect->right+1u)*w+rw-1)/rw;
     unsigned pitch=rect->right-rect->left+1u;
     unsigned limit=((rect->bottom+1u)*h+rh-1)/rh;
+    if(d->area){
+        if(limit>d->done+AREA_ROWS || rect->top*h/rh<d->done)return 0;
+        for(unsigned y=rect->top*h/rh;y<limit;y++){
+            uint32_t *sum=d->area+(y%AREA_ROWS)*w;
+            unsigned t=y*rh,b=t+rh;
+            for(unsigned j=t/h<rect->top?rect->top:t/h;j<=rect->bottom && j*h<b;j++){
+                unsigned dy=overlap(t,b,j*h,(j+1)*h);
+                const byte *line=(const byte*)rgb+(j-rect->top)*pitch*3;
+                for(unsigned x=first;x<last;x++){
+                    unsigned l=x*rw,r=l+rw,total=0;
+                    for(unsigned i=l/w<rect->left?rect->left:l/w;i<=rect->right && i*w<r;i++){
+                        const byte *p=line+(i-rect->left)*3;
+                        unsigned gray=(19u*p[0]+183u*p[1]+54u*p[2]+128u)>>8;
+                        total+=overlap(l,r,i*w,(i+1)*w)*gray;
+                    }
+                    sum[x]+=total*dy;
+                }
+            }
+        }
+        if(rect->right+1u==rw)finish_strip(d,rect->bottom+1u,rw,rh);
+        return 1;
+    }
     for(unsigned y=rect->top*h/rh;y<limit;y++){
         unsigned sy=(2*y+1)*rh/(2*h);
         if(sy<rect->top || sy>rect->bottom)continue;
@@ -115,10 +201,7 @@ static int block_pixels(JDEC *decoder,void *rgb,JRECT *rect)
             unsigned sx=(2*x+1)*rw/(2*w);
             if(sx<rect->left || sx>rect->right)continue;
             const byte *bgr=(const byte*)rgb+(row+sx-rect->left)*3;
-            unsigned i=rotate?y:x,j=rotate?x:y;
-            if(flag==2 || flag==3 || flag==6 || flag==7)i=d->width-1-i;
-            if(flag==3 || flag==4 || flag==7 || flag==8)j=d->height-1-j;
-            dither(d,i,j,(19u*bgr[0]+183u*bgr[1]+54u*bgr[2]+128u)>>8);
+            oriented_pixel(d,x,y,(19u*bgr[0]+183u*bgr[1]+54u*bgr[2]+128u)>>8);
         }
     }
     return 1;
@@ -184,6 +267,11 @@ static bool decode_image(image_target_t *target,const byte *bytes,unsigned n)
     if(!bytes || n<12)return false;
     bool ok=bytes[0]==255 && bytes[1]==216 ? jpeg(target,bytes,n,NULL,NULL) :
             !memcmp(bytes,"\x89PNG\r\n\x1a\n",8) && png(target,bytes,n);
+    if(target->area){
+        ok=ok && target->done==(target->orientation>=5?target->width:target->height);
+        doc_free(target->area);target->area=NULL;
+    }
+    if(ok)finish_bitmap(target);
     if(!ok && target->cover){
         doc_free(target->cover);
         target->cover=NULL;
@@ -194,7 +282,7 @@ void doc_thumbnail(document_t *d,const byte *bytes,unsigned n)
 {
     image_target_t t={0};
     if(d->cover || !decode_image(&t,bytes,n))return;
-    d->cover=t.cover;d->width=t.width;d->height=t.height;
+    d->cover=t.cover;d->cover_tone=t.tone;d->width=t.width;d->height=t.height;
 }
 bool original_decode(const uint8_t *p,unsigned n,photo_light_t *out)
 {

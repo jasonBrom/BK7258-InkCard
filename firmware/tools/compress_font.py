@@ -107,7 +107,7 @@ def symbols(x,w=24):
             j+=1
         c,b,a=b,a,bits
 
-ZONES={w:zones(w) for w in (20,22,24,28,32)}
+ZONES={w:zones(w) for w in (20,22,24,28,32,36)}
 SCALE=1<<14
 TABLE=[max(1,min(SCALE-1,round(SCALE*math.sin(k*math.pi/510)**2))) for k in range(256)]
 def encode(tile,w,probs):

@@ -38,7 +38,7 @@ static uint32_t stable_ohms;
 static uint32_t pause_time, stable_time;
 static air_plan_t plan;
 static uint32_t due, serial, started, target;
-static bool enabled, suspended, converting, reset_pending;
+static bool enabled, suspended, converting, reset_pending, paper_idle;
 static unsigned failures;
 
 bool baseline_load(unsigned slot,void *data,unsigned size)
@@ -239,10 +239,47 @@ bool monitor_start(void)
 }
 bool monitor_enabled(void){return enabled;}
 
+/* An explicitly selected battery reading interval is not an HP scan.
+ * Cancel any conversion under the sampler mutex, discard the old snapshot
+ * and wake directly on exit. Do not fabricate a heater cooldown. */
+bool monitor_paper(bool enter)
+{
+    if(!enabled)return false;
+    rtos_lock_mutex(&guard);
+    if(enter && !suspended){
+        suspended=paper_idle=true;
+        pause_time=rtos_get_time();
+        if(converting)nose_sensor_cancel();
+        converting=false;
+        latest=(env_report_t){0};
+        ref_log=(reference_log_t){0};
+        scan_heat=(scan_heat_t){0};
+        settling=(recovery_t){0};
+        smoother=(air_filter_t){0};
+        stable_ohms=0;
+        odor_reset(&watch);
+        memset(&od_study,0,sizeof od_study);
+        rtos_set_semaphore(&changed);
+    }else if(!enter && paper_idle){
+        paper_idle=suspended=false;
+        due=rtos_get_time();
+        if(due-pause_time>95000u)reset_pending=true;
+        failures=0;
+        rtos_set_semaphore(&changed);
+    }
+    bool result=paper_idle;
+    rtos_unlock_mutex(&guard);
+    return result;
+}
+
 void monitor_pause(void)
 {
     if(!enabled)return;
     rtos_lock_mutex(&guard);
+    if(paper_idle){
+        /* A scan took ownership before the display came back to air. */
+        paper_idle=false;reset_pending=true;suspended=false;
+    }
     if(!suspended){
         scan_heat=(scan_heat_t){0};
         ref_log=(reference_log_t){0};

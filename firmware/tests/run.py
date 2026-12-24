@@ -17,8 +17,10 @@ common = [os.environ.get("CC","gcc"), "-std=c11", "-Wall", "-Wextra", "-Werror",
 if args.sanitize:
     common += ["-fsanitize=address,undefined", "-fno-omit-frame-pointer","-no-pie"]
 os.chdir(tests.parent)
-cases = {"phase":["display.c"],"phone":[],"preferences":[],"ahead":["controller.c","book.c","elevation.c","tag.c"],"cache":["controller.c","book.c","elevation.c","tag.c"],"stable":[],"reference":[],"climate":[],"elevation":["elevation.c"], "tag":["tag.c"],"odor": [], "speech": [], "meter": [], "air": ["ui.c","controller.c","book.c","elevation.c","tag.c"], "media": ["media.c"], "ui": ["ui.c","controller.c","book.c","elevation.c","tag.c"], "core": [], "storage": ["storage.c"], "ink":["ui.c","controller.c","book.c","elevation.c","tag.c","display.c"],"display": ["display.c"], "sleep": ["input_power.c"]}
+cases = {"phase":["display.c"],"phone":[],"preferences":[],"ahead":["controller.c","book.c","elevation.c","tag.c"],"stems":["controller.c","book.c","elevation.c","tag.c"],"cache":["controller.c","book.c","elevation.c","tag.c"],"stable":[],"reference":[],"climate":[],"elevation":["elevation.c"], "tag":["tag.c"],"odor": [], "speech": [], "meter": [], "air": ["ui.c","controller.c","book.c","elevation.c","tag.c"], "media": ["media.c"], "ui": ["ui.c","controller.c","book.c","elevation.c","tag.c"], "core": [], "storage": ["storage.c"], "ink":["ui.c","controller.c","book.c","elevation.c","tag.c","display.c"],"display": ["display.c"], "sleep": ["input_power.c"]}
+cases["home_ad"]=["elevation.c"]
 cases["direct"]=[]
+cases["energy"]=[]
 cases["lab_ble"]=[]
 cases["photo"]=[]
 cases["scan_heat"]=[]

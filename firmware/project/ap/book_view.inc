@@ -1,6 +1,23 @@
 /* Reader subviews. Selection on a long table of contents only changes the
  * leading marker, keeping the user's title and page number stationary. */
+#include "jacket_tone.h"
 static void shelf_caption(const char *t,int y);
+/* Only the UI task draws a book. Keeping three rows off its RTOS stack
+ * costs less than a single spare thumbnail. */
+static void jacket_view(int left,int top,unsigned w,unsigned h,const book_card_t *b)
+{
+    static jacket_filter_t scratch;
+    if(!w || !h || w>INK_JACKET_W || h>INK_JACKET_H ||
+       !b->width || !b->height || b->width>INK_JACKET_W || b->height>INK_JACKET_H)return;
+    jacket_source_t src={b->pixels,b->tone,b->width,b->height,w,h};
+    bool solid=s->cover_solid && b->tone;
+    bool original=w==b->width && h==b->height && !solid;
+    for(unsigned y=0;y<h;y++){
+        const uint8_t *p=original?b->pixels+y*((w+7u)>>3):jacket_row(&scratch,&src,y,solid);
+        for(unsigned x=0;x<w;x++)if(!(p[x>>3]&(128u>>(x&7))))
+            badge_pixel(fb,left+(int)x,top+(int)y,true);
+    }
+}
 static void book_miniature(int x,int y,unsigned max_w,unsigned max_h,
                            const book_card_t *b,unsigned i)
 {
@@ -26,24 +43,7 @@ static void book_miniature(int x,int y,unsigned max_w,unsigned max_h,
     if(!w)w=1;
     int left=x-(int)w/2,top=y-(int)h/2;
     box(left-1,top-1,(int)w+2,(int)h+2);white(left,top,(int)w,(int)h);
-    /* Count ink coverage over each footprint instead of subsampling the
-     * full-size dither. This avoids checkerboard cancellation in the list. */
-    static const uint8_t pattern[4]={1,5,7,3};
-    unsigned pitch=(b->width+7u)/8u;
-    for(unsigned row=0;row<h;row++){
-        unsigned t=row*b->height/h,bot=(row+1)*b->height/h;
-        if(bot==t)bot=t+1;
-        for(unsigned col=0;col<w;col++){
-            unsigned start=col*b->width/w,end=(col+1)*b->width/w,black=0;
-            if(end==start)end=start+1;
-            for(unsigned j=t;j<bot;j++){
-                const uint8_t *p=b->pixels+j*pitch;
-                for(unsigned k=start;k<end;k++)black+=!(p[k>>3]&(128u>>(k&7)));
-            }
-            if(8*black>pattern[2*(row&1)+(col&1)]*(end-start)*(bot-t))
-                badge_pixel(fb,left+(int)col,top+(int)row,true);
-        }
-    }
+    jacket_view(left,top,w,h,b);
 }
 static void library_view(void)
 {
@@ -218,7 +218,8 @@ static void book_info_view(void)
     if(book_parts()>1)snprintf(t,sizeof t,"%u / %u",book_part(),book_parts());
     else snprintf(t,sizeof t,"%u KiB",(b->bytes+1023u)/1024u);
     pair_text(28,452,680,book_parts()>1?"文件分段":"文件大小",24,t,24,true);
-    hints("按下继续阅读","长按返回");
+    if(b->tone)hints(s->cover_solid?"上下切换 · 纯黑白":"上下切换 · 柔和","中键阅读");
+    else hints("按下继续阅读","长按返回");
 }
 static void book_links_view(void)
 {

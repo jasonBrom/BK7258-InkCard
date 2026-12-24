@@ -18,7 +18,7 @@ const sections=[
   ['games','游戏模块',Gamepad2,'TF 游戏库'],
   ['gas','气体实验室',FlaskConical,'气体指纹与识别模型'],
   ['nfc','NFC 标签',Nfc,'一碰连接与标签内容'],
-  ['settings','设备设置',Settings2,'语音、环境校准与家庭助理'],
+  ['settings','设备设置',Settings2,'语音、环境校准与 Home Assistant'],
   ['upgrade','固件升级',ChevronsUp,'校验与安装'],
 ] as const
 const current=()=>Math.max(0,sections.findIndex(x=>x[0]===location.hash.slice(1)))

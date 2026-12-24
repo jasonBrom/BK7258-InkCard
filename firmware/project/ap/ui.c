@@ -12,6 +12,7 @@
 #include "ink_assets.inc"
 #include "ink_unpack.h"
 #include "ink_wrap.h"
+#include "ink_stem.h"
 
 #define COUNT(a) (sizeof(a)/sizeof((a)[0]))
 static uint8_t *fb;
@@ -82,6 +83,13 @@ static int width(const char *str,int size)
 static void ink(int x,int y,const uint8_t *bits,int sw,int sh,int w,int h,bool black)
 {
     if(w<=0 || h<=0)return;
+    /* Source data and output pixels are monochrome. Fit before clipping
+     * so a glyph at the page edge has exactly the same stem weights. */
+    static uint8_t fitted[64*8];
+    if(sw!=w && sw==sh && w==h && sw>=20 && sw<=36 && w>=20 && w<=64){
+        ink_stem_fit(fitted,bits,(unsigned)sw,(unsigned)w);
+        sw=sh=w;bits=fitted;
+    }
     if(x<0 || y<0 || w>80 || x>BADGE_W-w || y>BADGE_H-h){
         for(int j=0;j<h;j++){
             const uint8_t *p=bits+(j*sh/h)*((sw+7)/8);
@@ -106,25 +114,7 @@ static void ink(int x,int y,const uint8_t *bits,int sw,int sh,int w,int h,bool b
         }
         return;
     }
-    if(sw==24 && sh==24 && w==32 && h==32){
-        /* Center-aligned expansion. Preserve every source row and stem.
-         * Each 3-bit group becomes four bits, abc -> abbc. */
-        static const uint8_t map[]={0,1,6,7,8,9,14,15};
-        for(int j=0;j<32;j++){
-            const uint8_t *p=bits+3*((j*3+1)>>2);
-            uint32_t raw=((uint32_t)p[0]<<16)|((uint32_t)p[1]<<8)|p[2];
-            uint8_t *d=fb+(y+j)*60+x/8;
-            unsigned carry=0;
-            for(unsigned k=0;k<4;k++,raw<<=6){
-                unsigned v=(map[(raw>>21)&7]<<4) | map[(raw>>18)&7];
-                d[k]^=(d[k]^value)&(carry|(v>>offset));
-                carry=v<<(8-offset);
-            }
-            if(offset)d[4]^=(d[4]^value)&carry;
-        }
-        return;
-    }
-    if(sw==w && sh==h && w<=32){
+    if(sw==w && sh==h && w<=64){
         unsigned n=(w+7)/8,mask=255u<<((0u-w)&7u);
         bool tail=offset+(unsigned)w>n*8u;
         for(int j=0;j<h;j++){
@@ -773,7 +763,7 @@ static void connection(void)
         row(433,"TF 卡",!(s->status&8)?"未插卡":card_no_reply()?"卡未响应":s->tf==0?"日志正常":s->tf<0?"待写入":"写入异常");
         row(509,"小智助手",s->bridge?"语音桥":"官网直连");
         row(585,s->player_ip[0]?"点歌地址":"无线网络",s->player_ip[0]?s->player_ip:wifi_name());
-        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.16",24,true);
+        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.17",24,true);
         hints("按下查看六轴","下拨测麦克风");
     } else if(s->view==MIC_CHECK){
         const mic_meter_t *m=&s->meter;

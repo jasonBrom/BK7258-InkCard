@@ -102,6 +102,9 @@ static void pump(void){
     }
 }
 void controls_notify(void){if(!freeze)pump();}
+energy_stats_t energy_stats(void){
+    return (energy_stats_t){5,1,3,2890,30000,UINT64_C(0x10000abcd)};
+}
 void rtos_delay_milliseconds(unsigned t){ms+=freeze?1000:t;if(!freeze)pump();}
 static uint8_t q[192],a[192];
 static void start(unsigned op,unsigned kind,unsigned slot){
@@ -131,15 +134,22 @@ static void profile_test(void){
     profile_load(&m,ms);assert(!m.beacon && !m.height.reference_old);
     assert(height_reference(&m.height,HEIGHT_QNH,100321,++ms));
     profile_tick(&m);assert(profile_slot==0 && !m.height_write_failed);
-    m.beacon_change=true;failed=true;
+    m.beacon_target=BEACON_BASIC;m.beacon_change=true;failed=true;
     assert(profile_tick(&m) && m.beacon_error && !m.beacon);
     failed=false;
     profile_load(&m,++ms);
     assert(m.height.reference==100321.f && m.height.reference_old && !m.beacon);
-    m.beacon_change=true;assert(profile_tick(&m) && m.beacon && profile_slot==1);
+    m.beacon_target=BEACON_BASIC;m.beacon_change=true;assert(profile_tick(&m) && m.beacon==BEACON_BASIC && profile_slot==1);
     profile_load(&m,++ms);assert(m.beacon && m.height.reference_type==HEIGHT_QNH);
     sensor++;profile_load(&m,++ms);assert(!m.beacon && m.height.reference_type==HEIGHT_STANDARD);
-    sensor--;profile_load(&m,++ms);assert(m.beacon);
+    sensor--;profile_load(&m,++ms);assert(m.beacon==BEACON_BASIC);
+    m.beacon_target=BEACON_INKCARD;m.beacon_change=true;
+    assert(profile_tick(&m) && m.beacon==BEACON_INKCARD && !m.beacon_error);
+    profile_load(&m,++ms);assert(m.beacon==BEACON_INKCARD && m.height.reference==100321.f);
+    m.beacon_target=3;m.beacon_change=true;
+    assert(profile_tick(&m) && m.beacon_error && m.beacon==BEACON_INKCARD);
+    m.beacon_target=BEACON_BASIC;m.beacon_change=true;
+    assert(profile_tick(&m) && m.beacon==BEACON_BASIC && !m.beacon_error);
     uint8_t ad[31]={0};
     mock_report=(env_report_t){.serial=22,.published=ms,.climate=CLIMATE_OK,
         .env={true,GAS_VALID,-125,4950,101300,93210}};
@@ -270,7 +280,15 @@ int main(void){
     ask(0,0);assert((le(a+16)&8192u) && !strcmp((char*)a+80,INK_DIRECT_IP));
     for(unsigned i=0;i+16<=sizeof a;i++)assert(memcmp(a+i,m.hotspot.password,16)!=0);
     m.direct=DIRECT_OFF;memset(m.player_ip,0,sizeof m.player_ip);memset(&m.hotspot,0,sizeof m.hotspot);
-    mock_report.published=ms-21000;ask(0,0);assert(!(le(a+16)&63));
+    uint8_t saved_mode=m.beacon;
+    start(HOME_PREVIEW,0,0);ask(0,C_UNSUPPORTED);
+    test_wired=true;ask(0,0);
+    assert(a[4]==1 && a[5]==saved_mode && a[6]==3 && a[7]==31 && le(a+8)==22);
+    for(unsigned i=0;i<3;i++)
+        assert(a[16+31*i+4]==0x21 && a[16+31*i+21]==16+i && a[16+31*i+22]==66+i);
+    assert(m.beacon==saved_mode && !m.beacon_change && m.view==ROOT);
+    mock_report.published=ms-21000;ask(0,C_BUSY);
+    test_wired=false;start(SNAPSHOT,0,0);ask(0,0);assert(!(le(a+16)&63));
     freeze=true;ask(0,C_TIMEOUT);freeze=false;assert(!control_pending());
     uint8_t bad[192]="PAIR-LINK-2",key[65]={4};control_register(bad,key,4);assert(bad[1]==C_CONSENT);
     enroll(-1,C_CONSENT);failed=true;enroll(1,C_IO);failed=false;enroll(1,C_OK);
@@ -298,6 +316,22 @@ int main(void){
     start(SNAPSHOT,0,0);ask(0,0);assert(a[133]==2 && a[134]==3 && (a[135]&1));
     start(ACT,ENV_PAGE,0);ask(0,0);
     test_options=0;start(ACT,VOICE_PAGE,0);ask(0,C_CONSENT);
+    start(OPTION,2,3);ask(0,C_INPUT);
+    start(OPTION,2,BEACON_INKCARD);ask(0,0);
+    assert(m.view==REMOTE_CONFIRM && m.remote_value==BEACON_INKCARD && m.beacon!=BEACON_INKCARD);
+    ms+=45000;pump();assert(last_setting==3 && !m.beacon_change);
+    ask(0,0);m.remote_accept=true;pump();assert(last_setting==2 && m.beacon_change);
+    assert(profile_tick(&m) && m.beacon==BEACON_INKCARD);
+    m.energy=ENERGY_READER;m.energy_quiet=m.paper_idle=true;
+    start(SNAPSHOT,0,0);ask(0,0);assert(a[68]==1 && ((le(a+16)>>17)&63)==59);
+    start(ENERGY_STATS,0,0);ask(0,0);
+    assert(a[4]==1 && a[5]==ENERGY_READER && a[6] && a[7]);
+    assert(le(a+8)==5 && le(a+12)==1 && le(a+16)==3 && le(a+20)==2890 &&
+           le(a+24)==30000 && le(a+28)==0xabcd && le(a+32)==1 && le(a+40)==m.status);
+    m.energy=ENERGY_ECO;m.energy_quiet=m.paper_idle=false;
+    start(OPTION,2,BEACON_OFF);ask(0,0);m.remote_accept=true;pump();
+    assert(profile_tick(&m) && !m.beacon);
+    start(SNAPSHOT,0,0);ask(0,0);assert(!a[68] && ((le(a+16)>>17)&63)==1);
     start(OPTION,3,0);set32(q+4,113000);ask(0,C_RANGE);
     set32(q+4,102100);ask(0,0);assert(m.view==REMOTE_CONFIRM);
     m.remote_accept=true;pump();assert(m.height.reference==102100.f && last_setting==2);

@@ -23,7 +23,7 @@ int main(void)
     assert(aliases==1095 && index_for(0x2f1c)==index_for(0x53c8));
     assert(index_for(0x2f800)==index_for(0x4e3d));
     puts("PASS 1095 CJK compatibility / Kangxi glyph fallbacks without replacing native glyphs");
-    assert(tile_pool() && sizeof(tile_pool_t)==35072u);
+    assert(tile_pool() && sizeof(tile_pool_t)==38400u);
     static const unsigned sizes[]={20,22,24,28,32};
     for(unsigned i=0;i<COUNT(sizes);i++){
         unsigned size=sizes[i],len=size*((size+7)/8);
@@ -57,11 +57,17 @@ int main(void)
     for(unsigned i=0;i<COUNT(prose_chars);i++){
         uint8_t ref[128];
         ink_decode(ref,32,zone32,prose32+prose_index[i],prose32+prose_index[i+1]);
-        assert(!memcmp(ref,large_prose(prose_chars[i]),128));
+        assert(!memcmp(ref,large_prose(prose_chars[i],32),128));
         (void)face_tile(i%COUNT(label_chars),28);
-        assert(!memcmp(ref,large_prose(prose_chars[i]),128));
+        uint8_t wide[180];
+        ink_decode36(wide,zone36,prose36+prose36_index[i],prose36+prose36_index[i+1]);
+        uint8_t *hit=(uint8_t *)large_prose(prose_chars[i],36);
+        assert(!memcmp(wide,hit,180));
+        hit[179]^=1;
+        assert(!memcmp(wide,large_prose(prose_chars[i],36),180));
+        assert(!memcmp(ref,large_prose(prose_chars[i],32),128));
     }
-    assert(!large_prose(0x20000));
+    assert(!large_prose(0x20000,32) && !large_prose(0x20000,36));
     for(unsigned i=0;i<COUNT(title_keys);i++)
         assert(headline(title_keys[i]&65535,title_keys[i]>>16)==title_bits+title_offset[i]);
     for(unsigned i=0;i<COUNT(symbol_map);i++){
@@ -83,5 +89,5 @@ int main(void)
     assert(pictogram(0x1f321) && !pictogram(0x20000));
     printf("PASS %u monochrome pictograms, %u Unicode symbols, 1px gutter\n",
            (unsigned)COUNT(symbols),(unsigned)COUNT(symbol_map));
-    puts("PASS 35,072-byte glyph pool, all 5 sizes, alternating body and UI, CRC recovery from injected tile corruption");
+    puts("PASS 38,400-byte glyph pool, all 6 sizes, alternating body and UI, CRC recovery from injected tile corruption");
 }

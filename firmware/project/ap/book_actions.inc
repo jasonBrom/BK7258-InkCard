@@ -35,7 +35,11 @@ static void reading_input(model_t *m,button_t key)
         }
         return;
     }
-    if(m->view==BOOK_INFO){m->view=READING;m->focus=0;return;}
+    if(m->view==BOOK_INFO){
+        if(dir && book_card()->tone)m->cover_solid=!m->cover_solid;
+        else if(!dir){m->view=READING;m->focus=0;}
+        return;
+    }
     if(m->view==BOOK_LINKS){
         unsigned n=book_links();
         if(!n){m->focus=0;m->view=BOOK_MENU;return;}

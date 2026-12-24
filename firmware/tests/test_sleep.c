@@ -21,7 +21,9 @@ static jmp_buf complete;
 static unsigned contact,elapsed,duration;
 static bool testing,play,hop_seen;
 static unsigned flush_stage;
-unsigned rtos_get_time(void){return testing ? elapsed : 500;}
+static uint32_t ticks=500,last_wait;
+static pm_ap_rtc_info_t active_rtc;
+unsigned rtos_get_time(void){return testing ? elapsed : ticks;}
 bool board_level(unsigned pin){
     if(testing && pin==contact)return elapsed>=duration;
     return pin==PIN_USB_PRESENT_N ? !plugged : true;
@@ -36,7 +38,13 @@ int bk_gpio_register_wakeup_source(gpio_id_t p,gpio_int_type_t e)
 int bk_gpio_unregister_wakeup_source(gpio_id_t p){assert(p==expected[registered-1-cleaned]);cleaned++;return 0;}
 int rtos_init_semaphore(beken_semaphore_t *s,unsigned n){(void)n;*s=s;return 0;}
 int rtos_get_semaphore(beken_semaphore_t *s,unsigned t){
-    (void)s;(void)t;
+    (void)s;
+    if(!testing && t){
+        last_wait=t;
+        if(t>=200u && voted){assert(locked);active_rtc.callback(PM_MODE_LOW_VOLTAGE,0,NULL);}
+        else assert(!locked);
+        ticks+=t;
+    }
     if(testing){
         if(elapsed==duration+30)longjmp(complete,1);
         if((flush_stage==1 && !elapsed) || (flush_stage==2 && elapsed==30) ||
@@ -55,7 +63,7 @@ void rtos_exit_critical(uint32_t f){(void)f;}
 int rtos_create_thread(beken_thread_t*t,unsigned p,const char*n,void(*fn)(void*),unsigned sz,void*a)
 {(void)t;(void)p;(void)n;worker=fn;(void)sz;(void)a;return 0;}
 int bk_pm_ap_rtc_regsiter_wakeup(pm_sleep_mode_e m,pm_ap_rtc_info_t *a)
-{(void)m;assert(a->period_cnt==1);alarms++;if(insert_during_setup)plugged=true;return fail_rtc?-1:0;}
+{(void)m;assert(a->period_cnt==1);alarms++;active_rtc=*a;if(insert_during_setup)plugged=true;return fail_rtc?-1:0;}
 int bk_pm_ap_rtc_unregsiter_wakeup(pm_sleep_mode_e m){(void)m;alarm_cleanup++;return 0;}
 int bk_i2c_deinit(unsigned id){(void)id;released++;return 0;}
 void sensors_start(void){resumed++;}
@@ -106,9 +114,14 @@ int main(void)
     press(25,90,KEY_OK);press(24,90,KEY_PREV);
     puts("PASS game press at debounce, no duplicate release, pause, cancel, hold, return to navigation");
     reset();wait_for_event(300000);assert(voted==1 && cleaned==5 && alarm_cleanup==1 && resumed==1);
+    energy_stats_t p=energy_stats();
+    assert(p.votes==1 && p.rtc_events==1 && p.voted_ms==300000 && !p.refused);
+    reset();ticks=UINT32_MAX-500;wait_for_event(30000);
+    p=energy_stats();assert(p.votes==2 && p.last_ms==30000 && p.longest_ms==300000 && p.voted_ms==330000);
     reset();insert_during_setup=true;wait_for_event(300000);assert(!voted && cleaned==5 && resumed==released);
     reset();fail_at=3;wait_for_event(300000);assert(!voted && cleaned==3 && !released);
     reset();fail_rtc=true;wait_for_event(300000);assert(!voted && cleaned==5 && !alarm_cleanup);
+    p=energy_stats();assert(p.refused==3 && p.voted_ms==330000 && last_wait==60 && !locked);
     reset();plugged=true;wait_for_event(300000);assert(!registered && !alarms);
     reset();wait_for_event(40);assert(!registered && !voted);
     reset();window=15;wait_for_event(300000);assert(!registered && !locked && !voted);

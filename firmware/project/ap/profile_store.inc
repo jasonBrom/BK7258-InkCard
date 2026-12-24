@@ -14,7 +14,7 @@ static bool profile_read(int slot,card_profile_t *p)
 {
     return bk_get_env_enhance(slot?"ink.ui1":"ink.ui0",p,sizeof *p)==(int)sizeof *p &&
         p->magic==0x31465549u && p->crc==badge_crc32(p,offsetof(card_profile_t,crc)) &&
-        p->kind<=HEIGHT_QNH && p->broadcast<=1 && p->reference>=80000.f && p->reference<=110000.f &&
+        p->kind<=HEIGHT_QNH && p->broadcast<=BEACON_INKCARD && p->reference>=80000.f && p->reference<=110000.f &&
         (p->kind!=HEIGHT_LOCAL || (p->pressure>=30000.f && p->pressure<=110000.f &&
             p->height>=-5000 && p->height<=90000 && p->scale>=0 && p->scale<12000.f));
 }
@@ -31,7 +31,7 @@ static void profile_load(model_t *m,uint32_t now)
             profile_slot=i;saved_profile=p;
         }
     }
-    m->beacon=saved_profile.broadcast!=0;
+    m->beacon=m->beacon_target=(uint8_t)saved_profile.broadcast;
     elevation_t *z=&m->height;
     z->reference_type=saved_profile.kind;z->reference=saved_profile.reference;
     z->local_pa=saved_profile.pressure;z->local_scale=saved_profile.scale;
@@ -43,8 +43,9 @@ static void profile_load(model_t *m,uint32_t now)
     m->restored_height=z->reference_old=z->reference_type!=HEIGHT_STANDARD;
     m->beacon_error=m->height_write_failed=m->beacon_change=false;
 }
-static bool profile_save(model_t *m,bool beacon)
+static bool profile_save(model_t *m,uint8_t beacon)
 {
+    if(beacon>BEACON_INKCARD)return false;
     const elevation_t *z=&m->height;
     card_profile_t next={.magic=0x31465549u,.sensor=saved_profile.sensor,
         .kind=z->reference_type,.reference=z->reference,.broadcast=beacon};
@@ -66,8 +67,8 @@ static bool profile_tick(model_t *m)
 {
     if(m->beacon_change){
         m->beacon_change=false;
-        m->beacon_error=!profile_save(m,!m->beacon);
-        if(!m->beacon_error)m->beacon=!m->beacon;
+        m->beacon_error=!profile_save(m,m->beacon_target);
+        if(!m->beacon_error)m->beacon=m->beacon_target;
         return true;
     }
     /* No periodic writes. Even a failed save is attempted only once per

@@ -13,7 +13,7 @@ int main(void)
         ink_unpack_glyph(bits,i);
         digest=digest*1664525u ^ badge_crc32(bits,sizeof bits);
     }
-    if(INK_GLYPH_COUNT!=29549 || digest!=UINT32_C(0x13219948))return 1;
+    if(INK_GLYPH_COUNT!=29549 || digest!=UINT32_C(0xfc50e0ed))return 1;
     printf("PASS Cortex-M33 %u glyphs, ordered CRC aggregate %08lX\n",INK_GLYPH_COUNT,(unsigned long)digest);
     return 0;
 }

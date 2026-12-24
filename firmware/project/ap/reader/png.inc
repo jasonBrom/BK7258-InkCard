@@ -1,5 +1,5 @@
 /* Stream non-interlaced PNG book covers. Retain only two reconstructed
- * rows and the 1-bit destination. Never inflate an entire raster in RAM. */
+ * rows plus a bounded destination. Never inflate an entire raster in RAM. */
 #include "zreader.h"
 typedef struct {
     unsigned width,height,bits,color,stride,pitch,row,y,colors;
@@ -68,11 +68,27 @@ static bool png_row(png_t *p)
         }
     }
     image_target_t *d=p->d;
-    while(p->y<d->height && p->y*p->height/d->height==p->row){
+    if(d->area){
+        unsigned w=d->width,h=d->height,t=p->row*h,b=t+h;
+        for(unsigned x=0;x<w;x++){
+            unsigned l=x*p->width,r=l+p->width,total=0;
+            for(unsigned i=l/w;i*w<r;i++){
+                unsigned gray;
+                if(!shade(p,i,&gray))return false;
+                total+=gray*overlap(l,r,i*w,(i+1)*w);
+            }
+            for(unsigned j=t/p->height;j*p->height<b;j++){
+                unsigned dy=overlap(t,b,j*p->height,(j+1)*p->height);
+                d->area[(j%AREA_ROWS)*w+x]+=total*dy;
+            }
+        }
+        finish_strip(d,p->row+1,p->width,p->height);
+        p->y=d->done;
+    }else while(p->y<d->height && p->y*p->height/d->height==p->row){
         for(unsigned x=0;x<d->width;x++){
             unsigned gray;
             if(!shade(p,x*p->width/d->width,&gray))return false;
-            dither(d,x,p->y,gray);
+            shade_pixel(d,x,p->y,gray);
         }
         p->y++;
     }

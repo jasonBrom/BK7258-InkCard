@@ -122,7 +122,7 @@ unsigned book_jacket_step(unsigned focus,unsigned rows)
         strcpy(b->title,*d.title && result==DOC_OK?d.title:item->title);
         if(result==DOC_OK){
             strcpy(b->author,d.author);
-            b->pixels=d.cover;
+            b->pixels=d.cover;b->tone=d.cover_tone;
             b->width=d.width;b->height=d.height;
             d.cover=NULL;
             b->custom=*d.title || *d.author || b->pixels;
