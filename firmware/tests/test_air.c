@@ -63,6 +63,10 @@ bool card_present(void){return true;}
 void board_light_test(void){}
 void board_beep(void){beeps++;}
 bool controls_start(void){return true;}
+static bool key_waiting,mail_waiting,media_busy;
+bool control_pending(void){return mail_waiting;}
+bool control_media_idle(void){return !media_busy && !mail_waiting;}
+bool controls_pending(void){return key_waiting;}
 button_t controls_read(void){return KEY_NONE;}
 void controls_flush(void){}
 void controls_play(bool active){(void)active;}
@@ -208,6 +212,23 @@ static unsigned desk_day(bool adaptive)
 #include "test_timed.inc"
 int main(void)
 {
+    jacket_guard_t g={.start=UINT32_MAX-102,.prime=true,.usb=true};
+    ticks=g.start+JACKET_IDLE_MS-1u;assert(!jacket_stop(&g));
+    ticks++;assert(jacket_stop(&g) && g.expired);
+    ticks=g.start;
+    g.expired=false;
+    mail_waiting=true;assert(jacket_stop(&g) && !g.expired);
+    mail_waiting=false;
+    g.prime=false;
+    ticks+=JACKET_IDLE_MS+500u;
+    assert(!jacket_stop(&g));
+    key_waiting=true;assert(jacket_stop(&g) && !g.expired);
+    key_waiting=false;g.usb=false;assert(jacket_stop(&g) && !g.expired);
+    ticks=0;
+    assert(jacket_power(true,0,true,true) && jacket_power(false,3900,false,false));
+    assert(!jacket_power(false,3699,false,false) && !jacket_power(false,4000,true,false) &&
+           !jacket_power(false,4000,false,true) && !jacket_power(false,5010,false,false));
+    puts("PASS idle jacket timer wrap, foreground has no restart deadline, key, request and cable preemption");
 #ifdef INK_ENERGY_TRACE
     const char *variant=getenv("INK_DAY");
     if(variant){
@@ -393,9 +414,30 @@ int main(void)
     app.hp.reference=false;app.hp.score[0]=900;remember_reference();assert(app.sulfur_score==56);
     app.hp.reference=true;app.hp.state=AI_NO_RESULT;remember_reference();assert(!app.sulfur_valid);
     puts("PASS charge edge, unplug, bounce, rollover, reference scheduling and score isolation");
+    /* Hidden shelf work never adds a paint or opens a volume. Queue and
+     * transfer vetoes leave the attempt available. After an I/O failure
+     * that same revision should never be polled repeatedly. */
+    extern unsigned fixture_books,preview_reads;
+    extern bool mock_preview_io;
+    fixture_books=2;
+    book_scan();
+    unsigned tried=0;
+    key_waiting=true;prime_jacket(&tried,true);key_waiting=false;
+    media_busy=true;prime_jacket(&tried,true);media_busy=false;
+    prime_jacket(&tried,false);
+    assert(!tried && !preview_reads && !clock_held);
+    mock_preview_io=true;prime_jacket(&tried,true);mock_preview_io=false;
+    assert(tried==book_revision() && preview_reads==1 && !clock_held);
+    prime_jacket(&tried,true);
+    assert(preview_reads==1 && book_jacket_pending(0,1));
+    preview_reads=0;
     reset();
     if (!setjmp(finished)) task(NULL);
     assert(packets==11 && lines==2 && app.used==2 && measures==34 && paints==12);
+    assert(preview_reads==1 && !book_total() && book_jacket(0)->pixels && !book_jacket(1));
+    assert(!book_jacket_pending(0,1) && !book_jacket_step(0,1) && preview_reads==1);
+    fixture_books=0;
+    puts("PASS selected jacket once while idle, no hidden redraw, no speculative retry on bad media");
     assert(logged[0][4]==2201 && logged[0][7]==60030);
     assert(logged[1][4]==2232 && logged[1][7]==60330);
     assert(logged[1][0]-logged[0][0]==BADGE_SAMPLE_MS+125);

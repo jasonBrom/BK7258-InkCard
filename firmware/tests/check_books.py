@@ -264,7 +264,11 @@ def run(folder):
     # and EXIF transforms across strip boundaries, including rotations.
     for i,key in enumerate(['0123','1032','3210','2301','0213','2031','3120','1302'],1):
         size=(384,256) if i<=4 else (267,400)
-        read('epub',epub(four_fields(i,768,512)),layout=size)
+        # Exercise the same cancellable cover path for baseline JPEG,
+        # a rotated strip and a stored member exceeding a single TF read.
+        cover=four_fields(i,768,512)
+        if i==6:cover+=b'\0'*32768
+        read('epub',epub(cover,stored=i==6),layout=size,interrupt=i in (1,6))
         plane=(folder/'tone').read_bytes()
         w,h=size
         indices=[y*w+x for y in (h//5,h*4//5) for x in (w//5,w*4//5)]

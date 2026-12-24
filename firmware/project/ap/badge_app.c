@@ -32,6 +32,40 @@ static void render_clock(bool run)
 #endif
 }
 
+/* The foreground remains the only owner of both FatFs and the shelf.
+ * Limit speculation to one selected cover per directory revision. Never
+ * throw away a partially decoded foreground image just to paint a timer. */
+enum { JACKET_IDLE_MS=2400 };
+typedef struct {uint32_t start;bool prime,expired,usb;} jacket_guard_t;
+static bool jacket_stop(void *context)
+{
+    jacket_guard_t *g=context;
+    if(controls_pending() || g->usb!=!board_level(PIN_USB_PRESENT_N))return true;
+    if(g->prime){
+        if(control_pending())return true;
+        if((uint32_t)(rtos_get_time()-g->start)>=JACKET_IDLE_MS)g->expired=true;
+    }
+    return g->expired;
+}
+static bool jacket_power(bool usb,uint16_t mv,bool reserve,bool quiet)
+{
+    /* No extra background work on a low, indeterminate or rested pack. */
+    return usb || (!reserve && !quiet && mv>=3700u && mv<=4800u);
+}
+static void prime_jacket(unsigned *tried,bool usb)
+{
+    unsigned revision=book_revision();
+    if(!revision || *tried==revision || !book_jacket_pending(book_choice(),1) ||
+       controls_pending() || !control_media_idle() || usb!=!board_level(PIN_USB_PRESENT_N))return;
+    *tried=revision;
+    jacket_guard_t g={.start=rtos_get_time(),.prime=true,.usb=usb};
+    render_clock(true);
+    unsigned ret=book_jacket_prime(jacket_stop,&g);
+    render_clock(false);
+    (void)ret;
+    BK_LOGI("ink","JPRIME=%u,%u,%u\r\n",ret,(unsigned)(rtos_get_time()-g.start),(unsigned)g.expired);
+}
+
 static uint8_t frame[BADGE_FB_SIZE];
 static model_t app;
 #include "timed_tf.inc"
@@ -351,7 +385,7 @@ static void task(void *arg)
     /* Silent boot. Status LEDs are driven only by explicit operations. */
     if (!controls_start()) {BK_LOGE("ink","GPIO/input failed\r\n"); return;}
     sensors_start();
-    BK_LOGI("ink","INKCARD-BK7258 4.0.19 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
+    BK_LOGI("ink","INKCARD-BK7258 4.0.21 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
     energy_load(&app);
     energy_policy_t power={.used_at=rtos_get_time()};
     bool paper_idle=false;
@@ -389,7 +423,7 @@ static void task(void *arg)
     bool air_dirty=false;
     home_return_t returning={0};
     bool direct_visible=false,splash=BADGE_EPD_ENABLE,link_visible=false,beacon_visible=false,remote_visible=false;
-    unsigned owner_shown=0;
+    unsigned owner_shown=0,primed_revision=0;
 
     for (;;) {
         app.now=rtos_get_time();
@@ -885,24 +919,42 @@ static void task(void *arg)
                 BK_LOGI("ink","EPCARE=%u\r\n",(unsigned)app.now);
             }
         }
-        /* Leave normal paging responsive. Small front covers can share the
-         * first paint. Larger books and the list are filled while idle. */
-        bool jackets_more=pending && !defer && !waiting && powered &&
-            app.page==BOOK_PAGE && (app.view==ROOT || app.view==BOOK_LIST);
-        if(BADGE_EPD_ENABLE && powered && !pressed && !defer && !waiting &&
-           app.page==BOOK_PAGE && !app.music && (app.view==ROOT || app.view==BOOK_LIST) &&
+        /* First finish the home frame. Do not schedule an extra wake,
+         * start a second TF user or read the body to warm a thumbnail. */
+        if(idle_home && base_ok && !pending && !air_dirty && !interactive && !transition &&
+           !settling && !app.clean_request && !app.sample_request && !returning.armed &&
+           !usb_scan && !usb_showing && !card_meter_active() && !book_pending() &&
+           (app.status&8u) && app.now-last_control>=2000u &&
+           jacket_power(cable_now,app.mv,app.demand.reserve,power.quiet)){
+            prime_jacket(&primed_revision,cable_now);
+            app.now=rtos_get_time();
+        }
+        bool shelf=app.page==BOOK_PAGE && !app.music && (app.view==ROOT || app.view==BOOK_LIST);
+        bool jackets_more=false;
+        if(BADGE_EPD_ENABLE && shelf && powered && !defer && !waiting &&
            !job_busy() && !scanning && !app.sensor_owned && !app.sulfur_auto &&
-           scan_power_ok(app.status&1u,app.mv) &&
-           (!pending || (app.view==ROOT && book_list_bytes(book_choice())<=96u*1024u))){
+           scan_power_ok(app.status&1u,app.mv)){
             unsigned focus=app.view==ROOT?book_choice():app.focus;
             unsigned rows=app.view==ROOT?1u:BOOK_TOC_ROWS;
-            uint32_t begin=rtos_get_time();
-            (void)begin;
-            unsigned ret=book_jacket_step(focus,rows);
-            if(ret&BOOK_PREVIEW_READ)BK_LOGI("ink","JACKET=%u,%u,%u,%u\r\n",
-                focus,rows,ret,(unsigned)(rtos_get_time()-begin));
-            jackets_more=(ret&BOOK_PREVIEW_MORE)!=0;
-            if(ret&BOOK_PREVIEW_DRAW)pending=true;
+            jackets_more=book_jacket_pending(focus,rows);
+            /* A hit is ready for the first paint. On a miss, show the
+             * title immediately and decode once if the user stays here. */
+            if(jackets_more && !pending && !controls_pending()){
+                jacket_guard_t g={.start=rtos_get_time(),.usb=cable_now};
+                render_clock(true);
+                unsigned ret=book_jacket_try(focus,rows,jacket_stop,&g);
+                jackets_more=(ret&BOOK_PREVIEW_MORE)!=0;
+                if(ret&BOOK_PREVIEW_DRAW)pending=true;
+                if(ret&BOOK_PREVIEW_READ)BK_LOGI("ink","JACKET=%u,%u,%u,%u\r\n",
+                    focus,rows,ret,(unsigned)(rtos_get_time()-g.start));
+                if(!pending)render_clock(false);
+            }
+            if(pending && (controls_pending() || ((app.status&1u)!=0)!=!board_level(PIN_USB_PRESENT_N))){
+                /* A key can also arrive during unmount. Do not consume
+                 * it here, or advance the display's last-painted state. */
+                render_clock(false);
+                defer=true;
+            }
         }
         if (pending && !defer && (!BADGE_EPD_ENABLE || (powered && !waiting))) {
             air_dirty=false;

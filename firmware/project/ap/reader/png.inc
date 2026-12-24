@@ -56,6 +56,7 @@ static bool shade(png_t *p,unsigned x,unsigned *gray)
 }
 static bool png_row(png_t *p)
 {
+    if(!(p->row%4u) && doc_stopped(p->d->stop))return false;
     if(p->row>=p->height || p->curr[0]>4)return false;
     for(unsigned i=1;i<p->pitch;i++){
         byte a=i>p->stride?p->curr[i-p->stride]:0;

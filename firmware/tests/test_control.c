@@ -174,7 +174,9 @@ static void file_test(void){
     ask(0,0);assert(!a[88] && !a[89] && !a[90]);
     start(PUT,TXT,1);ask(0,C_INPUT);
     start(PUT,AIR_LOG,0);ask(0,C_UNSUPPORTED);
+    assert(control_media_idle());
     start(PUT,NFC_FILE,0);set32(q+8,n);set32(q+12,crc);ask(0,0);
+    assert(!control_media_idle() && !control_pending());
     ask(1,C_OCCUPIED);
     q[1]=COMMIT;ask(0,C_FORMAT);
     q[1]=APPEND;ask(1,C_CHANGED);set32(q+4,1);ask(0,C_RANGE);set32(q+4,0);

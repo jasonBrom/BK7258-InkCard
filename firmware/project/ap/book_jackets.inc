@@ -91,7 +91,17 @@ static unsigned next_jacket(unsigned focus,unsigned rows)
     }
     return listed;
 }
+bool book_jacket_pending(unsigned focus,unsigned rows)
+{
+    return rows && rows<=JACKET_SLOTS && focus<listed && shelf_epoch==card_change_count() &&
+        (shelf_dirty || next_jacket(focus,rows)<listed);
+}
 unsigned book_jacket_step(unsigned focus,unsigned rows)
+{
+    /* Management requests already have a synchronous response contract. */
+    return book_jacket_try(focus,rows,NULL,NULL);
+}
+static unsigned jacket_pass(unsigned focus,unsigned rows,bool (*stop)(void *),void *ctx,bool prime)
 {
     if(!rows || rows>JACKET_SLOTS || focus>=listed || shelf_epoch!=card_change_count())return 0;
     unsigned i=next_jacket(focus,rows);
@@ -103,11 +113,12 @@ unsigned book_jacket_step(unsigned focus,unsigned rows)
             memset(jackets,0,sizeof *jackets*JACKET_SLOTS);
         }
         jacket_t *j=jackets+i%JACKET_SLOTS;
-        free_jacket(j);
         const book_item_t *item=library+i;
         document_t d={0};
+        doc_stop_t guard={.requested=stop,.ctx=ctx};
+        if(doc_stopped(&guard))return BOOK_PREVIEW_YIELD|BOOK_PREVIEW_MORE;
         storage_read_begin();
-        doc_result_t result=storage_preview(item,&d);
+        doc_result_t result=storage_preview_until(item,&d,stop?&guard:NULL);
         storage_read_end();
         if(shelf_epoch!=card_change_count()){
             doc_release(&d);
@@ -116,6 +127,13 @@ unsigned book_jacket_step(unsigned focus,unsigned rows)
             listed=choice=0;
             return 0;
         }
+        /* Abandon only this pass. A cancelled read is not a missing
+         * cover and cannot evict a different title in the same slot. */
+        if(guard.stopped || (prime && result!=DOC_OK)){
+            doc_release(&d);
+            return BOOK_PREVIEW_READ|BOOK_PREVIEW_YIELD|BOOK_PREVIEW_MORE;
+        }
+        free_jacket(j);
         j->serial=i+1;
         book_card_t *b=&j->book;
         b->bytes=item->size;
@@ -126,12 +144,23 @@ unsigned book_jacket_step(unsigned focus,unsigned rows)
             b->width=d.width;b->height=d.height;
             d.cover=NULL;
             b->custom=*d.title || *d.author || b->pixels;
-            if(b->custom)shelf_dirty=true;
+            if(b->custom && !prime)shelf_dirty=true;
         }
         doc_release(&d);
         flags=BOOK_PREVIEW_READ | (b->pixels?BOOK_PREVIEW_IMAGE:0u);
         if(next_jacket(focus,rows)<listed)return flags|BOOK_PREVIEW_MORE;
     }
-    if(shelf_dirty){shelf_dirty=false;flags|=BOOK_PREVIEW_DRAW;}
+    if(shelf_dirty && !prime){shelf_dirty=false;flags|=BOOK_PREVIEW_DRAW;}
     return flags;
+}
+unsigned book_jacket_try(unsigned focus,unsigned rows,bool (*stop)(void *),void *ctx)
+{
+    return jacket_pass(focus,rows,stop,ctx,false);
+}
+unsigned book_jacket_prime(bool (*stop)(void *),void *ctx)
+{
+    /* Hidden shelf. A miss or a transient TF error must not poison the
+     * entry. Never evict an on-screen list or ask for an air-page paint. */
+    if(shelf_dirty || !book_jacket_pending(choice,1))return 0;
+    return jacket_pass(choice,1,stop,ctx,true);
 }

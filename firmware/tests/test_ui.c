@@ -103,6 +103,11 @@ static void jacket_vectors(void)
     app_media(&m);
     puts("PASS ICV1 exact pixels, wide/square/tall, 1px extremes, long title, text-only and malformed fallback");
 }
+static bool yield_cover(void *ctx)
+{
+    unsigned *remaining=ctx;
+    return !--*remaining;
+}
 static void read_controls(void)
 {
     key(KEY_OK);assert(m.view==BOOK_MENU && book_sections());
@@ -166,7 +171,21 @@ static void read_controls(void)
     app_media(&m);
     extern unsigned preview_reads;
     assert(book_count()==8 && !preview_reads);snap("books_shelf");
-    assert(book_jacket_step(0,1)&BOOK_PREVIEW_DRAW);
+    assert(book_jacket_pending(0,1));
+    unsigned after=1;
+    assert(book_jacket_try(0,1,yield_cover,&after)==(BOOK_PREVIEW_YIELD|BOOK_PREVIEW_MORE));
+    assert(!preview_reads && !book_jacket(0)->pixels && book_jacket_pending(0,1));
+    extern bool mock_preview_io;
+    mock_preview_io=true;
+    assert(book_jacket_prime(NULL,NULL)==(BOOK_PREVIEW_READ|BOOK_PREVIEW_YIELD|BOOK_PREVIEW_MORE));
+    assert(preview_reads==1 && !book_jacket(0)->pixels && book_jacket_pending(0,1));
+    mock_preview_io=false;
+    after=3;
+    assert(book_jacket_prime(yield_cover,&after)==(BOOK_PREVIEW_READ|BOOK_PREVIEW_YIELD|BOOK_PREVIEW_MORE));
+    assert(preview_reads==2 && !book_jacket(0)->pixels && book_jacket_pending(0,1));
+    preview_reads=0;
+    assert(book_jacket_prime(NULL,NULL)==(BOOK_PREVIEW_READ|BOOK_PREVIEW_IMAGE));
+    assert(!book_jacket_pending(0,1) && !book_jacket_prime(NULL,NULL));
     assert(preview_reads==1 && !book_total() && book_jacket(0)->custom);
     assert(!book_jacket_step(0,1) && preview_reads==1);
     snap("books_front");
@@ -179,6 +198,14 @@ static void read_controls(void)
     assert(!book_jacket_step(1,6) && !book_total());
     snap("books_thumbs");
     key(KEY_AUTO);assert(m.focus==6);snap("books_last");
+    /* Row six shares row zero's cache slot. Simulate a wheel edge in
+     * the decoder. Keep the old cover and retry on the next idle pass. */
+    const uint8_t *old_pixels=book_jacket(0)->pixels;
+    after=3;
+    assert(book_jacket_try(6,6,yield_cover,&after)==
+           (BOOK_PREVIEW_YIELD|BOOK_PREVIEW_MORE|BOOK_PREVIEW_READ));
+    assert(book_jacket_pending(6,6) && !book_jacket(6));
+    assert(old_pixels && book_jacket(0)->pixels==old_pixels);
     assert(book_jacket_step(6,6)&BOOK_PREVIEW_MORE);
     assert(book_jacket_step(7,6)&BOOK_PREVIEW_DRAW);
     assert(book_jacket(6) && book_jacket(7) && !book_jacket(1));

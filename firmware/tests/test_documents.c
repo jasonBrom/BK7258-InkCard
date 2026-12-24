@@ -6,11 +6,12 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-typedef struct {FILE *f;unsigned size,reads,abort_at;} file_t;
+typedef struct {FILE *f;unsigned size,reads,abort_at,max_read;} file_t;
 
 static bool part(void *handle,uint32_t at,void *dst,unsigned n){
     file_t *src=handle;
     assert(at<=src->size && n<=src->size-at);
+    if(src->max_read)assert(n<=src->max_read);
     if(++src->reads==src->abort_at)return false;
     return fseek(src->f,at,SEEK_SET)==0 && fread(dst,1,n,src->f)==n;
 }
@@ -52,6 +53,39 @@ static void max_text(void)
     src.size++;bytes=0;
     assert(doc_window(&src,DOC_TXT,&w,&doc)==DOC_LIMIT && bytes==0);
     printf("PASS virtual TXT bytes %u parts %u maximum fetched per part %u\n",total,count,peak);
+}
+typedef struct {unsigned calls,stop;} wheel_t;
+static bool wheel(void *ctx)
+{
+    wheel_t *w=ctx;
+    return ++w->calls==w->stop;
+}
+static void cancel_preview(const doc_source_t *src,doc_kind_t kind,const document_t *expected)
+{
+    document_t out;
+    file_t *file=src->file;
+    file->max_read=16384u;
+    wheel_t w={0};
+    doc_stop_t token={.requested=wheel,.ctx=&w};
+    assert(doc_preview_until(src,kind,&out,&token)==DOC_OK);
+    assert(w.calls && !token.stopped && out.cover && out.width==expected->width &&
+           out.height==expected->height && !memcmp(expected->cover,out.cover,((out.width+7)/8)*out.height));
+    doc_release(&out);
+    /* Cover metadata, pixel decode and the last output strip. Check
+     * cancellation stays latched even after the physical contact opens. */
+    unsigned counts[]={1,(w.calls+3)/4,(w.calls+1)/2,(3*w.calls+3)/4,w.calls};
+    for(unsigned i=0;i<sizeof counts/sizeof counts[0];i++){
+        w=(wheel_t){.stop=counts[i]};token.stopped=false;
+        assert(doc_preview_until(src,kind,&out,&token)!=DOC_OK);
+        assert(token.stopped && w.calls==w.stop && !out.text && !out.cover && !out.cover_tone);
+    }
+    w=(wheel_t){0};token.stopped=false;
+    assert(doc_preview_until(src,kind,&out,&token)==DOC_OK && out.cover && out.cover_tone);
+    assert(out.width==expected->width && out.height==expected->height);
+    assert(!memcmp(out.cover,expected->cover,((out.width+7)/8)*out.height));
+    assert(!memcmp(out.cover_tone,expected->cover_tone,(out.width*out.height+1)/2));
+    file->max_read=0;
+    doc_release(&out);
 }
 int main(int argc,char **argv)
 {
@@ -165,6 +199,7 @@ int main(int argc,char **argv)
         doc_release(&preview);
         if(!p && !strcmp(argv[2],"interrupt")){
             unsigned reads=file.reads;
+            if(!status && doc.cover)cancel_preview(&src,kind,&doc);
             for(unsigned at=1;at<=reads;at++){
                 file.reads=0;file.abort_at=at;
                 assert(doc_preview(&src,kind,&preview)!=DOC_OK);

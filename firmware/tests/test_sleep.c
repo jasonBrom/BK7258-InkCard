@@ -76,7 +76,9 @@ static void press(unsigned gpio,unsigned ms,button_t expected_key){
     if(!setjmp(complete))worker(NULL);
     testing=false;
     assert(hop_seen==(play && contact!=PIN_LEFT));
+    assert(controls_pending()==(expected_key!=KEY_NONE));
     assert(controls_read()==expected_key && controls_read()==KEY_NONE);
+    assert(!controls_pending());
 }
 /* No interrupt at either edge. Sweep every alignment against the 48 ms
  * guard. Inject a short bounce, a regular flick and a held contact. */
@@ -85,7 +87,9 @@ static void lost(unsigned pin,unsigned start,unsigned span,button_t expected_key
     contact=pin;missing_at=start;duration=span;elapsed=0;testing=loss_test=true;
     if(!setjmp(complete))worker(NULL);
     testing=loss_test=false;
+    assert(controls_pending()==(expected_key!=KEY_NONE));
     assert(controls_read()==expected_key && controls_read()==KEY_NONE);
+    assert(!controls_pending());
     assert(irqs[pin]);
     if(pin!=PIN_USB_PRESENT_N)assert(polarity[pin]==GPIO_INT_TYPE_FALLING_EDGE);
 }

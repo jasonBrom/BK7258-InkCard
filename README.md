@@ -18,6 +18,8 @@
 
 打开[网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)，试试拖动卡片、切换相框、[打开书架](https://jasonbrom.github.io/BK7258-InkCard/#reader)或[玩一局熄灯时刻](https://jasonbrom.github.io/BK7258-InkCard/#games)。模拟预览使用示例读数。不登录账号、不接硬件也能用这些功能。
 
+**4.0.21** 空气主页空闲时，卡片会提前准备当前这本书的封面。第一次拨到电子书，已经准备好的封面和书名一起显示。没等到图片也可以继续拨动。[第一次进书架](docs/reader.md#第一次进书架)
+
 **4.0.19** 修复用电池一段时间后拨轮无响应、插回 USB 仍不更新、空气页一直显示「待稳定」的问题。接回电脑可以查电池供电时卡片收到了多少次按键、空气采样有没有超时。[查看方法](docs/power.md#拨轮和采样是否正常)
 
 **4.0.18** 在电池上会根据读数变化安排刷新。读数稳定时屏幕少动，空气有变化时加快更新。接回电脑还能查看这段时间刷了几次、Wi-Fi 请求了多久。[电池与续航](docs/power.md) · [看字重与书封对照](https://jasonbrom.github.io/BK7258-InkCard/compare.html) · [切换柔和与纯黑白](docs/reader.md#看封面时卡片做了什么)

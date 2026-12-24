@@ -62,6 +62,7 @@ static bool directory(archive_t *a)
     if(!a->index || !fetch(b,at,a->dir,n))return false;
     memset(a->index,0,ZIP_SLOTS*sizeof *a->index);
     for(unsigned i=0,pos=0;i<files;i++){
+        if(!(i%32u) && doc_stopped(b->stop))return fail(b,DOC_IO);
         if(!fits(pos,46,n))return fail(b,DOC_DAMAGED);
         const byte *rec=a->dir+pos;
         unsigned span=46u+le16(rec+28)+le16(rec+30)+le16(rec+32);
@@ -265,7 +266,7 @@ static void jacket(archive_t *a,const byte *rec,bool wrapper)
     byte *p=extract(a,rec,1024*1024,&n);
     const byte *nested=NULL;
     if(p){
-        if(n>=4 && (p[0]==0xff || p[0]==0x89))doc_thumbnail(a->b->out,p,n);
+        if(n>=4 && (p[0]==0xff || p[0]==0x89))doc_thumbnail(a->b,p,n);
         else if(wrapper && n<=128*1024){
             xml_t x={p,n,0,false};
             tag_t t;

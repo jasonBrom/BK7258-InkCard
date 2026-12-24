@@ -129,7 +129,7 @@ static bool part(void *context,uint32_t offset,void *dst,unsigned length)
 }
 #include "originals.inc"
 
-static doc_result_t load_book(const book_item_t *item,document_t *out,bool preview,doc_window_t *window)
+static doc_result_t load_book(const book_item_t *item,document_t *out,bool preview,doc_window_t *window,doc_stop_t *stop)
 {
     if(item->size>DOC_MAX_SOURCE)return DOC_LIMIT;
     char path[24];
@@ -140,7 +140,7 @@ static doc_result_t load_book(const book_item_t *item,document_t *out,bool previ
     doc_result_t result=DOC_IO;
     if(f_open(fp,path,FA_READ)==FR_OK){
         doc_source_t src={fp,item->size,part};
-        if(f_size(fp)==item->size)result=preview?doc_preview(&src,item->kind,out):doc_window(&src,item->kind,window,out);
+        if(f_size(fp)==item->size)result=preview?doc_preview_until(&src,item->kind,out,stop):doc_window(&src,item->kind,window,out);
         if(f_close(fp)!=FR_OK || !storage_ready()){
             if(!result)doc_release(out);
             result=DOC_IO;
@@ -151,13 +151,17 @@ static doc_result_t load_book(const book_item_t *item,document_t *out,bool previ
 }
 doc_result_t storage_preview(const book_item_t *item,document_t *out)
 {
-    return load_book(item,out,true,NULL);
+    return storage_preview_until(item,out,NULL);
+}
+doc_result_t storage_preview_until(const book_item_t *item,document_t *out,doc_stop_t *stop)
+{
+    return load_book(item,out,true,NULL,stop);
 }
 doc_result_t storage_document(const book_item_t *item,document_t *out)
 {
-    return load_book(item,out,false,NULL);
+    return load_book(item,out,false,NULL,NULL);
 }
 doc_result_t storage_window(const book_item_t *item,doc_window_t *window,document_t *out)
 {
-    return load_book(item,out,false,window);
+    return load_book(item,out,false,window,NULL);
 }

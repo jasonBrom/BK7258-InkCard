@@ -254,6 +254,15 @@ bool control_pending(void)
 {
     return __atomic_load_n(&mailbox.state,__ATOMIC_ACQUIRE)!=IDLE;
 }
+bool control_media_idle(void)
+{
+    unsigned state=IDLE;
+    if(!__atomic_compare_exchange_n(&mailbox.state,&state,HANDLING,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))
+        return false;
+    bool idle=!transfer.p;
+    __atomic_store_n(&mailbox.state,IDLE,__ATOMIC_RELEASE);
+    return idle;
+}
 bool control_tick(model_t *m,bool idle,bool *redraw)
 {
     if(card_meter_active())

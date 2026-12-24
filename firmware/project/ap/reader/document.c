@@ -50,8 +50,14 @@ bool fetch(builder_t *b,unsigned at,void *dst,unsigned n)
     if(b->error)return false;
     if(!fits(at,n,b->src->size))return fail(b,DOC_DAMAGED);
     if(b->preview){
+        if(doc_stopped(b->stop))return fail(b,DOC_IO);
         if(n>b->preview_left)return fail(b,DOC_LIMIT);
         b->preview_left-=n;
+    }
+    /* Split a stored ZIP member too. DEFLATE already refills in chunks. */
+    while(b->stop && n>16384u){
+        if(!b->src->read(b->src->file,at,dst,16384u) || doc_stopped(b->stop))return fail(b,DOC_IO);
+        dst=(byte *)dst+16384u;at+=16384u;n-=16384u;
     }
     if(n && !b->src->read(b->src->file,at,dst,n))return fail(b,DOC_IO);
     return true;
@@ -226,17 +232,22 @@ static bool read_loose(builder_t *b,doc_kind_t type)
 }
 doc_result_t doc_preview(const doc_source_t *src,doc_kind_t format,document_t *out)
 {
+    return doc_preview_until(src,format,out,NULL);
+}
+doc_result_t doc_preview_until(const doc_source_t *src,doc_kind_t format,document_t *out,doc_stop_t *stop)
+{
     memset(out,0,sizeof *out);
     if(!src || !src->read)return DOC_IO;
     if(!src->size)return DOC_EMPTY;
     if(src->size>DOC_MAX_SOURCE)return DOC_LIMIT;
-    builder_t b={.src=src,.out=out,.preview=true,.preview_left=3u*1024*1024};
+    builder_t b={.src=src,.out=out,.preview=true,.preview_left=3u*1024*1024,.stop=stop};
     bool ok;
     switch(format){
     case DOC_EPUB:case DOC_DOCX:ok=read_package(&b,format);break;
     case DOC_AZW:case DOC_AZW3:case DOC_MOBI:ok=read_kindle(&b);break;
     default:return DOC_UNSUPPORTED;
     }
+    if(stop && stop->stopped)b.error=DOC_IO;
     if(!ok && !b.error)b.error=DOC_DAMAGED;
     if(b.error)doc_release(out);
     return b.error;

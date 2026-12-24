@@ -239,7 +239,7 @@ static void book_cover(palm_t *p,const header_t *h,unsigned offset)
     if(!record_len(p,id) || record_len(p,id)>1024*1024)return;
     byte *data=record_data(p,id,1024*1024,&n);
     if(data){
-        doc_thumbnail(p->b->out,data,n);
+        doc_thumbnail(p->b,data,n);
         doc_free(data);
     }
     if(p->b->error!=DOC_IO)p->b->error=DOC_OK;

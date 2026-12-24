@@ -18,4 +18,6 @@ bool control_peer(unsigned index,uint8_t public_key[65]);
 bool control_pairing(void);
 void control_register(uint8_t data[192],const uint8_t public_key[65],uint32_t code);
 bool control_pending(void);
+/* Foreground only. Includes gaps between file-transfer packets. */
+bool control_media_idle(void);
 bool control_card_write(const char *name,const uint8_t *bytes,unsigned count,uint32_t epoch);

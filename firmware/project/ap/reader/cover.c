@@ -13,6 +13,7 @@ typedef struct {
     unsigned done;
     unsigned width,height;
     bool luminance;
+    doc_stop_t *stop;
     unsigned orientation;
 } image_target_t;
 
@@ -109,6 +110,7 @@ static void finish_bitmap(image_target_t *d)
     jacket_filter_t *filter=doc_malloc(sizeof *filter);
     unsigned pitch=(d->width+7u)/8u;
     for(unsigned y=0;y<d->height;y++){
+        if(!(y%4u) && doc_stopped(d->stop))break;
         byte *p=d->cover+y*pitch;
         if(filter)memcpy(p,jacket_row(filter,&src,y,false),pitch);
         else for(unsigned x=0;x<d->width;x++)
@@ -164,6 +166,7 @@ static int block_pixels(JDEC *decoder,void *rgb,JRECT *rect)
 {
     jpeg_t *s=decoder->device;
     image_target_t *d=s->d;
+    if(!rect->left && doc_stopped(d->stop))return 0;
     unsigned flag=d->orientation,rw=decoder->width,rh=decoder->height;
     bool rotate=flag>=5u;
     unsigned w=rotate?d->height:d->width,h=rotate?d->width:d->height;
@@ -272,15 +275,18 @@ static bool decode_image(image_target_t *target,const byte *bytes,unsigned n)
         doc_free(target->area);target->area=NULL;
     }
     if(ok)finish_bitmap(target);
+    if(target->stop && target->stop->stopped)ok=false;
     if(!ok && target->cover){
         doc_free(target->cover);
         target->cover=NULL;
     }
     return ok;
 }
-void doc_thumbnail(document_t *d,const byte *bytes,unsigned n)
+void doc_thumbnail(builder_t *b,const byte *bytes,unsigned n)
 {
-    image_target_t t={0};
+    if(doc_stopped(b->stop))return;
+    document_t *d=b->out;
+    image_target_t t={.stop=b->stop};
     if(d->cover || !decode_image(&t,bytes,n))return;
     d->cover=t.cover;d->cover_tone=t.tone;d->width=t.width;d->height=t.height;
 }

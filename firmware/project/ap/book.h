@@ -27,10 +27,14 @@ const char *book_list_title(unsigned i);
 const char *book_list_kind(unsigned i);
 const char *book_list_path(unsigned i);
 unsigned book_list_bytes(unsigned i);
-enum { BOOK_PREVIEW_READ=1, BOOK_PREVIEW_IMAGE=2, BOOK_PREVIEW_MORE=4, BOOK_PREVIEW_DRAW=8 };
+enum { BOOK_PREVIEW_READ=1, BOOK_PREVIEW_IMAGE=2, BOOK_PREVIEW_MORE=4, BOOK_PREVIEW_DRAW=8,
+       BOOK_PREVIEW_YIELD=16 };
 const book_card_t *book_jacket(unsigned i);
 unsigned book_recent_page(unsigned i,unsigned *total);
 unsigned book_jacket_step(unsigned focus,unsigned rows);
+bool book_jacket_pending(unsigned focus,unsigned rows);
+unsigned book_jacket_prime(bool (*stop)(void *),void *ctx);
+unsigned book_jacket_try(unsigned focus,unsigned rows,bool (*stop)(void *),void *ctx);
 bool book_show_front(unsigned index);
 bool book_select(unsigned index);
 void book_open(void);

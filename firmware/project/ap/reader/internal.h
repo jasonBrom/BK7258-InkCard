@@ -24,6 +24,7 @@ typedef struct {
     doc_result_t error;
     bool pending_space,heading,preview;
     unsigned preview_left,member;
+    doc_stop_t *stop;
 } builder_t;
 static inline unsigned be16(const byte *p){return ((unsigned)p[0]<<8)|p[1];}
 static inline uint32_t be32(const byte *p){return ((uint32_t)be16(p)<<16)|be16(p+2);}
@@ -55,7 +56,7 @@ bool markup(builder_t *b,const byte *data,unsigned n,doc_kind_t mode);
 bool read_package(builder_t *b,doc_kind_t mode);
 bool read_kindle(builder_t *b);
 bool legacy_text(builder_t *b,slice_t source,bool html,unsigned cp);
-void doc_thumbnail(document_t *out,const byte *data,unsigned n);
+void doc_thumbnail(builder_t *b,const byte *data,unsigned n);
 
 typedef struct {
     slice_t name,attrs,text;

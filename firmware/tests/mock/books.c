@@ -61,9 +61,11 @@ bool storage_books(book_item_t *list,unsigned *count,unsigned limit)
     return true;
 }
 unsigned preview_reads;
+bool mock_preview_io;
 doc_result_t storage_preview(const book_item_t *item,document_t *out)
 {
     ++preview_reads;
+    if(mock_preview_io)return DOC_IO;
 #ifdef INK_STORY_FRAMES
     if(item->path[11]=='2')return from_story(out,false);
 #endif
@@ -83,6 +85,14 @@ doc_result_t storage_preview(const book_item_t *item,document_t *out)
             out->cover[j*pitch+k/8]&=~(128u>>(k%8));
     }
     return DOC_OK;
+}
+doc_result_t storage_preview_until(const book_item_t *item,document_t *out,doc_stop_t *stop)
+{
+    if(doc_stopped(stop))return DOC_IO;
+    doc_result_t result=storage_preview(item,out);
+    /* Model a key while a decoded cover is still private to this pass. */
+    (void)doc_stopped(stop);
+    return result;
 }
 doc_result_t storage_window(const book_item_t *item,doc_window_t *window,document_t *out)
 {

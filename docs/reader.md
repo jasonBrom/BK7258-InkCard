@@ -4,6 +4,14 @@
 
 ![模拟书架、《雾线以北》封面和第一章的固件画面](assets/reader.png)
 
+## 第一次进书架
+
+从 4.0.21 开始，空气主页空闲时，卡片会把当前选中那本书的封面放到内存里。第一次进书架就能和书名一起显示。开机后马上翻到书架，或遇到慢卡、大图，可能先看到文件名和「读取封面」。停在这一页会补图，想继续翻就直接拨动。
+
+每次更新书目只尝试预读一本、一次，时间预算 2.4 秒。正在传书、扫描气味或运行采集任务时会让开。用电池时，电压低于 3.70 V、读数异常、进入静置节能或低电量模式都会跳过预读。这个电压条件只影响后台准备，打开书架照常工作。预读不会另写缓存文件，也不需要在电脑上转换原书。
+
+如果还在读取或解码，卡片会在下一次检查按键时放下这张图。回到书架后还可以重新加载。已经交给墨水屏的那次刷新要等它结束，正在执行的 TF 读操作也要等它返回。多本书的列表优先显示选中行，随后补同屏缩略图。
+
 ## 按自己的习惯排版
 
 ![4.0.16 实际固件渲染的正文、排版预览和章节目录](assets/reader-416.png)
@@ -75,7 +83,7 @@
 
 柔和模式把一个像素没表示完的明暗分给邻近像素，逐行交替方向。这样能减轻规则格纹。纯黑白直接按明暗分界，去掉模拟灰度的网点，也会舍去中间调细节。两种方式最后都输出一位黑白，沿用原厂驱动，没有更改 VCOM 或加载自定义波形。可参看[蛇形误差扩散论文](https://www.imaging.org/common/uploaded%20files/pdfs/Papers/1999/RP-0-93/1796.pdf)、[屏厂规格书](https://admin.osptek.com/uploads/EPD_0426_A02_f14fa2c9ce.pdf)以及[卡片逐行处理实现](../firmware/project/ap/jacket_tone.h)。
 
-借鉴 [KOReader 的网格书架](https://github.com/koreader/koreader/blob/master/plugins/coverbrowser.koplugin/mosaicmenu.lua)和[书目信息缓存](https://github.com/koreader/koreader/blob/master/plugins/coverbrowser.koplugin/bookinfomanager.lua)，卡片把浏览和打开分成两步。书架先列文件，空闲时优先补选中书的图，然后逐本补同一屏的其余书。内存里最多缓存一屏的六本预览。换卡后不用旧图。
+借鉴 [KOReader 的网格书架](https://github.com/koreader/koreader/blob/master/plugins/coverbrowser.koplugin/mosaicmenu.lua)和[书目信息缓存](https://github.com/koreader/koreader/blob/master/plugins/coverbrowser.koplugin/bookinfomanager.lua)，卡片把浏览和打开分成两步。列表先显示文件名，空闲时先补选中书的图，再逐本补同一屏的其余书。内存里最多缓存一屏的六本预览。换卡后不用旧图。
 
 - 竖版、横版封面都按比例缩放，空位用白纸补齐。有亮度源就按面积缩小。只有旧黑白图时按区域统计墨点。
 - 如果图源损坏、封面格式超出限制，列表仍可用书名、格式和编号辨认。无图不代表正文打不开。
@@ -95,7 +103,7 @@ TF 卡
 └── 森林来信.mobi
 ```
 
-书架最多列出 128 本，隐藏文件和系统文件会被跳过。第一次先看文件名，封面和作者会陆续补上。有书名元数据时，打开后会优先显示书名。给自己的文件留些辨识度，尽量避开根目录的 `BOOK.TXT`、`NFC.TXT` 和 `ICB00` 至 `ICB07` 这几组保留名。
+书架最多列出 128 本，隐藏文件和系统文件会被跳过。暂时没有封面或作者时，仍可按文件名选书。有书名元数据时，打开后会优先显示书名。给自己的文件留些辨识度，尽量避开根目录的 `BOOK.TXT`、`NFC.TXT` 和 `ICB00` 至 `ICB07` 这几组保留名。
 
 | 文件 | 能读什么 | 需要留意 |
 | --- | --- | --- |

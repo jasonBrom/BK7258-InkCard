@@ -166,6 +166,15 @@ button_t controls_read(void)
     rtos_exit_critical(flags);
     return key;
 }
+bool controls_pending(void)
+{
+    uint32_t flags=rtos_enter_critical();
+    bool waiting=front!=back;
+    rtos_exit_critical(flags);
+    /* The queue only fills on release. A held wheel should preempt an
+     * optional cover too, without consuming the eventual key event. */
+    return waiting || !board_level(PIN_LEFT) || !board_level(PIN_RIGHT) || !board_level(PIN_KEY);
+}
 void controls_flush(void)
 {
     uint32_t flags=rtos_enter_critical();
