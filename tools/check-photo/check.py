@@ -95,6 +95,23 @@ def main(folder):
     def call(*args):
         run(args, cwd=folder, check=True)
 
+    exe = folder / ('card.exe' if os.name == 'nt' else 'card')
+    call(os.environ.get('CC', 'gcc'), '-std=c11', '-O2', '-DBOOK_HOST_TEST',
+         '-I', FW/'tests/mock', '-I', AP, HERE/'card.c', AP/'terminal.c', AP/'badge_core.c',
+         '-lm', '-o', exe)
+
+    # Verify the exact card we offer to users, including its stored CRC,
+    # and both versions of the circles used in the local comparison.
+    sys.path.insert(0, str(ROOT/'tools'))
+    from gray_card import chart, encode
+    for name, sampling in [('levels', True), ('center', False)]:
+        (folder/(name+'.bin')).write_bytes(encode(chart(supersample=sampling)))
+        call(exe, name+'.bin', name+'.mono', name+'.gray', name+'.deep')
+    run(['node', '--test', ROOT/'tools/print_view.test.mjs'], cwd=folder, check=True,
+        env={**os.environ, 'INK_PROOF_DIR': str(folder)})
+    if sys.argv[1:] == ['--sheets']:
+        return
+
     tsx = ROOT / 'web/node_modules/tsx/dist/cli.mjs'
     if not tsx.is_file():
         raise SystemExit('Run npm ci in web/ first.')
@@ -113,10 +130,6 @@ def main(folder):
     call('javac', '-encoding', 'UTF-8', '-sourcepath', ROOT/'android/link/src',
          '-d', '.', HERE/'Phone.java')
     call('java', '-ea', '-cp', '.', 'dev.inkcard.link.Phone', '.')
-    exe = folder / ('card.exe' if os.name == 'nt' else 'card')
-    call(os.environ.get('CC', 'gcc'), '-std=c11', '-O2', '-DBOOK_HOST_TEST',
-         '-I', FW/'tests/mock', '-I', AP, HERE/'card.c', AP/'terminal.c', AP/'badge_core.c',
-         '-lm', '-o', exe)
     call(exe, 'web.bkg', 'card.mono', 'source.luma', 'card.fixed', 'nearest.mono', 'card.gray', 'card.deep')
     check_blocks(folder, 'fixed', ['cli', 'web', 'phone', 'card'], 48000, 1)
     check_blocks(folder, 'luma', ['ref', 'web', 'phone'], count, 31)

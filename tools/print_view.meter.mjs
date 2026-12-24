@@ -219,6 +219,11 @@ function bindMeter() {
       byId('comment').textContent = counts+'同一档两排最大差 '+spread.toFixed(1)+'。'+
         (demo ? '这是数字样张，不代表实屏。' :
           spread > 25 ? '两排差异较大，建议检查反光、阴影和定位点。' : '')
+      if (!demo) {
+        const width = (a,b) => Math.hypot(corners[a][0]-corners[b][0],corners[a][1]-corners[b][1])
+        if (Math.min(width(0,1),width(2,3)) < 432)
+          byId('comment').textContent += ' 屏幕在照片里偏小。保留四个圆点，让屏幕尽量占满画面后再比较。'
+      }
       plot(byId('curve'),entries)
       entries.forEach(({first,second,kind},i) => {
         const row = byId('values').insertRow()

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { project, measure, refine, csvText } from './print_view.meter.mjs'
 
@@ -100,4 +101,60 @@ test('snap rough taps to the four marks without depending on the 16 tones', () =
     image.data.fill(240)
     assert.deepEqual(refine(image,rough),{matched:0,fitted:rough})
   }
+})
+
+// When called by check-photo/check.py, compare every decoded PNG pixel
+// against fresh AP output. No photographic assets or optional PNG library.
+if (process.env.INK_PROOF_DIR) {
+  test('downloadable test card goes through the real AP rasterizer', () => {
+    for (const [name,raw,start,count] of [
+      ['levels4','levels.gray',0,2], ['levels_soft4','levels.gray',2,2],
+      ['levels16','levels.deep',0,4], ['center16','center.deep',0,4],
+    ]) {
+      const bytes = readFileSync(join(process.env.INK_PROOF_DIR,raw))
+      assert.equal(bytes.length,192000)
+      const {data} = frame(name)
+      for (let i = 0; i < 384000; ++i) {
+        let v = 0
+        for (let p = start; p < start+count; ++p)
+          v = 2*v + ((bytes[p*48000+(i>>3)] >> (7-i%8)) & 1)
+        if (data[4*i] !== v*255/((1<<count)-1)) assert.fail(name+' differs at pixel '+i)
+      }
+    }
+  })
+}
+
+test('four subpixel samples improve arc and line coverage at both polarities', t => {
+  // Independently integrate the geometry at 32 x 32 positions. Use physical
+  // drawing coordinates, not the source generator's quarter-pixel arithmetic.
+  const centre = frame('center16').data, quarter = frame('levels16').data
+  const count = 32, samples = count*count
+  let edges = 0, missed = 0, singleError = 0, quarterError = 0
+  for (let y = 0; y < 216; ++y) for (let x = 0; x < 216; ++x) {
+    let black = 0
+    for (let j = 0; j < count; ++j) for (let k = 0; k < count; ++k) {
+      const u = x-108+(k+.5)/count, v = y-108+(j+.5)/count
+      const r = Math.sqrt(u*u+v*v)
+      if (r < 3.75 || Math.abs(r-15)<2 || Math.abs(r-32)<1.5 || Math.abs(r-51)<1 ||
+          Math.abs(r-70)<.5 || Math.abs(r-88)<.5 ||
+          (r < 96.5 && (Math.abs(3*v-u)<1.5 || Math.abs(u+v)<.75 || Math.abs(5*u-v)<2.5)))
+        black++
+    }
+    for (const negative of [0,1]) {
+      const i = 4*((518+y)*480 + 24+x+negative*216)
+      const target = 255*(negative ? black : samples-black)/samples
+      if (black === 0 || black === samples) {
+        if (quarter[i] !== target) ++missed
+      } else {
+        ++edges
+        singleError += (centre[i]-target)**2
+        quarterError += (quarter[i]-target)**2
+      }
+    }
+  }
+  const single = Math.sqrt(singleError/edges), four = Math.sqrt(quarterError/edges)
+  t.diagnostic('Digital edge RMS, '+edges+' pixels, centre '+single.toFixed(3)+
+    ', 2x2 '+four.toFixed(3)+', changed flats '+missed)
+  assert.ok(edges > 9000 && four < 25 && four < .55*single)
+  assert.ok(missed < .001*(2*216*216-edges))
 })

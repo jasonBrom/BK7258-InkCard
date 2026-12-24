@@ -11,6 +11,12 @@ on:
       - 'tools/package_home.py'
       - 'tools/print_view.*'
       - 'tools/gray_card.py'
+      - 'tools/check-photo/card.c'
+      - 'tools/check-photo/check.py'
+      - 'firmware/project/ap/gray_raster.h'
+      - 'firmware/project/ap/ink_gc16.h'
+      - 'firmware/project/ap/photo_raster.h'
+      - 'firmware/project/ap/jacket_tone.h'
       - 'docs/assets/print/**'
       - 'firmware/tools/ink_home.py'
       - 'custom_components/inkcard/**'
@@ -58,7 +64,7 @@ jobs:
           python3 tools/package_home.py web/dist/InkCard-Home-Assistant.zip
       - name: Build the offline display comparison
         run: |
-          node --test tools/print_view.test.mjs
+          python3 tools/check-photo/check.py --sheets
           python3 tools/print_view.py web/dist/compare.html
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
