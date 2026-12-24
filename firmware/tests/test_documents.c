@@ -6,13 +6,14 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-typedef struct {FILE *f;unsigned size,reads,abort_at,max_read;} file_t;
+typedef struct {FILE *f;unsigned size,reads,abort_at,max_read;uint64_t bytes;} file_t;
 
 static bool part(void *handle,uint32_t at,void *dst,unsigned n){
     file_t *src=handle;
     assert(at<=src->size && n<=src->size-at);
     if(src->max_read)assert(n<=src->max_read);
     if(++src->reads==src->abort_at)return false;
+    src->bytes+=n;
     return fseek(src->f,at,SEEK_SET)==0 && fread(dst,1,n,src->f)==n;
 }
 static void save(const char *name,const void *data,unsigned n)
@@ -87,6 +88,33 @@ static void cancel_preview(const doc_source_t *src,doc_kind_t kind,const documen
     file->max_read=0;
     doc_release(&out);
 }
+static void reuse_preview(const doc_source_t *src,doc_kind_t kind)
+{
+    file_t *file=src->file;
+    document_t a,b;
+    doc_window_t w={0},hot={.skip_cover=true};
+    unsigned saved=file->reads;
+    file->bytes=0;
+    assert(doc_window(src,kind,&w,&a)==DOC_OK && a.cover);
+    uint64_t with_cover=file->bytes;
+    file->bytes=0;
+    assert(doc_window(src,kind,&hot,&b)==DOC_OK);
+    assert(file->bytes<with_cover && !b.cover && !b.cover_tone && !b.width && !b.height);
+    assert(w.identity==hot.identity && w.count==hot.count);
+    assert(!strcmp(a.title,b.title) && !strcmp(a.author,b.author));
+    assert(a.length==b.length && !memcmp(a.text,b.text,a.length));
+    assert(a.link_count==b.link_count && a.link_cut==b.link_cut);
+    for(unsigned k=0;k<a.link_count;k++){
+        const doc_link_t *x=a.links+k,*y=b.links+k;
+        assert(x->member==y->member && x->offset==y->offset && x->part==y->part);
+        assert(!strcmp(x->label,y->label) && !strcmp(x->fragment,y->fragment));
+    }
+    FILE *log=fopen("reuse.tsv","a");assert(log);
+    fprintf(log,"%s\t%llu\t%llu\n",doc_label(kind),(unsigned long long)with_cover,
+            (unsigned long long)file->bytes);assert(!fclose(log));
+    doc_release(&a);doc_release(&b);
+    file->reads=saved;
+}
 int main(int argc,char **argv)
 {
     assert(argc==3);
@@ -112,6 +140,17 @@ int main(int argc,char **argv)
     doc_kind_t kind=doc_format(argv[1]);
     assert(kind && *doc_label(kind));
     document_t doc;
+    if(!strcmp(argv[2],"previewcost")){
+        assert(doc_preview(&src,kind,&doc)==DOC_OK && doc.cover && !doc.text);
+        printf("%llu %u ",(unsigned long long)file.bytes,file.reads);
+        doc_release(&doc);
+        file.bytes=0;file.reads=0;
+        doc_window_t hot={.skip_cover=true};
+        assert(doc_window(&src,kind,&hot,&doc)==DOC_OK && !doc.cover && doc.length);
+        printf("%llu %u\n",(unsigned long long)file.bytes,file.reads);
+        doc_release(&doc);
+        assert(!fclose(file.f));return 0;
+    }
     if(!strcmp(argv[2],"navigation")){
         unsigned parts=1;
         for(unsigned k=0;k<parts;k++){
@@ -195,6 +234,7 @@ int main(int argc,char **argv)
             if(kind!=DOC_DOCX)assert(!strcmp(doc.title,preview.title) && !strcmp(doc.author,preview.author));
             if(kind!=DOC_DOCX)assert(file.reads<full_reads);
         }
+        if(!status && doc.cover)reuse_preview(&src,kind);
         if(status==DOC_LOCKED)assert(p==DOC_LOCKED && !preview.cover);
         doc_release(&preview);
         if(!p && !strcmp(argv[2],"interrupt")){

@@ -211,7 +211,13 @@ static void read_controls(void)
     assert(book_jacket(6) && book_jacket(7) && !book_jacket(1));
     assert(!book_jacket_step(8,6) && !book_jacket_step(0,0) && !book_jacket_step(1,8));
     snap("books_tail");
+    extern unsigned skip_requests;
+    extern bool mock_body_io;
+    const uint8_t *chosen=book_jacket(7)->pixels;
+    assert(chosen);
+    unsigned saved=skip_requests;
     key(KEY_NEXT);key(KEY_OK);assert(m.view==READING && book_sections()==2);
+    assert(skip_requests==saved+1 && book_card()->pixels==chosen);
     snap("books_open");
     key(KEY_BACK);assert(m.view==BOOK_LIST && m.focus==7);
     unsigned recent=0;
@@ -230,6 +236,29 @@ static void read_controls(void)
     key(KEY_SOUND);assert(book_part()==2 && book_page()==1);
     key(KEY_BACK);assert(m.view==BOOK_LIST);
     fixture_windows=fixture_links=0;
+    assert(skip_requests==saved+6 && book_card()->pixels==chosen);
+    /* A failed open cannot consume the cached cover. Keep only one
+     * owner, even across reassignment of the same direct-mapped slot. */
+    assert(book_show_front(6) && book_jacket(7)->pixels==chosen);
+    mock_body_io=true;
+    assert(!book_select(7) && book_jacket(7)->pixels==chosen && !book_total());
+    mock_body_io=false;
+    assert(book_select(7) && book_card()->pixels==chosen);
+    assert(book_jacket_step(1,1)&BOOK_PREVIEW_IMAGE);
+    assert(book_card()->pixels==chosen && book_jacket(1)->pixels!=chosen);
+    const uint8_t *neighbour=book_jacket(1)->pixels;
+    assert(book_select(1) && book_card()->pixels==neighbour && !book_jacket(7));
+    book_close();
+    /* A card edge can arrive after the last successful file read.
+     * Don't apply either the old preview or a saved position. */
+    extern uint32_t *mock_body_swap;
+    assert(book_jacket(2) && book_jacket(2)->pixels);
+    mock_body_swap=&fixture_epoch;
+    assert(!book_select(2) && !book_total() && !book_pending());
+    mock_body_swap=NULL;
+    assert(!book_jacket(2) && !book_card()->pixels);
+    book_close();
+    puts("PASS reuse selected cover across open, segment switches, failed open, conflicting slots and card swap");
     key(KEY_BACK);assert(m.view==ROOT);
     fixture_books=0;
     app_media(&m);assert(!book_count());

@@ -180,8 +180,13 @@ python3 tools/test_igp.py
 python3 firmware/tests/run.py --sanitize
 # 原书读取和虚拟 FAT32 卡需要已设置的 SDK_DIR
 python3 firmware/tests/check_books.py --sanitize
+# 供电、TF 目录和检查工具使用模拟回复
+python3 firmware/tests/test_energy_tool.py
+python3 firmware/tests/test_tf_check_tool.py
+python3 firmware/tests/test_tf_meter_tool.py
+# 在安装了 cryptography 和 pyserial 的 Python 虚拟环境中测试拆行接收
+python3 firmware/tests/test_usb_reader.py
 # 下面两项使用本次构建的 OTA 文件，需先运行 bash firmware/build.sh display 或 both
-# 在前面安装了 cryptography 和 pyserial 的 Python 虚拟环境中运行
 python3 firmware/tests/check_ota.py
 python3 firmware/tests/check_ota_link.py
 # 可选，另需授权的 BSEC 和 ARM 工具

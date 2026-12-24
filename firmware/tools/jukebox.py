@@ -89,12 +89,23 @@ def usb_read(p,kind,size,timeout=4):
     end=time.monotonic()+timeout
     chunks={}
     pat=re.compile(rb'IK'+kind+rb'([0-6])=([0-9a-f]+)')
+    pending=b''
     while time.monotonic()<end:
-        line=p.read_until(b'\n',size=512)
+        # read_until can return just part of a CLI line at any timeout.
+        # Keep its suffix across reads, including empty reads, without
+        # extending the reply deadline or resending an operation.
+        part=p.read_until(b'\n',size=512)
+        if not part:continue
+        pending=(pending+part)[-1024:]
+        if not pending.endswith(b'\n'):continue
+        line,pending=pending,b''
         for i,data in pat.findall(line):
             idx=int(i)
             if len(data)==min(size-32*idx,32)*2:
-                chunks[idx]=bytes.fromhex(data.decode('ascii'))
+                piece=bytes.fromhex(data.decode('ascii'))
+                if idx in chunks and piece!=chunks[idx]:
+                    raise Failure("串口返回冲突分片。")
+                chunks[idx]=piece
         if sum(map(len,chunks.values()))==size:
             return b''.join(chunks[i] for i in sorted(chunks))
     raise Failure("卡片未完整应答，请检查 USB 连接并刷新状态。")

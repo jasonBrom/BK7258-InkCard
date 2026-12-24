@@ -31,35 +31,59 @@ static const byte *find(archive_t *a,const char *name)
 {
     return *lookup(a,(slice_t){(const byte *)name,(unsigned)strlen(name)});
 }
+/* The ZIP comment can be 65535 bytes. The common short-comment case
+ * fits in a few sectors of the existing inflate buffer. Read the rest
+ * only if needed, including signatures that straddle the first read. */
+enum { END_BYTES=22, END_LIMIT=END_BYTES+65535, TAIL_BYTES=4096 };
+static bool zip_end(archive_t *a,unsigned start,byte end[END_BYTES],unsigned *end_at)
+{
+    builder_t *b=a->b;
+    unsigned size=b->src->size,have=size-start,limit=size>END_LIMIT?END_LIMIT:size;
+    byte *tail=a->work;
+    if(!fetch(b,start,tail,have))return false;
+    unsigned count=have,scan=have-END_BYTES+1;
+    for(;;){
+        while(scan){
+            unsigned i=--scan;
+            if(le32(tail+i)!=0x06054b50 || le16(tail+i+20)!=count-i-END_BYTES)continue;
+            memcpy(end,tail+i,END_BYTES);
+            *end_at=size-count+i;
+            if(tail!=a->work)doc_free(tail);
+            return true;
+        }
+        if(count==limit)break;
+        scan=limit-count;
+        tail=allocate(b,limit);
+        if(!tail)return false;
+        if(!fetch(b,size-limit,tail,scan)){doc_free(tail);return false;}
+        memcpy(tail+scan,a->work,have);
+        count=limit;
+    }
+    bool compound=count==size && !memcmp(tail,"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",8);
+    if(tail!=a->work)doc_free(tail);
+    return fail(b,compound?DOC_LOCKED:DOC_DAMAGED);
+}
 static bool directory(archive_t *a)
 {
     builder_t *b=a->b;
     unsigned size=b->src->size;
-    if(size<22)return fail(b,DOC_DAMAGED);
-    unsigned count=size>65557?65557:size;
-    byte *tail=allocate(b,count);
-    if(!tail)return false;
-    if(!fetch(b,size-count,tail,count)){doc_free(tail);return false;}
-    const byte *end=NULL;
-    for(unsigned i=count-22;;i--){
-        if(le32(tail+i)==0x06054b50 && le16(tail+i+20)==count-i-22){end=tail+i;break;}
-        if(!i)break;
-    }
-    if(!end){
-        bool compound=count>=8 && size==count && !memcmp(tail,"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",8);
-        doc_free(tail);
-        return fail(b,compound?DOC_LOCKED:DOC_DAMAGED);
-    }
+    if(size<END_BYTES)return fail(b,DOC_DAMAGED);
+    unsigned start=size>TAIL_BYTES?(size-TAIL_BYTES)&~511u:0,end_at=0;
+    byte end[END_BYTES];
+    if(!zip_end(a,start,end,&end_at))return false;
     unsigned files=le16(end+10),n=le32(end+12),at=le32(end+16);
-    bool bad=le32(end+4) || le16(end+8)!=files || !files ||
-             !fits(at,n,size-count+(unsigned)(end-tail));
-    doc_free(tail);
-    if(bad)return fail(b,DOC_DAMAGED);
+    if(le32(end+4) || le16(end+8)!=files || !files || !fits(at,n,end_at))
+        return fail(b,DOC_DAMAGED);
     if(n>ZIP_DIRECTORY || files>ZIP_FILES)return fail(b,DOC_LIMIT);
     a->dir_off=at;
     a->dir=allocate(b,n);
     a->index=(const byte **)allocate(b,ZIP_SLOTS*sizeof *a->index);
-    if(!a->index || !fetch(b,at,a->dir,n))return false;
+    /* Keep the overlap out of the I/O budget. If all records are in
+     * the tail, avoid a backward FAT seek altogether. */
+    unsigned prefix=at<start?start-at:0;
+    if(prefix>n)prefix=n;
+    if(!a->index || !fetch(b,at,a->dir,prefix))return false;
+    if(prefix<n)memcpy(a->dir+prefix,a->work+(at+prefix-start),n-prefix);
     memset(a->index,0,ZIP_SLOTS*sizeof *a->index);
     for(unsigned i=0,pos=0;i<files;i++){
         if(!(i%32u) && doc_stopped(b->stop))return fail(b,DOC_IO);
@@ -384,7 +408,8 @@ static bool epub(archive_t *a,item_t *items)
         }
         d->link_count=used;
     }
-    if(!b->error && (!b->window || !b->window->index) && (b->preview || b->out->length)){
+    if(!b->error && (!b->window || (!b->window->index && !b->window->skip_cover)) &&
+       (b->preview || b->out->length)){
         slice_t paths[]={cover_path,cover_id.n?slot(items,cover_id)->href:(slice_t){0},guide,by_name};
         for(unsigned i=0;i<4 && !b->out->cover && !b->error;i++){
             if(!paths[i].n)continue;
@@ -416,7 +441,7 @@ bool read_package(builder_t *b,doc_kind_t mode)
     if(ok && mode==DOC_DOCX){
         ok=b->preview?find(a,"word/document.xml")!=NULL:word_document(a);
         if(ok)word_metadata(a);
-        if(ok && !b->error){
+        if(ok && !b->error && (!b->window || !b->window->skip_cover)){
             jacket(a,find(a,"docProps/thumbnail.jpeg"),false);
             jacket(a,find(a,"docProps/thumbnail.jpg"),false);
             jacket(a,find(a,"docProps/thumbnail.png"),false);

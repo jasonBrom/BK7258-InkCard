@@ -60,8 +60,9 @@ bool storage_books(book_item_t *list,unsigned *count,unsigned limit)
     }
     return true;
 }
-unsigned preview_reads;
-bool mock_preview_io;
+unsigned preview_reads,skip_requests;
+bool mock_preview_io,mock_body_io;
+uint32_t *mock_body_swap;
 doc_result_t storage_preview(const book_item_t *item,document_t *out)
 {
     ++preview_reads;
@@ -96,6 +97,9 @@ doc_result_t storage_preview_until(const book_item_t *item,document_t *out,doc_s
 }
 doc_result_t storage_window(const book_item_t *item,doc_window_t *window,document_t *out)
 {
+    if(window->skip_cover)skip_requests++;
+    if(mock_body_io)return DOC_IO;
+    if(mock_body_swap)++*mock_body_swap;
     if(fixture_windows){
         window->identity=8723;
         window->count=fixture_windows;

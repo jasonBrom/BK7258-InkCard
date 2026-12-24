@@ -112,8 +112,9 @@ static void shelf(void)
     shelf_cover(x,y,b);
     box(24,587,432,1);
     shelf_caption(b->title,630);
-    const char *by=b->author[0]?b->author:b->pixels?"书籍封面":
-        book_jacket_pending(book_choice(),1)?"读取封面":"电子文本";
+    /* A missing or unsupported jacket may require no further paint.
+     * The title card must make sense even if it stays on the glass. */
+    const char *by=b->author[0]?b->author:b->pixels?"书籍封面":"电子文本";
     unsigned total=0,page=book_recent_page(book_choice(),&total);
     if(page){
         snprintf(id,sizeof id,"上次 %u / %u 页",page,total);

@@ -15,8 +15,24 @@ static bool legacy_item(unsigned i){return i>=listed || !strcmp(library[i].path,
 
 #include "book_jackets.inc"
 
+/* A direct-mapped slot can be evicted by a different preview while the
+ * book is open. Transfer the one allocation, including its tone tail,
+ * only AFTER the reader has accepted the text. Return it on selection
+ * change if that slot is still free. Legacy BOOK.ICV has its own owner. */
+static void park_jacket(void)
+{
+    if(!front_loaded || !card_alloc || legacy_item(choice) || !jackets ||
+       shelf_epoch!=card_change_count())return;
+    jacket_t *slot=jackets+choice%JACKET_SLOTS;
+    if(slot->serial)return;
+    slot->book=front;
+    slot->serial=choice+1;
+    card_alloc=NULL;
+}
 static void select_front(unsigned i)
 {
+    if(i==choice && front_loaded && !legacy_item(i) && shelf_epoch==card_change_count())return;
+    park_jacket();
     if(choice<listed && legacy_item(choice) && !legacy_item(i) && front.custom){
         clear_legacy();
         legacy_jacket=front;
@@ -80,8 +96,15 @@ static const char *load_document(void)
 {
     document_t d={0};
     doc_result_t result;
+    if(shelf_epoch!=reader.media_epoch)return doc_message(DOC_IO);
+    const book_card_t *cached=legacy_item(choice)?NULL:book_jacket(choice);
+    reader.window.skip_cover=cached && cached->pixels && cached->bytes==reader.item.size;
     do {
         result=storage_window(&reader.item,&reader.window,&d);
+        if(reader.media_epoch!=card_change_count()){
+            if(result==DOC_OK)doc_release(&d);
+            return doc_message(DOC_IO);
+        }
         if(result!=DOC_EMPTY || reader.window.index+1>=reader.window.count)break;
         ++reader.window.index;
     }while(true);
@@ -91,16 +114,25 @@ static const char *load_document(void)
     if(!error){
         reader.links=d.links;d.links=NULL;
         reader.link_count=d.link_count;reader.link_cut=d.link_cut;
-        card_clear_art();
+        if(reader.window.skip_cover && !d.cover){
+            if(cached!=&front){
+                card_clear_art();
+                front=*cached;
+                card_alloc=(uint8_t *)front.pixels;
+                memset(jackets+choice%JACKET_SLOTS,0,sizeof *jackets);
+            }
+        }else{
+            card_clear_art();
+            front.width=d.width;front.height=d.height;
+            front.pixels=card_alloc=d.cover;front.tone=d.cover_tone;
+            d.cover=NULL;
+        }
         if(*d.title){
             strcpy(front.title,d.title);
             strcpy(library[choice].title,d.title);
         }
-        strcpy(front.author,d.author);
-        front.custom=*d.title || *d.author || d.cover;
-        front.width=d.width;front.height=d.height;
-        front.pixels=card_alloc=d.cover;front.tone=d.cover_tone;
-        d.cover=NULL;
+        if(*d.author)strcpy(front.author,d.author);
+        front.custom=*d.title || *front.author || front.pixels;
         front.invalid=false;
         front_loaded=true;
     }

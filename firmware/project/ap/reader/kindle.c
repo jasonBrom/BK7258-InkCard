@@ -262,7 +262,7 @@ bool read_kindle(builder_t *b)
         else ok=fail(b,DOC_ENCODING);
     }
     if(raw)doc_free(raw);
-    if(ok){
+    if(ok && (!b->window || !b->window->skip_cover)){
         p.base=0;
         book_cover(&p,&h,h.cover);
         if(h.thumb!=h.cover)book_cover(&p,&h,h.thumb);

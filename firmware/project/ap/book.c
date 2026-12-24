@@ -397,7 +397,8 @@ static bool switch_to(unsigned index,int dir,const doc_link_t *expect)
 {
     if(reader.detached || reader.media_epoch!=card_change_count())return false;
     document_t doc={0};
-    doc_window_t next={.index=index};
+    /* The live front stays attached to the book across segment changes. */
+    doc_window_t next={.index=index,.skip_cover=true};
     doc_result_t result;
     storage_read_begin();
     do{

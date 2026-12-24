@@ -8,7 +8,13 @@
  * Addresses are offsets inside a single opened file, never paths from a book. */
 enum { DOC_MAX_SOURCE=512*1024*1024, DOC_MAX_TEXT=4*1024*1024 };
 enum { DOC_SLICE=192*1024 };
-typedef struct { unsigned index,count; uint32_t identity; } doc_window_t;
+typedef struct {
+    unsigned index,count;
+    uint32_t identity;
+    /* The reader already owns this exact volume's artwork, or is
+     * switching a text segment whose optional artwork is discarded. */
+    bool skip_cover;
+} doc_window_t;
 typedef enum { DOC_NONE, DOC_TXT, DOC_MD, DOC_HTML, DOC_FB2, DOC_DOCX,
                DOC_EPUB, DOC_MOBI, DOC_AZW, DOC_AZW3, DOC_PDB } doc_kind_t;
 typedef struct {

@@ -219,6 +219,45 @@ def run(folder):
     read('epub',archive(parts),layout=(384,288))
     read('docx',archive({'word/document.xml':b'<w:document><w:body><w:p><w:t>Library</w:t></w:p></w:body></w:document>','docProps/thumbnail.png':jacket()}),layout=(384,288))
     assert '路标' in read('epub',epub(jacket()[:-3]+b'xxx'))
+    # Exercise directory records wholly in, crossing, and outside the
+    # aligned tail. Padding is never referenced by the spine or manifest.
+    def padded(records):
+        buf=io.BytesIO(epub(jacket()))
+        with zipfile.ZipFile(buf,'a',zipfile.ZIP_STORED) as z:
+            z.comment=b''
+            z.writestr('unused',bytes(3*1024*1024))
+            for i in range(records):z.writestr(f'padding/{i}',b'')
+        raw=buf.getvalue()
+        assert raw[-22:-18]==b'PK\x05\x06' and raw[-2:]==bytes(2)
+        return raw
+    small=padded(0)
+    def commented(raw,comment):
+        return raw[:-2]+struct.pack('<H',len(comment))+comment
+    def cost(data):
+        path=folder/'cost.epub'
+        path.write_bytes(data)
+        values=subprocess.check_output([folder/'reader',path,'previewcost'],cwd=folder,timeout=30)
+        return tuple(map(int,values.split()))
+    baseline=cost(small)
+    assert max(baseline[0],baseline[2])<8192,baseline
+    assert '尾声' in read('epub',small,interrupt=True,layout=(384,288))
+    assert '尾声' in read('epub',commented(small,b'*'),layout=(384,288))
+    many=padded(160)
+    assert '尾声' in read('epub',many,interrupt=True,layout=(384,288))
+    assert max(cost(many)[::2])<16384
+    # Position the EOCD two bytes before the sector boundary, so its
+    # signature itself straddles the two reads.
+    off=len(small)-22
+    align=(510-off)%512
+    boundary=bytearray(small[:off]+bytes(align)+small[off:])
+    assert (len(boundary)-22)%512==510
+    assert '尾声' in read('epub',commented(boundary,bytes(4090)),interrupt=True,layout=(384,288))
+    longest=commented(small,b'PK\x05\x06'+bytes(65531))
+    assert '尾声' in read('epub',longest,interrupt=True,layout=(384,288))
+    read('epub',longest[:-1],error=4)
+    read('epub',bytes(22),error=4)
+    read('docx',bytes.fromhex('d0cf11e0a1b11ae1')+bytes(4200),error=5)
+    print(f'PASS ZIP comment 0/1/4090/65535, split directory, 3 MiB filler: preview {baseline[0]} B in {baseline[1]} reads, warm text {baseline[2]} B in {baseline[3]} reads')
     read('epub',epub(lock=True),error=5)
     read('epub',epub(stored=True).replace(b'ignored',b'altered'),error=4)
     read('epub',epub()[:-35],error=4)
@@ -295,6 +334,9 @@ def run(folder):
         assert (folder/'author').read_text('utf8')=='山岚手记'
         assert (folder/'cover').read_bytes()==b''.join(rows[i+1:i+34] for i in range(0,len(rows),34))
         print('PASS lighthouse EPUB: 3 chapters and 105600 exact pixels')
+    pairs=[line.split() for line in (folder/'reuse.tsv').read_text().splitlines()]
+    assert len(pairs)>=12 and all(int(a)>int(b) for _,a,b in pairs)
+    print(f'PASS {len(pairs)} cached covers, equal text and metadata, fewer source bytes on every open')
     print(f'PASS {count} book cases, spine & entities, 5 PNG filters, indexed alpha, UTF-16, GBK, Word, FB2, PalmDOC, MOBI, KF8, truncation, encrypted books rejected, I/O interruption',flush=True)
 
 def disk(folder):
