@@ -69,20 +69,149 @@ export function refine(image, corners) {
       }
     if (best === 0) return [cx,cy]
     const [px,py] = point
-    // Average the best plateau instead of choosing its top left pixel.
-    let count = 0, sumX = 0, sumY = 0
-    for (let y = -6; y <= 6; ++y) {
-      for (let x = -6; x <= 6; ++x) {
+    // A single best sample is biased by sensor noise. Centre the
+    // plateau by averaging near-ties within a two-pixel neighbourhood.
+    const nearby = []
+    for (let y = -8; y <= 8; ++y) {
+      for (let x = -8; x <= 8; ++x) {
         const fx = px+(a*x+b*y)/4, fy = py+(c*x+d*y)/4
         const score = probe(fx,fy)
-        if (score > best) { best = score; count = 0; sumX = sumY = 0 }
-        if (score === best) { ++count; sumX += fx; sumY += fy }
+        if (score > best) best = score
+        nearby.push([score,fx,fy])
       }
+    }
+    let count = 0, sumX = 0, sumY = 0
+    for (const [score,fx,fy] of nearby) {
+      if (score >= best*.91) { ++count; sumX += fx; sumY += fy }
     }
     ++matched
     return count ? [sumX/count,sumY/count] : point
   })
   return {matched, fitted}
+}
+
+// A mark has three black runs (rim, centre, rim) across both axes.
+// Find plausible intersections first. Only refine sets of four with
+// the expected spacing. On a busy or ambiguous image, ask for taps.
+export function locate(image) {
+  const {data,width,height} = image
+  if (Math.min(width,height)<125 || width*height>9000000 || data.length!==4*width*height) return null
+  // Limit scratch space to 3 MB even for a 3000 x 3000 input.
+  const stride = width*height > 3000000 ? 2 : 1
+  const w = Math.floor(width/stride), h = Math.floor(height/stride)
+  const gray = new Uint8Array(w*h)
+  for (let y = 0; y < h; ++y) {
+    for (let x = 0; x < w; ++x) {
+      const p = (y*width+x)*4*stride
+      let v = 0
+      for (let k = 0; k < stride; ++k) {
+        for (let j = 0; j < stride; ++j) {
+          const t = p+4*(k*width+j)
+          v += data[t]+2*data[t+1]+data[t+2]
+        }
+      }
+      gray[y*w+x] = v/(4*stride*stride)
+    }
+  }
+  const marks = []
+  const reach = Math.min(w,h)*.13
+  const cross = new Int32Array(6)
+  function plausible(a,b,c,d,e,f) {
+    const span = f-a
+    return span>=8 && span<=reach && d-c>=span*.14 && d-c<=span*.45 &&
+      Math.min(b-a,c-b,e-d,f-e)>=span*.075 && Math.max(b-a,c-b,e-d,f-e)<=span*.3 &&
+      Math.abs(a+f-c-d)<span*.14 && Math.abs(a+f-b-e)<span*.14
+  }
+  function vertical(x,y,span,t) {
+    if (gray[y*w+x]>=t) return
+    for (const dir of [-1,1]) {
+      let i = y
+      for (let r = 0; r<3; ++r) {
+        while (i>=0 && i<h && (gray[i*w+x]<t)===(r!==1)) {
+          i += dir
+          if (Math.abs(i-y)>span) return
+        }
+        if (i<0 || i>=h) return
+        if (dir===1) cross[3+r]=i
+        else cross[2-r]=i+1
+      }
+    }
+    if (!plausible(...cross)) return
+    const sy = cross[5]-cross[0]
+    if (sy<span*.6 || sy>span*1.7) return
+    const cx=x+.5, cy=(cross[0]+cross[5])/2, size=(sy+span)/2
+    // Two diagonals keep printed text and halftone patterns from
+    // flooding the candidate list. Perspective can shear the other two.
+    if (cx<span/2 || cy<sy/2 || cx+span/2>w || cy+sy/2>h) return
+    let diagonals=0
+    for (let sign=0; sign<4; ++sign) {
+      const dx=sign&1?span:-span, dy=sign&2?sy:-sy
+      const sample=k=>gray[Math.floor(cy+dy*k)*w+Math.floor(cx+dx*k)]
+      if (Math.min(sample(.17),sample(.44)) - Math.max(gray[y*w+x],sample(.29))>18) ++diagonals
+    }
+    if (diagonals<2) return
+    const near = marks.find(p => Math.abs(p.x-cx)<size*.3 && Math.abs(p.y-cy)<size*.3)
+    if (near) {
+      near.n++
+      near.x+=(cx-near.x)/near.n
+      near.y+=(cy-near.y)/near.n
+      near.size+=(size-near.size)/near.n
+    } else marks.push({x:cx,y:cy,size,n:1})
+  }
+  // Try several cuts because the bright and shaded corners of a
+  // single screen may have different black and white points.
+  for (const t of [112,160,64,208]) {
+    for (let y = 0; y<h; ++y) {
+      let dark = false, a=0, b=0, c=0, d=0, e=0
+      for (let x=0; x<w; ++x) {
+        if ((gray[y*w+x]<t)===dark) continue
+        dark=!dark
+        if (!dark && a && plausible(a,b,c,d,e,x)) {
+          vertical((a+x)>>1,y,x-a,t)
+          if (marks.length>100) return null
+        }
+        a=b; b=c; c=d; d=e; e=x
+      }
+    }
+  }
+  const list = marks.filter(p => p.n >= (p.size < 11 ? 1 : Math.max(2,p.size*.07)))
+  if (list.length<4 || list.length>12) return null
+  // Centre separations on the card are 432 and 752 pixels. Divide
+  // by the 22-pixel ring diameter to compare at any magnification.
+  const order = []
+  function side(a,b) {
+    return 2*Math.hypot(a.x-b.x,a.y-b.y)/(a.size+b.size)
+  }
+  for (const a of list) for (const b of list) {
+    const x1=side(a,b)
+    if (x1<13 || x1>27) continue
+    for (const c of list) {
+      const y1=side(b,c)
+      if (y1<23 || y1>46 || y1<x1*1.25) continue
+      for (const d of list) {
+        const y2=side(a,d), x2=side(c,d)
+        if (y2<23 || y2>46 || x2<13 || x2>27 || y2<x2*1.25) continue
+        const corners=[a,b,c,d].map(p=>[p.x*stride,p.y*stride])
+        try { project(corners) } catch { continue }
+        order.push(corners)
+        if (order.length>12) return null
+      }
+    }
+  }
+  let found = null
+  for (const corners of order) {
+    const {matched,fitted} = refine(image,corners)
+    if (matched!==4) continue
+    // Two orientations share the same marks. Check the reference
+    // strips without assuming all 16 steps will be visible.
+    try { measure(image,fitted) } catch { continue }
+    if (found) {
+      // Multiple scan lines can converge to the same physical mark.
+      const epsilon=.01*Math.hypot(fitted[0][0]-fitted[1][0],fitted[0][1]-fitted[1][1])
+      if (fitted.some(([x,y],i)=>Math.hypot(x-found[i][0],y-found[i][1])>epsilon)) return null
+    } else found=fitted
+  }
+  return found
 }
 
 function median(list) {
@@ -94,10 +223,10 @@ export function measure(image, corners = anchors) {
   const {width, height, data} = image
   if (!width || !height || data.length !== width*height*4) throw Error('照片尺寸不正确。')
   const map = project(corners)
-  function patch(cx,cy,ry) {
+  function patch(cx,cy,ry,rx=6) {
     const samples = []
     for (let y = -ry; y <= ry; ++y) {
-      for (let x = -6; x <= 6; ++x) {
+      for (let x = -rx; x <= rx; ++x) {
         const [px,py] = map(cx+x,cy+y)
         if (!(px >= 0 && px < width && py >= 0 && py < height)) throw Error(badPoints)
         const p = 4*(Math.floor(py)*width+Math.floor(px))
@@ -115,7 +244,10 @@ export function measure(image, corners = anchors) {
   const rows = [[], []]
   for (let i = 0; i < 16; i++) {
     const x = 37.5 + 27*i
-    const black = patch(x,280.5,2), white = patch(x,298.5,4)
+    // The references span the entire chart. Use 23 of the 27 columns
+    // to avoid overweighting one JPEG block. Keep each step itself
+    // narrow to exclude light leaking from adjacent greys.
+    const black = patch(x,280.5,2,11), white = patch(x,298.5,4,11)
     const range = white.y-black.y
     if (range < 25 || range < 5*Math.max(black.mad,white.mad)) throw Error(noRange)
     for (const row of [0,1]) {
@@ -236,17 +368,21 @@ function bindMeter() {
       state.textContent = error.message
     }
   }
-  function redraw() {
+  function redraw(automatic = false) {
     clearResult()
     ctx.putImageData(original,0,0)
     const radius = Math.max(4,canvas.width/Math.max(1,canvas.clientWidth)*7)
     let adjusted = points
     if (points.length === 4) {
       try {
-        const {matched,fitted} = refine(original,points)
-        adjusted = fitted
-        byId('prompt').textContent = matched === 4 ? '已对齐四个圆心，位置不准可撤回。' :
-          '已识别 '+matched+' 个圆心，其余沿用点击位置。'
+        if (automatic) {
+          byId('prompt').textContent = '已自动定位，请核对四个圆心。'
+        } else {
+          const {matched,fitted} = refine(original,points)
+          adjusted = fitted
+          byId('prompt').textContent = matched === 4 ? '已对齐四个圆心，位置不准可撤回。' :
+            '已识别 '+matched+' 个圆心，其余沿用点击位置。'
+        }
         show(original,adjusted)
       } catch (error) {
         byId('prompt').textContent = '请撤回后重新选择。'
@@ -265,6 +401,7 @@ function bindMeter() {
       ctx.stroke()
     })
     byId('undo').disabled = points.length === 0
+    byId('manual').hidden = points.length !== 4
   }
   async function load(file, sample) {
     reset()
@@ -296,7 +433,9 @@ function bindMeter() {
       }
       byId('source').hidden = false
       original = pixels
-      redraw()
+      const corners = locate(pixels)
+      if (corners) points.push(...corners)
+      redraw(Boolean(corners))
     } catch (error) {
       if (id !== request) return
       reset()
@@ -317,6 +456,9 @@ function bindMeter() {
   }
   byId('undo').onclick = () => {
     if (original && points.length) { points.pop(); redraw() }
+  }
+  byId('manual').onclick = () => {
+    if (original) { points.length = 0; redraw() }
   }
   byId('clear').onclick = reset
   byId('demo4').onclick = () => load(null,0)

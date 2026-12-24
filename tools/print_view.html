@@ -154,7 +154,7 @@ th:first-child,td:first-child{text-align:left}
  </div>
  <details id="meter">
   <summary>从实拍照片检查灰阶顺序</summary>
-  <p>页面只在本机读取照片，不联网，不保存原图。先正对屏幕拍下整张测试卡，尽量避开阴影、反光和滤镜。也可以先试算下方两张样图。</p>
+  <p>正对屏幕拍下整张测试卡，避开反光。选图后自动找四角，没找到时可按提示手动选点。照片只在本机处理，不上传。</p>
   <div class="actions">
    <label class="pick">选择照片<input id="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
    <button id="demo4">试算四灰</button><button id="demo16">试算 16 灰</button>
@@ -163,7 +163,7 @@ th:first-child,td:first-child{text-align:left}
    <div id="source" hidden>
     <p id="prompt" aria-live="polite"></p>
     <canvas id="input" width="480" height="800" aria-label="依次点选四个定位圆的中心"></canvas>
-    <div class="actions"><button id="undo">撤回一点</button><button id="clear">移除照片</button></div>
+    <div class="actions"><button id="undo">撤回一点</button><button id="manual" hidden>重选四角</button><button id="clear">移除照片</button></div>
    </div>
    <div id="report">
     <p id="state" role="status"></p>
@@ -175,7 +175,7 @@ th:first-child,td:first-child{text-align:left}
       <table><thead><tr><th>目标</th><th>正排</th><th>倒排</th><th>相邻变化</th></tr></thead><tbody id="values"></tbody></table>
       <a id="csv" download="InkCard-tones.csv">下载读数 CSV ↓</a>
      </details>
-     <p class="explain">同一档在正排和倒排各取一个区域，用中间的黑白参考条换算到 0–255。相邻两档在两排都超过噪声门槛才算变亮。该门槛取 2 和相邻色块及参考条灰度中位绝对偏差两倍中的最大值。手机曝光和照明会影响读数，不能据此认定屏幕实际可分辨的灰阶数。</p>
+     <p class="explain">同一档在正排和倒排各取一个区域，用中间的黑白参考条换算到 0–255。相邻两档在两排都超过噪声门槛才算变亮。该门槛取 2 和相邻色块及参考条灰度中位绝对偏差两倍中的最大值。验证档位请用纯四灰或单次 16 灰。平滑四灰的细点会被相机混合，可能测出更多过渡。手机曝光和照明也会影响读数。</p>
     </div>
    </div>
   </div>

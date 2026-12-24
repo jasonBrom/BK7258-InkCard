@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { inflateSync } from 'node:zlib'
-import { project, measure, refine, csvText } from './print_view.meter.mjs'
+import { project, measure, refine, csvText, locate } from './print_view.meter.mjs'
 
 // Only the single, unfiltered grayscale IDAT written by render-frames.mjs.
 function frame(name) {
@@ -80,6 +80,21 @@ test('local references remove horizontal lighting falloff, noisy steps remain un
   assert.equal(measure(image).falling,1)
 })
 
+test('a single compression block cannot shift a whole reference column', () => {
+  const image = frame('levels16')
+  const x=37+6*27
+  for (let y=275; y<286; ++y) {
+    for (let k=x-4; k<x+4; ++k) {
+      const i=4*(480*y+k)
+      image.data[i]=image.data[i+1]=image.data[i+2]=24
+    }
+  }
+  const result = measure(image)
+  assert.equal(result.rising,15)
+  assert.equal(result.entries[6].first,102)
+  assert.equal(result.entries[9].second,153)
+})
+
 test('reject wrong corner order, off-image targets, other pages and flat photographs', () => {
   const image = frame('levels16')
   assert.throws(() => project([]))
@@ -101,6 +116,60 @@ test('snap rough taps to the four marks without depending on the 16 tones', () =
     image.data.fill(240)
     assert.deepEqual(refine(image,rough),{matched:0,fitted:rough})
   }
+})
+
+test('locate the card from its marks without assuming the number of visible steps', () => {
+  for (const name of ['levels4','levels16','levels_soft4']) {
+    const image = frame(name)
+    const corners = locate(image)
+    assert.ok(corners)
+    assert.deepEqual(measure(image,corners),measure(image))
+  }
+  for (const name of ['lighthouse16','info16','print16'])
+    assert.equal(locate(frame(name)),null)
+})
+
+test('a partly covered target or two complete cards require manual selection', () => {
+  const {data,width,height} = frame('levels16')
+  const both = new Uint8Array(data.length*2)
+  for (let y=0; y<height; ++y) {
+    const row=data.subarray(y*width*4,(y+1)*width*4)
+    for (const j of [0,1]) both.set(row,(2*y+j)*width*4)
+  }
+  assert.equal(locate({data:both,width:width*2,height}),null)
+  for (let y=0; y<40; ++y) data.fill(255,y*width*4,(y*width+40)*4)
+  assert.equal(locate({data,width,height}),null)
+  // The remaining 3 marks can still refine the user's 4 manual taps.
+  const corners = [[24,25],[451,28],[454,770],[23,769]]
+  const {matched,fitted} = refine({data,width,height},corners)
+  assert.equal(matched,3)
+  assert.equal(measure({data,width,height},fitted).rising,15)
+})
+
+test('sideways card with perspective, sensor noise and uneven light', () => {
+  const src = frame('levels16')
+  const width=968, height=604, data=new Uint8ClampedArray(4*width*height).fill(255)
+  // Inverse of (x,y) -> (875-y/k,62+x/k), k=1+x/3100-y/16000.
+  let seed=157
+  for (let y=0; y<height; ++y) {
+    for (let x=0; x<width; ++x) {
+      const v=874.5-x, u=y-61.5, k=1/(1-u/3100+v/16000)
+      const sx=Math.floor(u*k),sy=Math.floor(v*k)
+      const luminance=sx>=0 && sx<480 && sy>=0 && sy<800 ? src.data[4*(sy*480+sx)] : 75
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0
+      const light=31+luminance*(.43+.2*x/width+.08*y/height)+(seed>>>29)
+      const p=4*(y*width+x)
+      data[p]=data[p+1]=data[p+2]=light
+    }
+  }
+  const image={width,height,data}
+  const marks=locate(image)
+  assert.ok(marks)
+  const {rising,falling,spread}=measure(image,marks)
+  assert.equal(rising,15)
+  assert.equal(falling,0)
+  assert.ok(spread<15)
+  assert.ok(marks[0][0]>840 && marks[0][1]<90)
 })
 
 // When called by check-photo/check.py, compare every decoded PNG pixel
