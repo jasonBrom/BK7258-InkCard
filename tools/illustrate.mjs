@@ -93,6 +93,7 @@ try{
   p.on('pageerror',e=>errors.push(e.message))
   await p.route('**/figure',r=>r.fulfill({contentType:'text/html; charset=utf-8',body:'<!DOCTYPE html><html lang="zh"><meta charset="utf-8"><style>'+style+'</style><body></body></html>'}))
   async function save(file,w,h,html,models=[]){
+    if(process.argv.length>2&&!process.argv.slice(2).includes(file))return
     await p.setViewportSize({width:w,height:h})
     await p.goto('http://127.0.0.1:5425/figure')
     await p.evaluate(async ({html,models})=>{
@@ -155,7 +156,7 @@ try{
   await save('navigation',1580,790,strip('从开机到控制中心','01  /  NAVIGATION',[
     ['boot_right','开机标志'],['air_ready','空气首页'],['hub_functions','功能与设置'],['directory','功能目录']]))
   await save('features',1580,790,strip('离线也能用的四个页面','02  /  FIELD TOOLS',[
-    ['alt_calibrated','海拔计'],['gallery_relay','我的相框'],['game_play','安装游戏后'],['bthome','家庭助理']]))
+    ['alt_calibrated','海拔计'],['gallery_relay','我的相框'],['game_play','安装游戏后'],['home_assistant','Home Assistant']]))
   await save('sample',1580,790,strip('从采样到识别','03  /  GAS SENSOR',[
     ['07history','空气趋势'],['05nose','气体识别'],['hp_collect','指纹采集'],['hp_card','示例模型结果']]))
 }finally{

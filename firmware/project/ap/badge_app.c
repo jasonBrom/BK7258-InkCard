@@ -350,7 +350,7 @@ static void task(void *arg)
     /* Silent boot. Status LEDs are driven only by explicit operations. */
     if (!controls_start()) {BK_LOGE("ink","GPIO/input failed\r\n"); return;}
     sensors_start();
-    BK_LOGI("ink","INKCARD-BK7258 4.0.17 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
+    BK_LOGI("ink","INKCARD-BK7258 4.0.18 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
     energy_load(&app);
     energy_policy_t power={.used_at=rtos_get_time()};
     bool paper_idle=false;
@@ -687,7 +687,7 @@ static void task(void *arg)
         bool online=net_online();
         pending|=energy_tick(&app);
         bool cable_now=(app.status&1u)!=0;
-        bool serving=net_wifi_busy();
+        bool serving=net_wifi_serving();
         bool request_wifi=app.page==VOICE_PAGE || app.page==STATUS_PAGE ||
             app.view==OWNER_REQUEST || app.view==REMOTE_CONFIRM || app.view==DIRECT_OPTIONS ||
             direct_running(app.direct) || net_pair_active() || serving || app.music || talking;
@@ -713,6 +713,14 @@ static void task(void *arg)
                 air_dirty=false;
                 BK_LOGI("ink","paper idle=%u\\r\\n",(unsigned)paper_idle);
             }
+        }
+        if(!cable_now || app.battery_time.active){
+            uint32_t frames=0;
+            uint64_t drive=epd_drive_ms(&frames);
+            bool dashboard=(app.page==ENV_PAGE && (app.view==ROOT || app.view==TREND)) ||
+                           (app.page==NOSE_PAGE && app.view==ROOT);
+            energy_measure(&app.battery_time,rtos_get_time(),cable_now,wifi,paper_idle,dashboard,
+                           app.energy_rate,frames,drive,energy_stats().voted_ms);
         }
         voice_wake_allow(BADGE_EPD_ENABLE && app.page==VOICE_PAGE && app.view==ROOT &&
                          !app.bridge && !app.music && online && !net_pair_active() && v!=VOICE_BIND);

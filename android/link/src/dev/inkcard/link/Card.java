@@ -64,11 +64,41 @@ final class Card {
     static void checkError(int code,String[] messages)throws IOException{
         if(code!=0)throw new IOException(code<messages.length?messages[code]:"设备操作失败（"+code+"）");
     }
+    static long duration(byte[] data,int offset)throws IOException{
+        long high=unsigned(get(data,offset+4));
+        require(high<0x200000L,"统计时长超出范围");
+        return (high<<32)+unsigned(get(data,offset));
+    }
+    static String elapsed(long millis){
+        return millis<60000 ? fmt("%.1f 秒",millis/1000.0) : fmt("%d 分 %02d 秒",millis/60000,millis/1000%60);
+    }
+    static String batteryPeriod(byte[] d)throws IOException{
+        require(d.length==192&&d[0]=='D'&&d[1]==0&&d[2]==17&&d[3]==1&&d[4]==1&&
+            u(d,5)<3&&u(d,6)<2&&u(d,7)<2&&u(d,44)<5&&u(d,45)<2,"卡片未返回有效的休眠统计");
+        String live="开机以来允许休眠的等待时间\n"+elapsed(duration(d,28));
+        if(d[46]!=1)return live+"\n\n升级到 4.0.18 后可查看电池运行记录。";
+        require(u(d,47)<3,"无法识别电池统计区间");
+        if(d[47]==0)return live+"\n\n本次开机还没有持续的电池供电记录。";
+        String[] labels={"常规刷新","节能刷新","环境稳定","跟随变化","低电量节能","其他页面","暂停监测"};
+        long total=0;
+        StringBuilder list=new StringBuilder();
+        for(int i=0;i<labels.length;i++){
+            long ms=duration(d,48+i*8);total+=ms;
+            if(ms>0)list.append('\n').append(labels[i]).append("    ").append(elapsed(ms));
+        }
+        long wifi=duration(d,104),drive=duration(d,112),sleep=duration(d,120);
+        require(total<(1L<<53)&&Math.max(wifi,Math.max(drive,sleep))<=total,"电池统计超过了记录时长");
+        return (d[47]==1?"本次电池供电    ":"上次电池供电    ")+elapsed(total)+list+
+            "\n\n墨水屏刷新    "+unsigned(get(d,128))+" 次，驱动 "+elapsed(drive)+
+            "\n请求联网    "+elapsed(wifi)+"\n允许休眠的等待    "+elapsed(sleep)+
+            "\n\n按工作时间统计，未测量电流。重启清零。";
+    }
+
     static final class ShortUsbFrame extends IOException {
         ShortUsbFrame(){super("USB 未完整应答，请核对配对槽位或打开设备管理");}
     }
     static boolean canReplay(byte[] q){
-        return (q[0]=='D'&&(q[1]==0||q[1]==3||q[1]==5||q[1]==8||q[1]==12))||
+        return (q[0]=='D'&&(q[1]==0||q[1]==3||q[1]==5||q[1]==8||q[1]==12||q[1]==17||q[1]==18))||
                (q[0]=='J'&&(q[1]==0||q[1]==3));
     }
     byte[] send(byte[] q)throws Exception {

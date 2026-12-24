@@ -236,7 +236,7 @@ public final class CardTest {
         }
         for(int i=0;i<256;i++){
             byte[] q=packet(i,0,0);
-            require(canReplay(q)==(i==0||i==3||i==5||i==8||i==12),"D retry");
+            require(canReplay(q)==(i==0||i==3||i==5||i==8||i==12||i==17||i==18),"D retry");
             q[0]='J';require(canReplay(q)==(i==0||i==3),"J retry");
         }
         int[] calls={0};
@@ -253,6 +253,18 @@ public final class CardTest {
     }
     public static void main(String[] args)throws Exception{
         shortFrameTest();
+        byte[] d=new byte[192];d[0]='D';d[2]=17;d[3]=1;d[4]=1;
+        assert batteryPeriod(d).contains("升级到");
+        d[46]=1;assert batteryPeriod(d).contains("还没有");
+        d[47]=2;put(d,48,90000);put(d,56,30000);put(d,96,150000);put(d,128,54);
+        String summary=batteryPeriod(d);
+        assert summary.contains("上次电池供电    4 分 30 秒")&&summary.contains("54 次");
+        assert summary.contains("暂停监测    2 分 30 秒");
+        d[47]=1;put(d,52,1);assert batteryPeriod(d).contains("本次电池供电");
+        put(d,124,2);
+        try{batteryPeriod(d);throw new AssertionError("corrupt energy counter");}
+        catch(java.io.IOException e){assert e.getMessage().contains("记录时长");}
+        System.out.println("PASS battery session, backward compatibility, unsigned counters and invalid input");
         if(!CardTest.class.desiredAssertionStatus())throw new AssertionError("run with -ea");
         files(Paths.get(args[0]));transfer();capture();protocol();
         System.out.println("PASS native controller / media / TF abort and CRC / HP-354 / pairing / LAN stream / OTA rehearsal");

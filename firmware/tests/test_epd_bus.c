@@ -83,7 +83,13 @@ static void split_columns(void)
         fb[60*y+58]^=255;
     }
     unsigned b=payload,n=activations;
+    uint32_t spent,count;
+    uint64_t ms=epd_drive_ms(&spent);
     assert(epd_present(fb,sensor));
+    uint64_t next=epd_drive_ms(&count);
+    assert(count==spent+1 && next>=ms+800);
+    assert(epd_present(fb,sensor));
+    assert(epd_drive_ms(&count)==next && count==spent+1);
     assert(activations==n+1 && payload-b==3*2*64);
     compare();
     /* Deltas at opposite corners, the 239/240 seam, and groups of

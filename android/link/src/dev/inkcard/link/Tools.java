@@ -51,6 +51,12 @@ final class Tools {
         TextView basic=a.btn(beacon,"申请启用 BTHome",false,()->a.setting(2,"开启 BTHome 广播",1));
         TextView stop=a.btn(beacon,"申请关闭广播",false,()->a.setting(2,"关闭环境广播",0));
         TextView battery=a.label(device,"",10);
+        TextView stats=a.btn(device,"读取电池运行记录",false,()->{
+            Card c=a.device;
+            if(c==null||a.simulated){a.alert("请先连接","实机连接后可读取电池运行记录。");return;}
+            a.run("读取电池运行记录",()->batteryPeriod(c.send(packet(17,0,0))),
+                text->a.alert("电池与续航",text));
+        });
         LinearLayout alt=a.panel(12);a.title(alt,"海拔基准","ALT");
         TextView now=a.label(alt,"",12);
         a.altitude.layout(alt);
@@ -94,6 +100,7 @@ final class Tools {
             basic.setVisibility(!s.beacon||extended?View.VISIBLE:View.GONE);
             stop.setVisibility(s.beacon?View.VISIBLE:View.GONE);
             battery.setVisibility(capable?View.VISIBLE:View.GONE);
+            stats.setVisibility(capable&&!a.simulated?View.VISIBLE:View.GONE);
             int mode=(s.flags>>>19)&3;
             battery.setText("电池偏好    "+new String[]{"节能监测","持续联网","长时阅读","未知"}[mode]+
                 ((s.flags&(1<<22))!=0?" · 暂停监测":new String[]{""," · 节能刷新"," · 环境稳定",

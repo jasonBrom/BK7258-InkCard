@@ -70,15 +70,24 @@ static void standby_tests(void)
     wake=0;net_wifi_request(true);assert(!wake);
     assert(net_link_enter(net_generation(),true,true));
     net_wifi_request(false);
-    assert(station_policy(&joining,false) && net_wifi_busy() && net_link_online());
+    assert(station_policy(&joining,false) && net_wifi_serving() && net_link_online());
     net_link_leave();
     uint32_t old=net_generation();
     failed=4;
-    assert(!station_policy(&joining,false) && net_wifi_busy() && !net_link_online());
+    assert(!station_policy(&joining,false) && !net_wifi_serving() && !net_link_online());
+    assert(station_may_run);
+    /* Interleave the foreground governor between the failed stop and
+     * its retry. Only an authenticated session may extend the lease. */
+    net_wifi_request(net_wifi_serving());
+    assert(!station_requested);
     assert(!net_link_enter(old,true,true) && notifications==2);
     failed=0;
-    assert(!station_policy(&joining,false) && !net_wifi_busy() && notifications==3);
-    assert(!station_policy(&joining,false) && notifications==3);
+    assert(!station_policy(&joining,false) && !net_wifi_serving() && notifications==3);
+    assert(!station_policy(&joining,false) && notifications==3 && !station_may_run);
+    /* SSID lost, driver still running, retry or auto-rejoin pending. */
+    state.wifi=NET_OFFLINE;station_may_run=true;
+    assert(!station_policy(&joining,false) && !station_may_run && notifications==4);
+    assert(!station_policy(&joining,false) && notifications==4);
     state.wifi=NET_JOINING;joining=true;
     assert(station_policy(&joining,true) && joining);
     assert(!station_policy(&joining,false) && !joining);
@@ -87,8 +96,8 @@ static void standby_tests(void)
     state.phase=1;
     assert(station_policy(&joining,false));
     net_wifi_request(true);state.phase=NET_OFFLINE;
-    assert(station_policy(&joining,false) && !net_wifi_busy());
-    puts("PASS station standby: network events, file and OTA veto, stop retry, pairing and stale leases");
+    assert(station_policy(&joining,false) && !net_wifi_serving());
+    puts("PASS station standby: lost network, stop race, file and OTA veto, stop retry, pairing and stale leases");
 }
 
 static bool radio(void){return direct_worker(&joining,false,&retry_at);}

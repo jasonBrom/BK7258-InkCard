@@ -11,7 +11,7 @@ enum {
 void net_init(bool allow_wifi);
 void net_watch_listener(void (*notify)(void));
 void net_wifi_request(bool enabled);
-bool net_wifi_busy(void);
+bool net_wifi_serving(void);
 void net_beacon(uint8_t mode,uint16_t mv,uint8_t power,const elevation_t *z);
 bool net_lab_open(void);
 bool net_lab_window(void);

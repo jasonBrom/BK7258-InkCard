@@ -13,8 +13,30 @@ def parse(raw: bytes) -> dict:
         raise ValueError("未收到休眠统计，请使用 4.0.17 或更新的显示固件。")
     if raw[5] > 2 or raw[6] > 1 or raw[7] > 1 or raw[44] > 4 or raw[45] > 1:
         raise ValueError("无法识别省电模式。")
+    period = None
+    if raw[46] == 1:
+        if raw[47] > 2:
+            raise ValueError("无法识别电池统计区间。")
+        if raw[47]:
+            times = struct.unpack_from("<10Q", raw, 48)
+            total = sum(times[:7])
+            if max(times[7:]) > total or total > 2**53 - 1:
+                raise ValueError("电池统计超过了记录时长。")
+            period = {
+                "ongoing": raw[47] == 1,
+                "total_ms": total,
+                "mode_ms": dict(zip(
+                    ("regular", "eco", "stable", "tracking", "reserve", "other", "reading"),
+                    times[:7], strict=True,
+                )),
+                "wifi_requested_ms": times[7],
+                "drive_ms": times[8],
+                "sleep_allowed_ms": times[9],
+                "activations": struct.unpack_from("<I", raw, 128)[0],
+            }
     values = struct.unpack_from("<5IQII", raw, 8)
     return {
+        "battery_period": period,
         "mode": ("节能监测", "持续联网", "长时阅读")[raw[5]],
         "display": ("常规", "节能", "稳定", "变化跟随", "低电量")[raw[44]],
         "reserve": bool(raw[45]),

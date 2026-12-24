@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>山岚 · 电子书显示对照</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#1d2021;--dim:#616361;--sulfur:#f8e747;--paper:#edeee9;--rule:#c8cac3}
+body{background:var(--paper);margin:0;color:var(--ink);font-family:"MiSans","PingFang SC","Microsoft YaHei",sans-serif}
+main,.wrap{width:min(1220px,100% - 64px);margin:auto}
+header{background:var(--ink);color:white}
+header .wrap{display:flex;align-items:center;gap:13px;height:60px}
+.brand{background:var(--sulfur);width:29px;height:29px;clip-path:polygon(0 100%,42% 13%,56% 44%,75% 5%,100% 100%,84% 100%,74% 50%,53% 90%,42% 58%,21% 100%)}
+b{font-weight:700}
+.mono{font-family:Consolas,"SFMono-Regular",monospace;font-size:13px;letter-spacing:.055em}
+header .mono{font-size:12px;color:#d0d1ca}
+header .right{margin-left:auto}
+header .right:before{content:"";background:var(--sulfur);width:6px;height:6px;display:inline-block;vertical-align:2px;margin-right:9px}
+.intro{display:flex;align-items:flex-end;gap:28px;justify-content:space-between;margin:36px 0 25px}
+.kicker{display:flex;gap:12px;align-items:center;color:#515651;letter-spacing:.08em;font-size:12px}
+.kicker:before{content:"";width:44px;height:9px;background:repeating-linear-gradient(-60deg,var(--ink) 0 2px,transparent 2px 5px)}
+h1{font-size:clamp(30px,3vw,42px);line-height:1.2;margin:11px 0 0;letter-spacing:.02em}
+button{color:inherit;font:inherit;cursor:pointer;border:0;background:none;padding:0;touch-action:manipulation}
+button:focus-visible,.frame:focus-visible{outline:3px solid #3a70ea;outline-offset:2px;z-index:1}
+.toolbar{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.controls{display:flex;align-items:center;gap:2px;padding:3px;background:#dedfd9}
+.controls button{font-size:14px;padding:8px 15px;font-weight:600}
+button:hover{background:#fafbf8}
+.controls [aria-pressed=true]{color:white;background:var(--ink)}
+#topics{display:grid;grid-template-columns:repeat(5,1fr);border-bottom:2px solid var(--ink)}
+#topics button{text-align:left;font-weight:700;padding:14px 16px;font-size:16px;display:flex;gap:10px;align-items:center;justify-content:flex-start}
+#topics button+button{border-left:1px solid var(--rule)}
+#topics small{color:var(--dim);font-weight:400}
+#topics [aria-pressed=true]{background:var(--ink);color:white;clip-path:polygon(0 0,calc(100% - 13px) 0,100% 13px,100% 100%,0 100%)}
+#topics [aria-pressed=true] small{color:var(--sulfur)}
+#note{font-size:15px;line-height:1.7;margin:16px 0 20px;color:#444842}
+#sheets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+figure{margin:0;background:white;min-width:0;box-shadow:inset 0 0 0 1px #d6d8d1}
+figcaption{display:flex;gap:12px;align-items:center;padding:13px 16px;font-weight:700;font-size:16px;border-bottom:1px solid #e0e1dc}
+figcaption .tag{color:#fcfcf9;background:var(--ink);padding:5px 10px}
+#right .tag{color:var(--ink);background:var(--sulfur)}
+.footnote{margin-left:auto;font-size:12px;color:var(--dim);font-weight:400}
+.frame{overflow:auto;max-height:min(850px,88vh);overscroll-behavior-x:contain;scrollbar-color:#a8aba5 #e1e2df}
+img{width:100%;max-width:480px;display:block;margin:auto;height:auto}
+#sheets[data-zoom="1"] img{width:480px;max-width:none;image-rendering:pixelated}
+#sheets[data-zoom="2"] img{width:960px;max-width:none;image-rendering:pixelated}
+#sheets.one{grid-template-columns:100%}
+#sheets.one .frame{height:min(810px,79vh)}
+footer{border-top:1px solid var(--rule);display:flex;gap:24px;justify-content:space-between;align-items:baseline;margin:28px 0 35px;padding-top:16px;color:var(--dim);font-size:13px;line-height:1.85}
+footer .mono{white-space:nowrap}
+#sheets:not([data-zoom="2"]):not([data-zoom="1"]) .frame{max-height:none}
+@media (max-width:940px){
+ main,.wrap{width:calc(100% - 36px)}
+ .intro{align-items:flex-start;flex-direction:column;gap:17px;margin:22px 0 16px}
+ #topics button{padding:12px 5px;justify-content:center;gap:5px;font-size:14px}
+ #topics small{display:none}
+ #sheets{gap:10px}
+ figcaption{padding:8px;gap:8px;font-size:14px}
+ .footnote{display:none}
+}
+@media (max-width:600px){
+ main,.wrap{width:calc(100% - 24px)}
+ header .wrap{height:48px;gap:9px}
+ header .word{display:none}
+ #topics button{font-size:13px;padding:12px 0}
+ #topics [aria-pressed=true]{clip-path:none}
+ .toolbar{justify-content:space-between;width:100%;gap:8px}
+ .controls button{padding:8px 11px;font-size:13px}
+ #note{font-size:14px;margin:12px 0 15px}
+ #sheets.one[data-zoom="0"] .frame{height:auto}
+ #sheets:not(.one) .tag{display:none}
+ #sheets:not(.one) figcaption{font-size:12px;justify-content:center}
+ footer{display:block;font-size:12px}
+ footer span{display:block;margin-top:8px}
+}
+@media (max-width:389px){.controls button{padding:7px 8px}.toolbar{gap:3px}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><span class="brand" aria-hidden="true"></span><b>山岚</b><span class="word mono">INKCARD / READER</span><span class="mono right">480 × 800　1 BIT</span></div></header>
+<main>
+<div class="intro">
+ <div><div class="mono kicker">DISPLAY STUDY　/　4.0.18</div><h1>电子书显示对照</h1></div>
+ <div class="toolbar">
+  <div id="side" class="controls" role="group" aria-label="选择左右样张"><button>并排</button><button>左图</button><button>右图</button></div>
+  <div id="zoom" class="controls" role="group" aria-label="缩放"><button>适应</button><button>1×</button><button>2×</button></div>
+ </div>
+</div>
+<nav id="topics" aria-label="比较内容">
+<button><small class="mono">01</small>书封</button>
+<button><small class="mono">02</small>缩略图</button>
+<button><small class="mono">03</small>黑白模式</button>
+<button><small class="mono">04</small>字重</button>
+<button><small class="mono">05</small>正文</button>
+</nav>
+<p id="note" role="status"></p>
+<section id="sheets" aria-label="固件原始帧">
+<figure id="left"><figcaption><span class="mono tag">A</span><span class="title"></span><span class="footnote"></span></figcaption><div tabindex="0" class="frame"><img alt="" width="480" height="800"></div></figure>
+<figure id="right"><figcaption><span class="mono tag">B</span><span class="title"></span><span class="footnote"></span></figcaption><div tabindex="0" class="frame"><img alt="" width="480" height="800"></div></figure>
+</section>
+<footer>同一套测试文字和自制灰阶书封，由两版固件的界面代码直接输出。选 1× 或 2× 查看像素，左右图同步滚动。实物的光照、对比度和残影需要在屏幕上判断。<span class="mono">MiSans　/　EPD0426A02</span></footer>
+</main>
+<noscript>请在浏览器里启用本地脚本查看样张。</noscript>
+<script>
+'use strict'
+const files = /*DATA*/[]
+const options = [
+ [1,'有序网点','柔和','看书名旁的深色区域和远山。新算法直接按书封大小重新布点，减少条纹，并保留山脊的明暗变化。'],
+ [2,'缩小黑白图','从灰度图缩小','看月亮周围的底纹。缩略图从灰度源重新采样，细线和网点不会再被一同缩成格子。'],
+ [3,'柔和','纯黑白','两张都来自 4.0.18。在「书籍信息」上拨或下拨切换。纯黑白去掉模拟灰度的散点，适合文字和线稿，山间的层次会变少。'],
+ [0,'原版字形','笔画对齐','上方是 5 档界面字，下方是 20～36 px 的 9 档正文。对照“春”的横画和“山”的竖画，尤其留意最下面两行。'],
+ [4,'原版正文','新版正文','对照同一章的笔画、留白和标点。这里直接显示卡片的 480 × 800 像素，未替换成浏览器字体。']
+]
+const $ = id=>document.getElementById(id)
+const figures=[$('left'),$('right')]
+const panes=figures.map(f=>f.querySelector('.frame'))
+let subject=0,side=matchMedia('(max-width: 700px)').matches?2:0,zoom=0
+function active(id,index) {
+  Array.from($(id).children).forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===index)))
+}
+function render(changed) {
+  const [page,left,right,details]=options[subject]
+  active('topics',subject)
+  active('side',side)
+  active('zoom',zoom)
+  $('note').textContent=details
+  $('sheets').classList.toggle('one',!!side)
+  $('sheets').dataset.zoom=String(zoom)
+  figures.forEach((f,i)=>{
+    f.hidden=!!side && i!==side-1
+    const label=(subject===2 || i===1?'4.0.18':'4.0.16')+'　'+(i?right:left)
+    f.querySelector('.title').textContent=label
+    f.querySelector('.footnote').textContent=subject===3?'MiSans':'雾线以北'
+    const img=f.querySelector('img')
+    img.alt=label+'，'+$('topics').children[subject].lastChild.textContent
+    if(changed){
+      img.src=files[page][i]
+      panes[i].scrollTo(0,0)
+    }
+  })
+}
+panes.forEach((source,i)=>{
+  const target=panes[1-i]
+  source.addEventListener('scroll',()=>{
+    if(side)return
+    if(target.scrollTop!==source.scrollTop)target.scrollTop=source.scrollTop
+    if(target.scrollLeft!==source.scrollLeft)target.scrollLeft=source.scrollLeft
+  },{passive:true})
+})
+for(const id of ['topics','side','zoom']){
+  Array.from($(id).children).forEach((btn,i)=>btn.addEventListener('click',()=>{
+    const from=panes[side===2?1:0]
+    const pos=[from.scrollLeft,from.scrollTop]
+    if(id==='topics')subject=i
+    if(id==='side')side=i
+    if(id==='zoom')zoom=i
+    render(id==='topics')
+    if(id==='side')panes.forEach(p=>p.scrollTo(...pos))
+  }))
+}
+render(true)
+</script>
+</body>
+</html>

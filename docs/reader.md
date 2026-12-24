@@ -14,6 +14,19 @@
 
 正文顶端显示当前章节或书名，右上方的书签填黑表示这页有标记。分段加载的书会分别显示段号和段内页码，底部进度条也只反映当前段。阅读时按中键再上拨一次，选「书籍信息」可查看封面、作者和页码。
 
+### 字的粗细和书封网点
+
+[打开 4.0.16 和 4.0.18 的原尺寸对照](https://jasonbrom.github.io/BK7258-InkCard/compare.html)。手机上可以在左图和右图间切换。看笔画时选「字重 → 1×」，看点阵时选 2×。两版用的是同一段文字、同一张自制灰阶测试封面。它和仓库示例 EPUB 里的灯塔线稿不同。
+
+<p>
+<img src="assets/print/before.png" width="300" alt="4.0.16 的 5 档标签和 9 档正文">
+<img src="assets/print/after.png" width="300" alt="4.0.18 在相同位置绘制的界面与正文字形">
+</p>
+
+小字有时一边粗、一边细。比如两条竖线原本同宽，只要落在黑白像素格上的位置不同，分别取整就可能差一列。新版生成 MiSans 字模时先用 8 倍网格找成对的边，再让笔画中心和宽度一起落到像素上。界面常用字、拉丁字母、数字、标题和正文各按用途生成。32 和 36 px 正文有单独的常用字模。中间字号和未覆盖的大字还要缩放，这时先排整段黑线，再给字内的空隙留位置。
+
+思路来自 FreeType 对[网格对齐](https://freetype.org/freetype2/docs/glyphs/glyphs-2.html)的解释和 [ttfautohint](https://freetype.org/ttfautohint/doc/ttfautohint.html) 的笔画处理。卡片使用生成好的位图和[整数缩放](../firmware/project/ap/ink_stem.h)。[量过的字号和限制](validation.md)也列在验证记录里。
+
 ### 原文件能带来什么
 
 | 书籍 | 卡片会读取什么 |
@@ -50,9 +63,21 @@
 
 ## 看封面时，卡片做了什么
 
+**想少看点阵**，在正文按中键，再上拨选「书籍信息」。下方出现「上下切换」时，拨一下就能在**柔和**和**纯黑白**之间比较。按中键继续读。切换只影响显示，书和书签都不改。文字、标志和线稿适合纯黑白，照片、渐变和阴影适合柔和。
+
+<p>
+<img src="assets/print/416/lighthouse_info.png" width="225" alt="4.0.16 缩小后出现交叉网纹">
+<img src="assets/print/418/lighthouse_info.png" width="225" alt="4.0.18 柔和，保留山脊层次">
+<img src="assets/print/418/lighthouse_ink.png" width="225" alt="4.0.18 纯黑白，深浅层次减少">
+</p>
+
+从左到右为旧版、柔和、纯黑白。原生支持的 JPEG、PNG 封面按块或逐行解码，按覆盖面积缩到不超过 384 × 400 像素。卡片在内存中保留每像素 4 位的亮度数据，最多 75 KiB。列表、小封面和大封面各自按目标尺寸取样。旧的黑白封面文件没有这些亮度信息，不能还原原图的层次。
+
+柔和模式把一个像素没表示完的明暗分给邻近像素，逐行交替方向。这样能减轻规则格纹。纯黑白直接按明暗分界，去掉模拟灰度的网点，也会舍去中间调细节。两种方式最后都输出一位黑白，沿用原厂驱动，没有更改 VCOM 或加载自定义波形。可参看[蛇形误差扩散论文](https://www.imaging.org/common/uploaded%20files/pdfs/Papers/1999/RP-0-93/1796.pdf)、[屏厂规格书](https://admin.osptek.com/uploads/EPD_0426_A02_f14fa2c9ce.pdf)以及[卡片逐行处理实现](../firmware/project/ap/jacket_tone.h)。
+
 借鉴 [KOReader 的网格书架](https://github.com/koreader/koreader/blob/master/plugins/coverbrowser.koplugin/mosaicmenu.lua)和[书目信息缓存](https://github.com/koreader/koreader/blob/master/plugins/coverbrowser.koplugin/bookinfomanager.lua)，卡片把浏览和打开分成两步。书架先列文件，空闲时优先补选中书的图，然后逐本补同一屏的其余书。内存里最多缓存一屏的六本预览。换卡后不用旧图。
 
-- 竖版、横版封面都按比例缩放，空位用白纸补齐。网格缩略图按区域统计墨点，减少细线被跳过的问题。
+- 竖版、横版封面都按比例缩放，空位用白纸补齐。有亮度源就按面积缩小。只有旧黑白图时按区域统计墨点。
 - 如果图源损坏、封面格式超出限制，列表仍可用书名、格式和编号辨认。无图不代表正文打不开。
 - 打开书后才对当前段分页。章节标题尽量与下文同页，切换字号会重新分页。
 - 单独查看封面不修改书签，也不会把读书进度改回第一页。

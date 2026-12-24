@@ -313,13 +313,14 @@ static void set_wifi(uint8_t status)
 static bool start_wifi(const ink_wifi_t *wifi)
 {
     wifi_sta_config_t cfg = {0};
-    bk_wifi_sta_stop();
+    (void)station_stop();
     memcpy(cfg.ssid, wifi->ssid, sizeof(wifi->ssid));
     memcpy(cfg.password, wifi->pass, sizeof(wifi->pass));
     rtos_lock_mutex(&guard);
     state.got_ip = state.disconnected = false;
     rtos_unlock_mutex(&guard);
     bool ok = bk_wifi_sta_set_config(&cfg) == BK_OK && bk_wifi_sta_start() == BK_OK;
+    if(ok)station_may_run=true;
     ink_wipe(&cfg, sizeof(cfg));
     return ok;
 }
@@ -473,7 +474,7 @@ static void network_worker(void *arg)
             known=joining=testing=false;
             ink_wipe(&saved,sizeof(saved));
             ink_wipe(&candidate,sizeof(candidate));
-            bk_wifi_sta_stop();
+            (void)station_stop();
             bool ok=bk_set_env_enhance(WIFI_SLOT,&saved,sizeof(saved))==EF_NO_ERR;
             set_wifi(NET_OFFLINE);
             __atomic_store_n(&forgetting,ok?2u:3u,__ATOMIC_RELEASE);
@@ -506,12 +507,9 @@ static void network_worker(void *arg)
             }
             joining = testing = false;
             set_wifi(NET_ONLINE);
-            rtos_lock_mutex(&guard);
-            station_stopping=false;
-            rtos_unlock_mutex(&guard);
             wake_listener();
         } else if (joining && expired(now, join_until)) {
-            bk_wifi_sta_stop();
+            (void)station_stop();
             if (testing) {
                 rtos_lock_mutex(&guard);
                 state.error = 5;
@@ -534,7 +532,7 @@ static void network_worker(void *arg)
         if(beacon && beacon_wait && !state.phase)
             wait=expired(now,next_beacon)?1u:next_beacon-now;
         if((beacon && !beacon_wait) || cfg.mode!=beacon_config.mode || (state.phase && beacon_running))wait=1u;
-        if(station_stopping && !wanted && wait>2000u)wait=2000u;
+        if(station_may_run && !wanted && wait>2000u)wait=2000u;
         if(!station_requested && wanted && wait>1000u)wait=1000u;
         if(was_needed!=(state.phase!=NET_OFFLINE))wait=1u;
         if (joining || (wanted && known && state.wifi != NET_ONLINE)) {

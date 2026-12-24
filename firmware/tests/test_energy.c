@@ -114,6 +114,34 @@ int main(void)
     assert(energy_rate(&d,t+301001u,false)==E_RATE_LIVE);
     energy_observe(&d,t+362000u,true,true,false);
     assert(energy_rate(&d,t+362000u,true)==E_RATE_RESERVE);
+    energy_meter_t meter={0};
+    uint32_t start=UINT32_MAX-42000u;
+    energy_measure(&meter,start-1000u,true,true,false,true,0,17,5000,0);
+    assert(!meter.active && !meter.have_last);
+    energy_measure(&meter,start,false,true,false,true,0,17,5000,0);
+    energy_measure(&meter,start+60000u,false,true,false,true,E_RATE_ECO,20,7400,55000);
+    energy_measure(&meter,start+90000u,false,false,false,true,E_RATE_STILL,21,8200,80000);
+    energy_measure(&meter,start+410000u,false,false,false,true,E_RATE_TRACK,22,9000,390000);
+    energy_measure(&meter,start+455000u,false,false,false,true,E_RATE_RESERVE,24,10600,430000);
+    energy_measure(&meter,start+500000u,false,false,false,false,E_RATE_RESERVE,24,10600,464000);
+    energy_measure(&meter,start+520000u,false,false,true,false,E_RATE_TRACK,25,11400,481000);
+    energy_measure(&meter,start+650000u,true,true,false,true,0,28,13800,601000);
+    assert(!meter.active && meter.have_last && meter.last.wifi==90000);
+    uint64_t expected[]={60000,30000,320000,45000,45000,20000,130000};
+    assert(!memcmp(expected,meter.last.ms,sizeof expected));
+    assert(meter.last.drive==8800 && meter.last.activations==11 && meter.last.permitted==601000);
+    energy_measure(&meter,start+680000u,true,true,false,true,0,40,24000,601000);
+    energy_measure(&meter,start+681000u,false,true,false,true,0,40,24000,601000);
+    energy_measure(&meter,start+681400u,true,true,false,true,0,41,24300,601000);
+    assert(!memcmp(expected,meter.last.ms,sizeof expected));
+    start+=700000u;
+    energy_measure(&meter,start,false,false,true,false,0,UINT32_MAX,24300,601000);
+    for(unsigned i=1;i<5;i++)
+        energy_measure(&meter,start+i*1200000000u,i==4,false,true,false,0,i,24300+100*i,
+                       601000+UINT64_C(1199999500)*i);
+    assert(meter.last.ms[E_READING]==UINT64_C(4800000000) &&
+           meter.last.permitted==UINT64_C(4799998000) && meter.last.activations==5);
+    puts("PASS battery periods, radio lease time, panel drive totals, cable bounce and 55 days across wrap");
     puts("PASS current demand, reserve hysteresis, real input priority, timer wrap and recovery");
     puts("PASS low power, wrap, grace, mode changes, 128 flash bit errors and torn writes");
 }

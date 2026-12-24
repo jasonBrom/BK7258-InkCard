@@ -34,6 +34,8 @@ enum {EPD_BURST=1u, EPD_RAPID=2u, EPD_PLAY=4u, EPD_CLEAN=8u, EPD_SPRITES=16u, EP
       EPD_SENSOR=1048576u,
       /* Only the idle home scheduler may grant predictive maintenance. */
       EPD_PASSIVE=2097152u, EPD_PROSE=4194304u};
+/* Successful visible activations only. Excludes LUT loads and no-ops. */
+uint64_t epd_drive_ms(uint32_t *activations);
 bool epd_last_full(void);
 bool epd_last_rapid(void);
 bool epd_motion_pending(void);

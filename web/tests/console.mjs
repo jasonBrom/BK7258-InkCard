@@ -234,9 +234,17 @@ try{
       if(name==='Bridge.Frame'){
         if(target!==lan&&target!==ap)throw Error('模拟握手中断')
         const frame=new Uint8Array(192)
-        frame.set([68,0,0,1,6,0,4,0])
+        if(arg.slice(0,4)==='4411'){
+          frame.set([68,0,17,1,1])
+          frame.set([1,2],46)
+          const view=new DataView(frame.buffer)
+          ;[60000,30000,320000,45000,45000,20000,130000,90000,8800,601000].forEach((ms,i)=>view.setUint32(48+8*i,ms,true))
+          view.setUint32(128,11,true);view.setUint32(28,601000,true)
+          return Array.from(frame,x=>x.toString(16).padStart(2,'0')).join('')
+        }
+        frame.set([68,0,0,1,18,0,4,0])
         frame[20]=1;new DataView(frame.buffer).setUint32(24,3940,true)
-        new DataView(frame.buffer).setUint32(16,target===ap?8192:256,true)
+        new DataView(frame.buffer).setUint32(16,(target===ap?8192:256)|(1<<17),true)
         frame.set(new TextEncoder().encode(target),80)
         return Array.from(frame,x=>x.toString(16).padStart(2,'0')).join('')
       }
@@ -268,6 +276,21 @@ try{
   await confirm('连接设备')
   await button('管理连接').waitFor()
   console.log('PASS desktop dialog / AP switch, failed handshake, saved LAN and original slot on reload')
+  await p.setViewportSize({width:1380,height:960})
+  await navigate('settings')
+  await button('读取本次开机统计').click()
+  const period=p.locator('.batteryPeriod')
+  await period.getByText('10 分 50 秒',{exact:true}).waitFor()
+  assert.equal(await period.locator('.batteryLevel').count(),7)
+  assert.match(await period.innerText(),/11 次/)
+  assert.match(await period.innerText(),/8\.8 秒/)
+  for(const width of [1366,840,412,320]){
+    await p.setViewportSize({width,height:820})
+    await p.waitForTimeout(50)
+    assert.ok(await period.evaluate(e=>e.scrollWidth<=e.clientWidth+1),'power panel overflow '+width)
+    if(width===1366||width===320)await shot('power-'+width)
+  }
+  console.log('PASS D17 last battery session, 7 rates, panel/lease/sleep and 4 device widths')
   await p.evaluate(shelfFixture,readFileSync(new URL('../src/folio.png',import.meta.url)).toString('base64'))
   await p.setViewportSize({width:1320,height:864})
   await navigate('reader')

@@ -16,6 +16,17 @@ test('D17 preserves multi-week idle counters and rejects unknown rates',()=>{
   put(b,28,23456);put(b,32,1);put(b,8,23)
   assert.equal(parseIdle(b).seconds,(2**32+23456)/1000)
   assert.equal(parseIdle(b).votes,23)
+  assert.equal(parseIdle(b).hasPeriodStats,false)
+  b[46]=1;assert.equal(parseIdle(b).period,undefined)
+  b[47]=2
+  ;[60000,30000,320000,45000,45000,20000,130000,90000,8800,601000].forEach((n,i)=>put(b,48+8*i,n))
+  put(b,128,11)
+  const p=parseIdle(b).period!
+  assert.equal(p.total,650000);assert.equal(p.ongoing,false);assert.equal(p.activations,11)
+  assert.deepEqual(p.levels,[60000,30000,320000,45000,45000,20000,130000])
+  assert.equal(p.requested,90000);assert.equal(p.drive,8800);assert.equal(p.permitted,601000)
+  b[47]=1;put(b,100,1);assert.equal(parseIdle(b).period!.total,2**32+650000)
+  for(const k of [47,111,119,127]){const bad=b.slice();bad[k]^=128;assert.throws(()=>parseIdle(bad))}
   b[44]=5;assert.throws(()=>parseIdle(b))
 })
 
@@ -183,8 +194,8 @@ test('local OTA check requires matching RBL length and both CRCs',async()=>{
 })
 
 test('Replay is restricted to incomplete USB reads and offset-checked chunks',async()=>{
-  for(let op=0;op<=12;op++){
-    assert.equal(canReplay(packet(op)),[0,3,5,8,12].includes(op))
+  for(let op=0;op<256;op++){
+    assert.equal(canReplay(packet(op)),[0,3,5,8,12,17,18].includes(op))
     assert.equal(canReplay(Uint8Array.of(74,op)),op===0||op===3)
   }
   let calls=0

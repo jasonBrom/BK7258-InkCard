@@ -1,6 +1,15 @@
 /* Included in connectivity.c. Radio API calls live on ink_radio and run
  * outside guard. A local button is the only source of a start request. */
 #include <driver/trng.h>
+/* Only ink_radio owns this flag. An IPv4 loss changes the public status
+ * to NET_OFFLINE before the STA driver has necessarily stopped scanning.
+ * Keep that fact separate from a real authenticated network session. */
+static bool station_may_run;
+static bool station_stop(void)
+{
+    station_may_run=bk_wifi_sta_stop()!=BK_OK;
+    return !station_may_run;
+}
 static struct {
     direct_state_t mode;
     direct_label_t label;
@@ -140,7 +149,7 @@ static bool direct_worker(bool *joining,bool testing,uint32_t *retry_at)
         set_wifi(NET_OFFLINE);
         __atomic_add_fetch(&ipv4_generation,1,__ATOMIC_RELEASE);
         *joining=false;
-        ok=bk_wifi_sta_stop()==BK_OK && direct_setup(&next);
+        ok=station_stop() && direct_setup(&next);
         rtos_lock_mutex(&guard);
         if(direct.stop)ok=false;
         if(ok){

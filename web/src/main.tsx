@@ -1,6 +1,7 @@
 import {createRoot} from 'react-dom/client'
 import {useEffect,useState} from 'react'
 import {Activity,ArrowRight,ArrowUpRight,BatteryCharging,BatteryMedium,Bluetooth,BookOpen,Box,ChevronsUp,CircuitBoard,FlaskConical,Gamepad2,Github,Images,Link2,Menu,Nfc,PlugZap,Settings2,ShieldCheck,Unplug,Usb,Wifi,X} from 'lucide-react'
+import {version as appVersion} from '../package.json'
 import {Overlays,InfoLink} from './ui'
 import {Provider,useCard} from './session'
 import {flash,power,source} from './data'
@@ -55,7 +56,7 @@ function Shell(){
       <footer>
         <div className="localStatus"><ShieldCheck/> 本机处理</div>
         {isNative?<InfoLink path="">项目仓库</InfoLink>:<a href={source} target="_blank" rel="noreferrer"><Github/>项目仓库<ArrowUpRight/></a>}
-        <div className="micro flex items-center justify-between"><span>VER. 4.0.12</span><span>{isNative?'WINDOWS':'WEB'}</span></div>
+        <div className="micro flex items-center justify-between"><span>VER. {appVersion}</span><span>{isNative?'WINDOWS':'WEB'}</span></div>
       </footer>
     </aside>
     <div className="canvas">

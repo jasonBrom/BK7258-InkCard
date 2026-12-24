@@ -144,6 +144,16 @@ static unsigned perform(model_t *m,bool idle,bool *redraw)
         set32(a+28,(uint32_t)p.voted_ms);set32(a+32,(uint32_t)(p.voted_ms>>32));
         set32(a+36,rtos_get_time());set32(a+40,m->status);
         a[44]=m->energy_rate;a[45]=m->demand.reserve;
+        const energy_meter_t *meter=&m->battery_time;
+        a[46]=1;a[47]=meter->active?1:meter->have_last?2:0;
+        if(a[47]){
+            const energy_period_t *b=meter->active?&meter->current:&meter->last;
+            for(unsigned i=0;i<10u;i++){
+                uint64_t ms=i<E_BUCKETS?b->ms[i]:i==7?b->wifi:i==8?b->drive:b->permitted;
+                set32(a+48+i*8,(uint32_t)ms);set32(a+52+i*8,(uint32_t)(ms>>32));
+            }
+            set32(a+128,b->activations);
+        }
         return C_OK;
     }
     if(q[1]==HOME_PREVIEW){

@@ -328,6 +328,17 @@ int main(void){
     assert(a[4]==1 && a[5]==ENERGY_READER && a[6] && a[7]);
     assert(le(a+8)==5 && le(a+12)==1 && le(a+16)==3 && le(a+20)==2890 &&
            le(a+24)==30000 && le(a+28)==0xabcd && le(a+32)==1 && le(a+40)==m.status);
+    assert(a[46]==1 && !a[47]);
+    m.battery_time.active=true;
+    start(ENERGY_STATS,0,0);ask(0,0);
+    assert(a[47]==1 && !le(a+48));
+    m.battery_time.active=false;m.battery_time.have_last=true;
+    for(unsigned i=0;i<E_BUCKETS;i++)m.battery_time.last.ms[i]=i+200u;
+    m.battery_time.last.drive=42;m.battery_time.last.wifi=75;
+    m.battery_time.last.permitted=UINT64_C(0x10000abcd);m.battery_time.last.activations=52;
+    start(ENERGY_STATS,0,0);ask(0,0);
+    assert(a[47]==2 && le(a+48)==200 && le(a+96)==206 && le(a+104)==75 &&
+           le(a+112)==42 && le(a+120)==0xabcd && le(a+124)==1 && le(a+128)==52);
     m.energy=ENERGY_ECO;m.energy_quiet=m.paper_idle=false;
     start(OPTION,2,BEACON_OFF);ask(0,0);m.remote_accept=true;pump();
     assert(profile_tick(&m) && !m.beacon);

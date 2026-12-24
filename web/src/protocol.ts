@@ -40,7 +40,7 @@ export const errors = [
 ]
 export class ShortUsbFrame extends Error {}
 export function canReplay(q:Uint8Array){
-  return q[0]===68&&[0,3,5,8,12].includes(q[1])||q[0]===74&&(q[1]===0||q[1]===3)
+  return q[0]===68&&[0,3,5,8,12,17,18].includes(q[1])||q[0]===74&&(q[1]===0||q[1]===3)
 }
 export class DeviceError extends Error {
   constructor(public code:number, text?:string) { super(text??errors[code]??'卡片拒绝操作（'+code+'）') }
@@ -105,7 +105,16 @@ export function parseIdle(a:Uint8Array){
   check(a.length===192&&a[4]===1&&a[5]<3&&a[6]<2&&a[7]<2&&a[44]<5&&a[45]<2,'卡片未返回有效的休眠统计')
   const seconds=(u32(a,28)+u32(a,32)*4294967296)/1000
   check(Number.isSafeInteger(Math.round(seconds*1000)),'休眠时长超出范围')
-  return {votes:u32(a,8),skipped:u32(a,12),alarms:u32(a,16),longest:u32(a,24),seconds}
+  const decodePeriod=()=>{
+    if(a[46]!==1||!a[47])return undefined
+    check(a[47]<=2,'无法识别电池统计区间')
+    const times=Array.from({length:10},(_,i)=>u32(a,48+8*i)+u32(a,52+8*i)*4294967296)
+    const levels=times.slice(0,7),total=levels.reduce((x,y)=>x+y,0)
+    check(Number.isSafeInteger(total)&&times.slice(7).every(n=>n<=total),'电池统计超过了记录时长')
+    return {ongoing:a[47]===1,total,levels,requested:times[7],drive:times[8],permitted:times[9],activations:u32(a,128)}
+  }
+  return {votes:u32(a,8),skipped:u32(a,12),alarms:u32(a,16),longest:u32(a,24),seconds,
+    hasPeriodStats:a[46]===1,period:decodePeriod()}
 }
 
 export const jobStates=['空闲','已排队','采集中','批次间恢复','已完成','已停止','已中止']

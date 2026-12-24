@@ -1,4 +1,11 @@
 #include "board_io.h"
+static uint64_t visible_ms;
+static uint32_t visible_frames;
+uint64_t epd_drive_ms(uint32_t *activations)
+{
+    *activations=visible_frames;
+    return visible_ms;
+}
 #if BADGE_EPD_ENABLE
 #include <os/os.h>
 #include <driver/gpio.h>
@@ -207,6 +214,7 @@ static bool uncertain_start(uint8_t mode,bool driving,bool tx_failed)
 static bool activate(uint8_t mode,bool require_busy)
 {
     if(!reg(0x22,mode))return false;
+    uint32_t started=require_busy?rtos_get_time():0;
     if(!command(0x20,NULL,0))return uncertain_start(mode,require_busy,true);
     rtos_delay_milliseconds(2);
     if(require_busy){
@@ -221,7 +229,12 @@ static bool activate(uint8_t mode,bool require_busy)
             rtos_delay_milliseconds(1);
         }
     }
-    return ready(require_busy,mode!=0xCC && mode!=0x0C);
+    bool ok=ready(require_busy,mode!=0xCC && mode!=0x0C);
+    if(ok && require_busy){
+        visible_frames++;
+        visible_ms+=(uint32_t)(rtos_get_time()-started);
+    }
+    return ok;
 }
 static void shutdown_panel(bool normal)
 {

@@ -25,6 +25,31 @@ function Feedback(){
   },[a.confirm])
   return result?<div className="soft">{result}</div>:null
 }
+function elapsed(ms:number){
+  const sec=Math.floor(ms/1000)
+  if(ms<60000)return (ms/1000).toFixed(1)+' 秒'
+  if(sec<3600)return Math.floor(sec/60)+' 分 '+sec%60+' 秒'
+  return Math.floor(sec/3600)+' 小时 '+Math.floor(sec/60)%60+' 分'
+}
+
+function BatteryPeriod({stats}:{stats:ReturnType<typeof parseIdle>}){
+  if(!stats.hasPeriodStats)return null
+  const p=stats.period
+  if(!p)return <p>本次开机还没有电池记录。电池供电至少 2 秒，接回 USB 后可读取上次记录。</p>
+  const labels=['常规刷新','节能刷新','环境稳定','跟随变化','低电量节能','其他页面','暂停监测']
+  return <section className="batteryPeriod" aria-label="电池供电记录">
+    <header><span>{p.ongoing?'本次':'上次'}电池供电</span><strong>{elapsed(p.total)}</strong></header>
+    {p.levels.map((ms,i)=>ms>0?<div key={i} className="batteryLevel">
+      <span>{labels[i]}</span><i aria-hidden="true"><b style={{width:ms/p.total*100+'%'}}/></i>
+      <span>{elapsed(ms)}</span></div>:null)}
+    <Row name="屏幕刷新">{p.activations} 次</Row>
+    <Row name="屏幕驱动用时">{elapsed(p.drive)}</Row>
+    <Row name="请求联网">{elapsed(p.requested)}</Row>
+    <Row name="允许休眠的等待">{elapsed(p.permitted)}</Row>
+    <p>联网、驱动和等待时间与上面的各档时长重合。接回 USB 后保留最近一段，重启清零。</p>
+  </section>
+}
+
 export function Preferences(){
   const {a,busy,action,consent,confirm,previewing,dev,issue,run}=useCard()
   const [counters,setCounters]=useState<{device:typeof dev,up:number,values:ReturnType<typeof parseIdle>}>()
@@ -71,7 +96,8 @@ export function Preferences(){
             setCounters({device:dev,up:a.uptime,values:await dev.idleStats()})
           },{refresh:false})}>读取本次开机统计</button>}
           {stats&&<>
-            <Row name="允许休眠期间累计等待">{(stats.seconds/60).toFixed(1)} 分钟</Row>
+            <BatteryPeriod stats={stats}/>
+            <Row name="开机以来允许休眠的等待">{(stats.seconds/60).toFixed(1)} 分钟</Row>
             <Row name="单次最长等待">{(stats.longest/1000).toFixed(2)} 秒</Row>
             <Row name="申请成功 / 中止">{stats.votes} / {stats.skipped} 次</Row>
             <Row name="定时器回调">{stats.alarms} 次</Row>

@@ -50,7 +50,7 @@ int rtos_create_thread(beken_thread_t *t,unsigned priority,const char *name,
 { (void)t;(void)priority;(void)name;(void)fn;(void)n;(void)arg;return BK_OK; }
 void net_init(bool enabled){(void)enabled;}
 void net_wifi_request(bool on){(void)on;}
-bool net_wifi_busy(void){return false;}
+bool net_wifi_serving(void){return false;}
 bool monitor_paper(bool enter){return enter;}
 void net_live(uint16_t mv,uint8_t supply){(void)mv;(void)supply;assert(0);}
 void voice_init(void){}
@@ -73,6 +73,8 @@ uint32_t epd_idle_sync(uint32_t now){
     (void)now;return UINT32_MAX;
 }
 uint32_t epd_before_wait(uint32_t now,bool allow){(void)now;(void)allow;return UINT32_MAX;}
+energy_stats_t energy_stats(void){return (energy_stats_t){0};}
+uint64_t epd_drive_ms(uint32_t *activations){*activations=paints;return paints*800u;}
 bool epd_last_full(void){return false;}
 uint32_t epd_base_wait(uint32_t now){(void)now;return UINT32_MAX;}
 bool epd_base_poll(uint32_t now,bool allow,epd_idle_fn fn)
@@ -151,6 +153,9 @@ static void reset(void)
 }
 /* Feed every three-second report through the production scheduler for a
  * day. Compare presentation requests, never claim they are mAh or paints. */
+#ifdef INK_ENERGY_TRACE
+#include "energy_trace.inc"
+#endif
 static unsigned desk_day(bool adaptive)
 {
     reset();mock_monitor=true;app.page=ENV_PAGE;app.status=0;app.mv=4100;
@@ -174,7 +179,15 @@ static unsigned desk_day(bool adaptive)
         mock_report.env.rh_centi=4900u+high*300u+(i%5u);
         mock_report.env.temp_centi=2240u+(i%3u);
         mock_report.published=ticks-65u;mock_report.serial=i+1;
-        if(advance_lp(ticks,&schedule))count++;
+#ifdef INK_ENERGY_TRACE
+        if(drifting)desk_variation(i);
+#endif
+        if(advance_lp(ticks,&schedule)){
+            count++;
+#ifdef INK_ENERGY_TRACE
+            day_frame(ms);
+#endif
+        }
         if(change && (app.air.env.rh_centi>5100)==high){
             if(ms-change>worst)worst=ms-change;
             change=0;
@@ -188,13 +201,23 @@ static unsigned desk_day(bool adaptive)
     }
     assert(records==288 && air_logs==288 && !measures && edges==12 && !change && worst<=12000);
     assert(adaptive==(stable_seen && burst_seen));
-    printf("PASS daily air schedule adaptive=%u, reports=28800 publications=%u log=%u edges=%u worst_ms=%u\n",
+    fprintf(stderr,"PASS daily air schedule adaptive=%u, reports=28800 publications=%u log=%u edges=%u worst_ms=%u\n",
             adaptive,count,records,edges,worst);
     return count;
 }
 #include "test_timed.inc"
 int main(void)
 {
+#ifdef INK_ENERGY_TRACE
+    const char *variant=getenv("INK_DAY");
+    if(variant){
+        assert(strlen(variant)==2);
+        drifting=variant[0]=='1';
+        unsigned frames=variant[0]=='2'?supplied_day(variant[1]=='1'):desk_day(variant[1]=='1');
+        printf("end %u\n",frames);
+        return 0;
+    }
+#endif
     test_timed();
     chat_paint_t pc={0};uint32_t delay;
     app=(model_t){.page=VOICE_PAGE,.view=ROOT,.voice=VOICE_TEXT,.quick_pages=8};

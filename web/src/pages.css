@@ -185,6 +185,14 @@ button.entry:hover{color:#15181c;text-decoration:underline}
 .options{margin:7px 0 18px}
 .switchLine .toggle{background-color:#dfe0e2;color:#fff;border-color:#b3b4b8;box-shadow:none;--size:1.27rem}
 .switchLine .toggle:checked{background-color:var(--ink);color:var(--signal);border-color:var(--ink)}
+.batteryPeriod{margin:12px 0;padding:14px 16px;background:var(--soft);border-left:3px solid var(--ink);font-variant-numeric:tabular-nums}
+.batteryPeriod header{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:5px 10px;font-weight:600;margin-bottom:16px}
+.batteryPeriod header strong{font-size:19px;letter-spacing:-.025em;box-shadow:inset 0 -.3em var(--signal)}
+.batteryLevel{display:grid;grid-template-columns:6em minmax(12px,1fr) auto;align-items:center;gap:10px;font-size:13px;margin:9px 0}
+.batteryLevel i{display:block;height:6px;background:#d8dade;overflow:hidden}
+.batteryLevel b{display:block;min-width:1px;background:var(--ink);height:100%}
+.batteryPeriod .keyValue{padding:8px 0}
+.batteryPeriod p{font-size:12px;margin-top:10px}
 .beacon,.zone,.quick{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .beacon>div+div{flex:1}
 .zone{margin-top:18px}

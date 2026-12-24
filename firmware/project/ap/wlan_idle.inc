@@ -1,7 +1,7 @@
 /* Called only by ink_radio after direct_worker. The check and revocation
  * are under the same mutex as net_link_enter, so either an authenticated
  * session wins or a new client observes NET_OFFLINE. Never forget pairing. */
-static bool station_requested,station_stopping;
+static bool station_requested;
 static void (*listener_notify)(void);
 void net_wifi_request(bool enabled)
 {
@@ -12,11 +12,12 @@ void net_wifi_request(bool enabled)
     rtos_unlock_mutex(&guard);
     if(change)rtos_set_semaphore(&wake);
 }
-bool net_wifi_busy(void)
+bool net_wifi_serving(void)
 {
     if(!ready)return false;
     rtos_lock_mutex(&guard);
-    bool busy=station_stopping || direct.session;
+    /* A pending stop must never renew its own Wi-Fi grace period. */
+    bool busy=direct.session;
     rtos_unlock_mutex(&guard);
     return busy;
 }
@@ -40,11 +41,10 @@ static bool station_policy(bool *joining,bool testing)
     rtos_lock_mutex(&guard);
     bool wanted=station_requested || testing || direct.session ||
         (state.phase!=NET_OFFLINE && state.phase!=NET_LAB);
-    bool stop=!wanted && (station_stopping || *joining ||
+    bool stop=!wanted && (station_may_run || *joining ||
         state.wifi==NET_ONLINE || state.wifi==NET_JOINING);
     if(!wanted){
         if(stop){
-            station_stopping=true;
             __atomic_add_fetch(&ipv4_generation,1,__ATOMIC_RELEASE);
         }
         state.wifi=NET_OFFLINE;
@@ -53,10 +53,7 @@ static bool station_policy(bool *joining,bool testing)
     }
     rtos_unlock_mutex(&guard);
     if(stop){
-        bool ok=bk_wifi_sta_stop()==BK_OK;
-        rtos_lock_mutex(&guard);
-        station_stopping=!ok;
-        rtos_unlock_mutex(&guard);
+        (void)station_stop();
         wake_listener();
     }
     return wanted;

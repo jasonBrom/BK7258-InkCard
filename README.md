@@ -18,6 +18,10 @@
 
 打开[网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)，试试拖动卡片、切换相框、[打开书架](https://jasonbrom.github.io/BK7258-InkCard/#reader)或[玩一局熄灯时刻](https://jasonbrom.github.io/BK7258-InkCard/#games)。模拟预览使用示例读数。不登录账号、不接硬件也能用这些功能。
 
+**4.0.18** 在电池上会根据读数变化安排刷新。读数稳定时屏幕少动，空气有变化时加快更新。接回电脑还能查看这段时间刷了几次、Wi-Fi 请求了多久。[电池与续航](docs/power.md) · [看字重与书封对照](https://jasonbrom.github.io/BK7258-InkCard/compare.html) · [切换柔和与纯黑白](docs/reader.md#看封面时卡片做了什么)
+
+**4.0.17** 可以把温湿度、气压、IAQ、供电等 12 项数据发给 Home Assistant。[安装方法](docs/home-assistant.md) · [下载集成 ZIP](https://jasonbrom.github.io/BK7258-InkCard/InkCard-Home-Assistant.zip)
+
 **4.0.16** 可以在正文里连按两次中键，拿正在读的这页试字号、行距和边距。EPUB 支持跨段跳原书目录，带分页标记的 Word 和 Kindle 文字书可以跳到分页处。[看排版预览和按键说明](docs/reader.md#按自己的习惯排版)
 
 **4.0.15** 在安卓相册里加了[临时投屏](docs/frame.md#临时投屏)，不插 TF 卡也能发照片。传文件时可以留在相框或书架。新版 Windows 管理台和网页连接蓝牙后，选「快传到书架」即可分块传书。大部头建议用[分章 EPUB 或 UTF-8 文本](docs/reader.md#长篇怎么读)，读到哪一段就加载哪一段。
@@ -45,10 +49,10 @@ Windows 和网页共用一套 React、daisyUI 和 Three.js 界面。桌面外壳
 - 向下拨是下一页，向上拨是上一页。从空气首页向下依次是相框、小智、电子书、控制中心。
 - 短按中键进入或确认。在首页长按约 1 秒打开控制中心，子页长按返回，按住约 2 秒回首页。
 - 「功能」里有气体识别、海拔计、电脑副屏、NFC 标签和游戏。海拔计可以输入已知海拔或海平面气压，重启后保留参考值。
-- 「设置」里能配网、授权设备、开启临时直连、修改刷屏和语音选项。家庭助理使用 BTHome v2，默认关闭。
+- 「设置」里能配网、授权设备、开启临时直连、修改刷屏和语音选项。还可以选电池模式，或打开 Home Assistant 广播。
 - 相框内置两张图。自己的相片放到 FAT32 卡的 `PHOTOS`，原书放到 `BOOKS`。游戏库初始为空。
 
-![海拔计、相框、安装后的游戏、家庭助理](docs/assets/features.png)
+![海拔计、相框、安装后的游戏、Home Assistant](docs/assets/features.png)
 
 第一次配对，在卡片打开「设置 → 设备管理」，在客户端选连接方式，核对两端六位数字后按中键。找不到同一路由器下的卡片，可以使用[临时直连](docs/clients.md#不经过路由器临时直连)。直连期间小智等联网服务会暂停。
 
@@ -92,7 +96,7 @@ BME690 每次按十个加热步骤采一条指纹。卡片可以保存原始 CSV
 
 ### 接入 Home Assistant
 
-打开「设置 → 家庭助理」的广播，在支持蓝牙接收的 Home Assistant 上通过 [BTHome](https://www.home-assistant.io/integrations/bthome/) 发现卡片。当前上报温度、湿度、气压和电压。广播未加密，附近的接收器也能看到。配对、传输或数据过期时相应数据上报会暂停，详见[验证说明](docs/validation.md)。
+在「设置 → Home Assistant」里选 **InkCard**，安装[本地蓝牙集成](docs/home-assistant.md)后可以看 12 项读数和状态。只想看温湿度、气压和电压，选内置的 [BTHome](https://www.home-assistant.io/integrations/bthome/) 即可。两种广播默认都关着，开启后附近蓝牙接收器也能看到读数。
 
 ## 从源码开始
 
