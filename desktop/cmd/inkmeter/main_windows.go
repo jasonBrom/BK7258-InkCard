@@ -12,7 +12,6 @@ import (
 	"math"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"time"
 
 	"inkcard.local/studio/internal/device"
@@ -118,64 +117,36 @@ func send(ctx context.Context, h link, q device.Frame) (bool, error) {
 	}
 }
 
-// Prefer an explicit slot from the last InkMeter pairing. A developer
-// controller is used only when there is no desktop pairing identity.
-func slotFile() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(dir, "InkCard", "meter-slot")
-}
-func defaultSlot() int {
-	file := slotFile()
-	if file != "" {
-		if _, err := os.Stat(filepath.Join(filepath.Dir(file), "controller.dpapi")); err == nil {
-			if b, e := os.ReadFile(file); e == nil && len(b) == 1 && b[0] >= '0' && b[0] <= '3' {
-				return int(b[0] - '0')
-			}
-			return 0
-		}
-	}
-	if dir, e := os.UserHomeDir(); e == nil {
-		if _, e := os.Stat(filepath.Join(dir, ".inkcard_music", "controller.pem")); e == nil {
-			return 4
-		}
-	}
-	return 0
-}
 func run(ctx context.Context) error {
-	slot := flag.Int("slot", defaultSlot(), "配对槽位 0–3，原开发控制器为 4")
+	slot := device.SavedPair()
 	period := flag.Duration("interval", 2*time.Second, "刷新间隔，2s 至 5s")
 	preview := flag.Bool("preview", false, "只在本机预览，不连接蓝牙")
 	count := flag.Uint("count", 0, "采样次数，默认持续到 Ctrl+C")
 	lite := flag.Bool("lite", false, "不加载 NVIDIA 管理库，改用系统显卡计数器")
 	lhm := flag.Bool("lhm", false, "可选，从本机 LibreHardwareMonitor 8085 读取 CPU/GPU 温度")
-	pair := flag.Bool("pair", false, "在卡片的「设置 → 设备管理」确认配对，然后退出")
+	pair := flag.Bool("pair", false, "配对卡片后退出")
 	flag.Parse()
-	if *period < 2*time.Second || *period > 5*time.Second || *slot < 0 || *slot > 4 || flag.NArg() != 0 || (*pair && *preview) {
+	if *period < 2*time.Second || *period > 5*time.Second || flag.NArg() != 0 || (*pair && *preview) {
 		return errors.New("参数错误，请用 --help 查看")
 	}
 	var h *device.Hub
 	if !*preview {
 		if *pair {
-			fmt.Println("请打开卡片「设置 → 设备管理」，根据屏幕提示确认配对。")
+			slot = 0
+			fmt.Println("打开「设置 → 连接设备」，核对两端的六位数。")
+		} else if slot < 0 {
+			return errors.New("请先在客户端配对，或运行 InkMeter.exe --pair")
 		} else {
 			fmt.Println("请打开卡片「功能 → 电脑副屏」并断开管理客户端，正在连接蓝牙。")
 		}
 		var err error
-		h, err = device.OpenHub(ctx, "bluetooth", "", *slot, *pair, func(code string) { fmt.Println("请核对卡片配对码并按中键确认", code) })
+		h, err = device.OpenHub(ctx, "bluetooth", "", slot, *pair, func(code string) { fmt.Println("请核对卡片配对码并按中键确认", code) })
 		if err != nil {
 			return err
 		}
 		defer h.Close()
 		if *pair {
-			if file := slotFile(); file != "" && h.Slot >= 0 && h.Slot <= 3 {
-				if e := os.WriteFile(file, []byte{byte('0' + h.Slot)}, 0600); e != nil {
-					fmt.Println("未保存槽位，下次请指定 --slot")
-				}
-			}
-			fmt.Printf("配对成功。在卡片进入「功能 → 电脑副屏」后运行 InkMeter.exe --slot %d\n", h.Slot)
+			fmt.Println("配对成功。打开「功能 → 电脑副屏」后运行 InkMeter.exe")
 			return nil
 		}
 		if err = ready(ctx, h); err != nil {

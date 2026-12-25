@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {directIP,loadHost,rememberHost} from '../src/hosts'
+import {loadHost,rememberHost} from '../src/hosts'
+const directIP='192.168.58.1'
 import type {HostInfo} from '../src/desktop'
 
 function memory(){

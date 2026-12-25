@@ -33,6 +33,7 @@ type Hub struct {
 	mu             sync.Mutex
 	Method, Target string
 	direct         bool
+	identified     bool
 	Slot           int
 	key            *ecdh.PrivateKey
 	uart           io.ReadWriteCloser
@@ -158,7 +159,7 @@ func localAddress(host string) bool {
 // program name or a filesystem path to the protocol.
 func OpenHub(ctx context.Context, method, target string, slot int, pair bool, show func(string)) (*Hub, error) {
 	if slot < 0 || slot > 4 {
-		return nil, errors.New("授权槽位无效")
+		return nil, errors.New("请重新配对")
 	}
 	if pair {
 		slot = 0
@@ -227,11 +228,12 @@ func OpenHub(ctx context.Context, method, target string, slot int, pair bool, sh
 		if reply[0] != 'P' || reply[1] != 0 || reply[2] > 3 {
 			h.Close()
 			if reply[1] == 13 {
-				return nil, errors.New("卡片授权已满，最多 4 个管理端")
+				return nil, errors.New("配对已满。请在卡片「连接设备」中忘记所有配对设备后重试")
 			}
-			return nil, errors.New("卡片未授权，请打开设备管理并在卡片上核对确认码")
+			return nil, errors.New("请在卡片上打开「连接设备」并核对六位数")
 		}
 		h.Slot = int(reply[2])
+		rememberPair(h.Slot)
 	}
 	return h, nil
 }
@@ -335,7 +337,7 @@ func retryableRead(q Frame) bool {
 	if q[0] == 'J' {
 		return q[1] == 0 || q[1] == 3
 	}
-	return q[0] == 'D' && (q[1] == 0 || q[1] == 3 || q[1] == 5 || q[1] == 8 || q[1] == 12 || q[1] == 17 || (q[1] == 19 && q[2] == 0 && q[3] == 1))
+	return q[0] == 'D' && (q[1] == 0 || q[1] == 3 || q[1] == 5 || q[1] == 8 || q[1] == 12 || q[1] == 17 || q[1] == 20 || (q[1] == 19 && q[2] == 0 && q[3] == 1))
 }
 func (h *Hub) Exchange(ctx context.Context, q Frame) (Frame, error) {
 	h.mu.Lock()
@@ -350,6 +352,12 @@ func (h *Hub) Exchange(ctx context.Context, q Frame) (Frame, error) {
 		}
 	}
 	if err == nil && q[0] == 'D' && q[1] == 0 && out[0] == 'D' && out[1] == 0 && out[2] == 0 && out[3] == 1 {
+		// On a verified snapshot we may migrate a pre-4.1 WebView hint to
+		// InkMeter. Never update a hint on a failed connection attempt.
+		if !h.identified {
+			rememberPair(h.Slot)
+			h.identified = true
+		}
 		h.direct = out[17]&32 != 0
 	}
 	return out, err
@@ -393,7 +401,7 @@ func (h *Hub) exchange(ctx context.Context, q Frame, pair bool, show func(string
 	nonce[0] = 'S'
 	plain, e := g.Open(nil, nonce[:], result, nil)
 	if e != nil || len(plain) != 192 {
-		return reply, errors.New("卡片应答校验失败，请检查配对槽位")
+		return reply, errors.New("卡片应答校验失败，请确认选中的卡片或重新配对")
 	}
 	copy(reply[:], plain)
 	return reply, nil
@@ -430,7 +438,7 @@ func (h *Hub) lanConnect(ctx context.Context, pair bool, show func(string)) (*la
 	}
 	if e != nil {
 		conn.Close()
-		return nil, errors.New("卡片握手未完成，请检查授权槽位")
+		return nil, errors.New("卡片握手未完成，请在卡片上打开「连接设备」后重试")
 	}
 	g, e := h.derive(hello, ack, show)
 	if e != nil {

@@ -10,48 +10,88 @@ import static dev.inkcard.link.ManagerActivity.*;
 
 final class Tools {
     final ManagerActivity a;
-    private static final String[] VOICE={"助手页语音唤醒","唤醒提示音","连续对话","语音播放回复"};
+    private static final String[] VOICE={"语音唤醒","唤醒提示音","连续对话","语音播报"};
     private static final String[] SHARE={"温湿度与 IAQ","扩展环境和气体识别","关闭共享"};
     private static final String[] TRIM={"USB 温度 / °C","电池温度 / °C","相对湿度 / %","气压 / hPa"};
     private static final int[] LIMITS={1000,1000,2000,1500};
     private static final int NUMBER=InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_SIGNED|InputType.TYPE_NUMBER_FLAG_DECIMAL;
     JSONObject manifest;
     Upgrade.Image image,passed;
-    int options;
+    private final int[] previewPrefs=new int[PANEL.length];
     String message="";
     Tools(ManagerActivity app){a=app;}
-    void clear(){manifest=null;image=passed=null;message="";}
+    private boolean previewHome;
+    void clear(){
+        manifest=null;image=passed=null;message="";
+        java.util.Arrays.fill(previewPrefs,0);previewHome=false;
+    }
+    void readPanel(Done<int[]> done){
+        if(a.simulated){done.accept(previewPrefs.clone());return;}
+        Card current=a.device;int tab=a.tab;
+        if(current!=null)a.run("读取设置",current::panel,prefs->{
+            if(a.tab==tab&&a.device==current)done.accept(prefs);
+        });
+    }
+    void change(int field,int value,int old){
+        if(value==old||a.busy)return;
+        if(a.simulated){
+            previewPrefs[field]=value;
+            Overview.previewPanel(a.state,previewPrefs);
+            a.reloadSection();return;
+        }
+        if(!a.requireHome()||a.state.raw[79]==1)return;
+        Card c=a.device;
+        a.run("发送设置",()->{c.panelChange(field,value,old);return true;},ok->a.settingSent());
+    }
+    void preference(LinearLayout dest,int i,int[] prefs){
+        int old=prefs[i];
+        a.row(dest,PANEL[i],VALUES[i][old],()->{
+            if(a.busy||!a.front)return;
+            new android.app.AlertDialog.Builder(a).setTitle(PANEL[i])
+                .setSingleChoiceItems(VALUES[i],old,(dialog,n)->{
+                    dialog.dismiss();
+                    if(a.front)change(i,n,old);
+                }).setNegativeButton("取消",null).show();
+        });
+    }
+    private void preferences(){
+        LinearLayout display=a.panel(12);a.title(display,"显示设置","DISPLAY");
+        LinearLayout keys=a.panel(12);a.title(keys,"按键设置","CONTROLS");
+        readPanel(prefs->{
+            for(int i:new int[]{0,1,2})preference(display,i,prefs);
+            for(int i:new int[]{3,4})preference(keys,i,prefs);
+        });
+    }
     void show(){
         a.headingPage("设置","SYSTEM  /  05");
         LinearLayout device=a.panel(14);a.title(device,"我的卡片","BK7258");
         TextView info=a.label(device,"",10);
-        a.row(device,"连接与授权",a.simulated?"未连接":a.channel,()->a.select(CONNECT));
-        a.row(device,"为卡片配置 Wi-Fi","蓝牙配网",a::provision);
         a.row(device,"NFC 标签","碰一碰 / 读写",a::openTag);
         a.row(device,"固件升级","蓝牙 / Wi-Fi OTA",()->a.select(UPDATE));
-        LinearLayout voice=a.panel(12);a.title(voice,"小智助手","VOICE");
-        a.label(voice,"语音唤醒只在助手页工作。需远程打开助手时，请使用按键提问。",9);
-        options=a.state.voice;
+        if(a.state.firmware>=0x40100)preferences();
+        LinearLayout voice=a.panel(12);a.title(voice,"小智设置","VOICE");
+        final int options=a.state.voice;
         for(int k=0;k<4;k++){
-            int mask=1<<k;CheckBox toggle=new CheckBox(a);a.quiet(toggle);toggle.setText(VOICE[k]);
-            toggle.setMinHeight(a.dp(46));toggle.setTextColor(FG);toggle.setTextSize(15);
-            toggle.setChecked((options&mask)==0);
-            toggle.setOnCheckedChangeListener((button,on)->options=on?options&~mask:options|mask);
-            voice.addView(toggle,a.fill(1));
+            int mask=1<<k;
+            a.row(voice,VOICE[k],(options&mask)==0?"开":"关",()->a.setting(1,"小智设置",options^mask));
         }
-        a.label(voice,"可分享给小智的本机数据",6);
-        TextView share=a.btn(voice,SHARE[Math.min(2,options>>4)],false,()->{});
-        share.setOnClickListener(v->a.choices("本机数据共享范围",SHARE,i->{
-            options=options&15|i<<4;share.setText(SHARE[i]);
-        }));
-        a.btn(voice,"申请保存小智设置",true,()->a.setting(1,"更改小智设置",options));
-        LinearLayout beacon=a.panel(12);a.title(beacon,"Home Assistant","BLE");
-        TextView description=a.label(beacon,"",10);
-        TextView full=a.btn(beacon,"申请启用 InkCard",true,()->a.setting(2,"开启 InkCard 广播",2));
-        TextView basic=a.btn(beacon,"申请启用 BTHome",false,()->a.setting(2,"开启 BTHome 广播",1));
-        TextView stop=a.btn(beacon,"申请关闭广播",false,()->a.setting(2,"关闭环境广播",0));
-        TextView battery=a.label(device,"",10);
-        TextView stats=a.btn(device,"读取电池运行记录",false,()->{
+        a.row(voice,"本机数据",SHARE[Math.min(2,options>>4)],
+            ()->a.choices("本机数据",SHARE,i->{if(i!=(options>>4))a.setting(1,"本机数据",options&15|i<<4);}));
+        LinearLayout ha=a.panel(12);a.title(ha,"Home Assistant","WI-FI");
+        Switch push=new Switch(a);
+        push.setMinHeight(a.dp(48));push.setTextSize(15);push.setTextColor(FG);
+        push.setOnClickListener(v->{
+            if(a.simulated){previewHome=push.isChecked();return;}
+            boolean enabled=(a.state.flags&(1<<29))!=0;
+            push.setChecked(enabled);
+            if(a.busy||!a.requireHome()||a.state.raw[79]==1)return;
+            Card c=a.device;
+            a.run("Wi-Fi 上报",()->{c.homeReporting(enabled);return true;},ok->a.settingSent());
+        });
+        ha.addView(push,a.fill(6));
+        LinearLayout energy=a.panel(12);a.title(energy,"电池与续航","POWER");
+        TextView battery=a.label(energy,"",10);
+        TextView stats=a.btn(energy,"读取电池运行记录",false,()->{
             Card c=a.device;
             if(c==null||a.simulated){a.alert("请先连接","实机连接后可读取电池运行记录。");return;}
             a.run("读取电池运行记录",()->batteryPeriod(c.send(packet(17,0,0))),
@@ -71,41 +111,34 @@ final class Tools {
             a.label(trim,TRIM[i]+"   ±"+LIMITS[i]/100,11);
             fields[i]=a.field(trim,TRIM[i],fmt("%.2f",get(a.state.raw,96+i*4)/100.0),NUMBER,7);
         }
-        a.btn(trim,"申请更新修正值",true,()->{
+        a.btn(trim,"更新修正值",true,()->{
             int[] data=new int[4];
             for(int j=0;j<4;j++){Integer v=number(fields[j],-LIMITS[j],LIMITS[j]);if(v==null)return;data[j]=v;}
             a.setting(4,"保存环境读数修正",data);
         });
         LinearLayout reset=a.panel(12);a.title(reset,"设备维护","SERVICE");
-        a.label(reset,"操作需要在卡片上确认。恢复默认设置会重置语音、环境校准、海拔基准、续航和 Home Assistant 广播。",9);
         a.row(reset,"重启设备","需 USB 供电",()->{
             if(!a.state.power)a.alert("未接外部电源","请连接 USB 后重试。");else a.setting(5,"申请重启");
         });
         a.row(reset,"恢复默认设置","保留 TF",()->a.setting(6,"恢复设备默认设置"));
-        a.row(reset,"撤销全部管理授权","所有客户端",()->a.setting(7,"撤销全部客户端授权并断开"));
-        a.put("山岚随行   /   4.0.14    ·    BK7258 InkCard\n本软件使用 MiSans 字体。",12,DIM,18);
+        if(a.state.firmware>=0x40100)a.row(reset,"忘记所有配对设备","",()->a.setting(7,"忘记所有配对设备"));
+        a.put("山岚随行   /   4.1.3    ·    BK7258 InkCard\n本软件使用 MiSans 字体。",12,DIM,18);
         a.refresh(()->{
             Air s=a.state;byte[] b=s.raw;
-            info.setText(a.simulated?"当前为模拟预览。所有设备写入操作均需连接。":
-                "固件 "+ver(s.firmware)+"     /     "+s.supply()+"\n已有 "+u(b,71)+" / 4 台授权\n"+
-                (a.stale?"网络状态未知":(s.flags&8192)!=0?
-                    "临时直连    "+(s.ip.isEmpty()?"等待服务就绪":s.ip)+"\n长按卡片直连密码页的中键可关闭":
-                    (s.flags&256)==0?"卡片 Wi-Fi 离线":s.ip.isEmpty()?"已接入路由器，等待管理服务就绪":
-                    "已接入路由器    "+s.ip+"\n"+(a.channel.startsWith("Wi-Fi")?"无线管理通信正常":"无线管理可达性未验证")));
-            boolean capable=(s.flags&(1<<17))!=0,extended=s.beacon&&(s.flags&(1<<18))!=0;
-            description.setText((extended?"InkCard 已开启":s.beacon?"BTHome 已开启":"广播已关闭")+"\n"+
-                (capable?"安装 InkCard 集成可接收 12 项数据，含 IAQ、气阻、海拔和充电状态。\n":"")+
-                "内置 BTHome 接收温湿度、气压和电压。广播未加密，附近设备也能读取，配对、传输或扫描时暂停。");
-            full.setVisibility(capable&&!extended?View.VISIBLE:View.GONE);
-            basic.setVisibility(!s.beacon||extended?View.VISIBLE:View.GONE);
-            stop.setVisibility(s.beacon?View.VISIBLE:View.GONE);
+            info.setText(a.simulated?"模拟预览":"固件 "+ver(s.firmware)+"    /    "+s.supply()+"\n"+
+                (a.stale?"网络状态未知":(s.flags&256)==0?"Wi-Fi 离线":s.ip.isEmpty()?"Wi-Fi 已连接":"Wi-Fi    "+s.ip));
+            boolean capable=(s.flags&(1<<17))!=0;
+            push.setChecked(a.simulated?previewHome:(s.flags&(1<<29))!=0);
+            boolean paired=(s.flags&(1<<28))!=0;
+            push.setText(a.simulated||paired?"Wi-Fi 上报":
+                (s.flags&(1<<27))==0?"Wi-Fi 上报 · 需升级":"Wi-Fi 上报 · 未配对");
+            push.setEnabled(a.simulated||(!a.stale&&paired&&s.firmware>=0x40100&&s.raw[79]!=1));
             battery.setVisibility(capable?View.VISIBLE:View.GONE);
             stats.setVisibility(capable&&!a.simulated?View.VISIBLE:View.GONE);
             int mode=(s.flags>>>19)&3;
             battery.setText("电池偏好    "+new String[]{"节能监测","持续联网","长时阅读","未知"}[mode]+
                 ((s.flags&(1<<22))!=0?" · 暂停监测":new String[]{""," · 节能刷新"," · 环境稳定",
-                    " · 跟随读数变化"," · 低电量节能","","",""}[(s.flags>>>23)&7])+
-                "\n可在卡片「设置 → 电池与续航」切换。开启环境广播后，长时阅读仍会保留监测。");
+                    " · 跟随读数变化"," · 低电量节能","","",""}[(s.flags>>>23)&7]));
             now.setText("已用基准    "+(b[70]==1?fmt("本地 %.1f m",get(b,128)/10.0):b[70]==2?fmt("%.2f hPa",s.qnh/100.0):"标准气压")
                 +((s.flags&512)!=0?" · 需要复核":"")+((s.flags&1024)!=0?" · 保存失败":""));
         });
@@ -151,7 +184,6 @@ final class Tools {
         LinearLayout send=a.panel(12);a.title(send,"预演与安装","03");
         a.label(send,"预演会发送全部固件并在卡片内存中校验，保留现有固件。安装时请接入 USB，停在空气主页，保持手机前台运行。",11);
         if(a.connection!=null&&a.connection.radio instanceof BleWire)a.label(send,"已选蓝牙。请保持应用在前台、手机靠近卡片。重启后重新连接确认版本。",10);
-        else if((a.state.flags&8192)!=0)a.label(send,"升级重启后热点会关闭。稍后通过 USB 或重新连接，核对运行版本。",10);
         if(!message.isEmpty())a.label(send,message,10).setTextColor(INFO);
         TextView demo=a.btn(send,"只预演传输",false,()->{if(wireless()&&image!=null)update(image,false);});
         TextView install=a.btn(send,"确认安装新版本",true,()->{

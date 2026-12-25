@@ -19,7 +19,7 @@ const sections=[
   ['games','游戏模块',Gamepad2,'TF 游戏库'],
   ['gas','气体实验室',FlaskConical,'气体指纹与识别模型'],
   ['nfc','NFC 标签',Nfc,'一碰连接与标签内容'],
-  ['settings','设备设置',Settings2,'语音、环境校准与 Home Assistant'],
+  ['settings','设备设置',Settings2,'显示、按键与传感器'],
   ['upgrade','固件升级',ChevronsUp,'校验与安装'],
 ] as const
 const current=()=>Math.max(0,sections.findIndex(x=>x[0]===location.hash.slice(1)))
@@ -80,7 +80,7 @@ function Shell(){
         </div>
         {issue&&<div className="warn flexline" role="alert"><span>连接未更新 · {issue}</span><button className="btn btn-sm" disabled={!!busy} onClick={()=>run('重新读取',async()=>{await refresh()},{refresh:false})}>重试</button></div>}
         {!issue&&!previewing&&a.view===37&&<div className="warn flexline" role="status">
-          <span>{a.ownerScreen===1?'设备管理已连接。回到空气页后即可遥控和写入文件。':a.ownerScreen===2?'卡片正在等待配对确认，请先核对卡片上的申请。':'请在卡片上按住中键 2 秒，返回空气主页。'}</span>
+          <span>{a.ownerScreen===2?'请在卡片上核对配对码。':'已连接，返回空气页可修改设置。'}</span>
           {a.ownerScreen===1&&<button className="btn btn-sm" disabled={!!busy} onClick={()=>action(0)}>返回空气页</button>}
         </div>}
         {a.confirm===1&&<div className="warn">请在 45 秒内核对卡片上的申请，短按中键确认或长按取消。</div>}

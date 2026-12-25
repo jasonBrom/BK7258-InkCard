@@ -32,14 +32,17 @@ function updateSetup(){
  $('needCount').textContent=t>=50&&t<100?'按 Wilson 95% 区间，即使全部识别正确，每类和外部干扰组各至少需要 '+Math.ceil(3.841458820694124*t/(100-t))+' 件独立验证样本才能达到这个下限。':'请输入 50–99 之间的整数。'
 }
 function guide(){
- modal('实验指南',`<div class="stack"><div class="tasks">
- ${task('01','先固定采集条件','用同一传感器、相同摆放距离、容器、供电与气流。先让传感器在背景空气中稳定，比较同一步骤的温湿度和气阻。不要向传感器吹气或喷洒液体。')}
- ${task('02','记录真实的类别和实物编号','同一件样品、同一份气源或同一次暴露始终使用同一编号。换件、换天、随机交替类别，安排日常背景和空容器对照。每种条件尽量取得至少 50 个完整周期。')}
- ${task('03','先分组，后训练','完整批次专用于训练或验证。每一类都留出未用于训练的新实物，未知气味用外部干扰组。每件样品的首批决策只计一次。用过的验证样本不要拿去调参。')}
- ${task('04','查看 10 步指纹','HP-354 的步长不同。相邻周期第 1 步之间约 10.78 秒，气阻使用对数刻度。经 CRC、硬件计数和时间间隔校验后才显示。只有训练可以剔除预热。验证从起点计，保留原始文件。')}
- ${task('05','选训练方式','博世路径导出 Raw 目录，在 AI-Studio Desktop 3.2.1 建立单传感器 BME690 分类项目。核对按步骤设置和数据丢弃情况，可把博世导出的 .bmespecimen 选回训练快照核对，再导出 BSEC 3.3.0.1。也可以直接在本机训练独立的 ICL1 分类器。')}
- ${task('06','确认通道和现场表现','标签 0 表示未标记，1–3 是每批的事件编号。设备输出名称按训练软件的真实通道顺序设置。留出样本不够时只允许显式工程试用。温湿度、传感器老化或气体混合会改变表现。')}
- </div>${note('HP-354 与空气监测共用一颗 BME690。开始后空气读数暂停，结束后约 30 秒重启空气采样，IAQ 和 eCO₂ 还需等待算法重新稳定。支持新版记录工具的共享模式。普通串口工具需先释放 USB。','warm')}<p class="hint">模型不能作为一氧化碳、硫化氢等危险气体报警器，也不提供真实 CO₂ 浓度。</p></div>`,'',true)
+ modal('实验指南',`<div class="stack"><div class="actions">
+ ${btn('guide','山岚训练教程','book','small','/blob/main/docs/lab.md')}
+ ${btn('guide','博世咖啡实验','arrow','small','bosch-coffee')}
+ ${btn('guide','博世采集指南','arrow','small','bosch-record')}
+ </div><div class="tasks">
+ ${task('01','先试采 5 轮','博世示例用开发板。山岚只有一颗 BME690，选 HP-354，先在普通空气里试一批。每轮 10 步，约 10.78 秒。')}
+ ${task('02','把条件记下来','记下距离、通风、温湿度和供电。背景与目标交替采，尽量分几天重做。不要向传感器吹气或喷洒液体。')}
+ ${task('03','给样品编号','同一份样品沿用同一编号。每类另留新样品做独立验证，把训练之外的气味标为外部干扰。验证要从第一轮开始。')}
+ ${task('04','选择训练方式','本机训练直接生成 ICL1。使用博世工具时，导出连续片段，把 Raw 导入 AI-Studio，训练后导出匹配 BSEC 3.3.0.1 的配置。')}
+ ${task('05','核对模型','按训练时的输出顺序填类别。先用留出的样品验证，再备份并更新卡上的模型。')}
+ </div>${note('电脑直采请保持 USB 连接。采集期间空气监测暂停，结束后 IAQ 需要重新稳定。','warm')}<p class="hint">气味分类不能代替危险气体报警器。eCO₂ 是估算值。</p></div>`,'',true)
 }
 function askBosch(){
  modal('核对博世分类通道',`<div class="fieldset">
@@ -68,6 +71,7 @@ async function act(a,key){
  case 'exportAir':{const path=await call(a);if(path)tell('本次连接的空气数据已保存到 '+path);break}
  case 'dismiss':closeModal();break;
  case 'manual':guide();break;
+ case 'guide':await window.mygo.call('Bridge.Guide',key);break;
  case 'chart':state.kind=key;showChart();break;
  case 'settings':setup(false);break;
  case 'new':setup(true);break;

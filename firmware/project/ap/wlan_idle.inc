@@ -1,4 +1,4 @@
-/* Called only by ink_radio after direct_worker. The check and revocation
+/* Called only by ink_radio. The check and revocation
  * are under the same mutex as net_link_enter, so either an authenticated
  * session wins or a new client observes NET_OFFLINE. Never forget pairing. */
 static bool station_requested;
@@ -17,7 +17,7 @@ bool net_wifi_serving(void)
     if(!ready)return false;
     rtos_lock_mutex(&guard);
     /* A pending stop must never renew its own Wi-Fi grace period. */
-    bool busy=direct.session;
+    bool busy=lan_session;
     rtos_unlock_mutex(&guard);
     return busy;
 }
@@ -39,7 +39,7 @@ static void wake_listener(void)
 static bool station_policy(bool *joining,bool testing)
 {
     rtos_lock_mutex(&guard);
-    bool wanted=station_requested || testing || direct.session ||
+    bool wanted=station_requested || testing || lan_session ||
         (state.phase!=NET_OFFLINE && state.phase!=NET_LAB);
     bool stop=!wanted && (station_may_run || *joining ||
         state.wifi==NET_ONLINE || state.wifi==NET_JOINING);

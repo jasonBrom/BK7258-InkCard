@@ -76,9 +76,9 @@ func (p *blePipe) read(ctx context.Context, limit time.Duration) (string, error)
 		case "ERR multiple":
 			return "", errors.New("同时发现多台卡片，请只让目标设备进入管理窗口")
 		case "ERR not-found":
-			return "", errors.New("没有发现 InkCard，请在卡片设置中打开设备管理，再检查电脑蓝牙")
+			return "", errors.New("没有发现 InkCard，请在卡片设置中打开「连接设备」，再检查电脑蓝牙")
 		}
-		return "", errors.New("蓝牙连接中断，请回到设备管理重新连接")
+		return "", errors.New("蓝牙连接中断，请回到「连接设备」重新连接")
 	case <-ctx.Done():
 		p.close()
 		return "", ctx.Err()

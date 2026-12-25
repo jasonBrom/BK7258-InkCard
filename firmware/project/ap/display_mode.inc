@@ -18,9 +18,9 @@ static unsigned quick_mode(bool text)
  * altering a record. Ordinary menu transitions stay on one waveform. */
 static bool approval_screen(void)
 {
-    return app.view==DIRECT_OPTIONS || app.view==REMOTE_CONFIRM || app.view==ENERGY_OPTIONS || app.view==HA_OPTIONS || app.view==OWNER_REQUEST || app.view==PAIR || app.view==FORGET || app.view==TAG_WRITE ||
+    return app.view==FORGET_CLIENTS || app.view==REMOTE_CONFIRM || app.view==ENERGY_OPTIONS || app.view==HA_OPTIONS || app.view==OWNER_REQUEST || app.view==PAIR || app.view==FORGET || app.view==TAG_WRITE ||
         app.view==TRIM_CONFIRM || app.view==MIC_CHECK || app.view==SPEED_PROMPT || app.view==GRAY_PROMPT || app.view==PURGE_PROMPT ||
-        (app.view==ASSIST_PREFS && app.focus==PREF_SAVE) ||
+        app.view==ASSIST_PREFS ||
         (app.page==VOICE_PAGE && app.view==ROOT && app.voice==VOICE_BIND);
 }
 /* Wi-Fi already holds this loop to <=150 ms while connected. Only
@@ -64,7 +64,7 @@ static unsigned paint_mode(bool interactive)
     if(book && (app.status&1u))
         return EPD_USB_CACHE|EPD_USB_READ|(app.quick_pages?quick_mode(true):EPD_BURST);
     if(app.quick_pages && !approval_screen()){
-        bool text=book || app.view==DIRECTORY || app.view==KEY_GUIDE ||
+        bool text=book || app.view==DIRECTORY || app.view==KEY_OPTIONS ||
              app.view==DISPLAY_OPTIONS || app.view==TRIM_LIST || app.view==TRIM_COMPARE ||
              app.view==TRIM_EDIT || app.view==ALT_MENU || app.view==ALT_EDIT || app.view==ALT_VIEW ||
              app.view==TAG || app.view==TAG_DETAIL || app.view==TAG_RESULT || app.view==SMELL_MENU ||

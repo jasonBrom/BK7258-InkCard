@@ -17,18 +17,26 @@ final class Overview {
     int metric;
     Overview(ManagerActivity a){app=a;}
     static Air demo(int i){
-        byte[] b=packet(0,0,1);put(b,4,0x4001b);put(b,8,i+1);put(b,12,650);put(b,16,63|16384);b[135]=3;put(b,20,1);
+        byte[] b=packet(0,0,1);put(b,4,0x40103);put(b,8,i+1);put(b,12,650);put(b,16,63|16384);b[134]=1;b[135]=3;put(b,20,1);
         put(b,24,3910);put(b,28,2440+(int)(Math.sin(i/9.0)*14));put(b,32,5035+(int)(Math.sin(i/22.0)*140));
         put(b,36,101256+(int)(Math.cos(i/20.0)*13));put(b,40,147800+(int)(Math.cos(i/9.0)*4700));
         put(b,44,580+(int)(105*Math.sin(i/16.7+.58)+24*Math.sin(i/7.0)+11*Math.sin(i/2.9)));
         put(b,48,143+(int)(12*Math.cos(i/24.0)));put(b,52,713+(int)(60*Math.cos(i/22.0)));
         put(b,140,110+(int)(20*Math.sin(i/50.0)));put(b,56,Math.round(get(b,140)/10f));put(b,60,2400000+3000*i);
-        b[67]=3;b[69]=9;b[77]=2;put(b,72,101325);
+        b[67]=3;b[69]=0;b[77]=2;put(b,72,101325);
         try{return new Air(b);}catch(IOException ex){throw new AssertionError(ex);}
+    }
+    static void previewPanel(Air air,int[] prefs){
+        // Keep the offline device model in step with panel_apply() on the card.
+        int tone=prefs[6]==0?new int[]{2,5,6,7}[prefs[2]]:prefs[6];
+        int gray=tone>=6?tone-5:0,book=Math.max(0,prefs[2]-1);
+        air.raw[133]=(byte)prefs[5];
+        air.raw[134]=(byte)(tone>=6?1:tone-1);
+        air.raw[135]=(byte)(3|(gray<<2)|(book<<4));
     }
     static Air turn(Air current,int key,int value){
         byte[] b=current.raw.clone();
-        if(key>=0&&key<8){b[64]=(byte)key;b[65]=0;}
+        if(key>=0&&key<8){b[64]=(byte)key;b[65]=(byte)(key==5?10:0);}
         if(key==10){b[64]=0;b[65]=1;}
         if(key==16){b[64]=0;b[65]=25;}
         if(key==11||key==18){b[64]=1;b[65]=2;}
@@ -180,7 +188,7 @@ final class Overview {
         TextView text=a.text("",18,FG,true);p.addView(text);
         Drawing.Model model=new Drawing.Model(a);LinearLayout.LayoutParams lp=a.fill(11);lp.height=a.dp(278);p.addView(model,lp);
         a.label(p,"拖动旋转 · 轻点复位    /    页面示意",10).setTextSize(12);
-        String[] names={"空气质量","相框","小智助手","电子书","气体识别","设备状态","游戏","控制中心","海拔计","空气趋势"};
+        String[] names={"空气质量","相框","小智助手","电子书","气体识别","设备信息","游戏","控制中心","海拔计","空气趋势"};
         int[] commands={0,1,2,3,4,5,6,7,16,10};
         TextView[] choice=new TextView[10];
         for(int k=0;k<names.length;k+=2){

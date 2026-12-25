@@ -4,9 +4,9 @@ static unsigned confirm_request(model_t *m,const uint8_t *q,bool *redraw)
     if(active_reset || m->page!=ENV_PAGE || m->view!=ROOT)return C_BUSY;
     if(!scan_power_ok(m->status&1u,m->mv))return C_POWER;
     if(q[1]==OPTION){
-        if(q[2]<1 || q[2]>4)return C_INPUT;
+        if(q[2]<1 || q[2]>6)return C_INPUT;
         if(q[2]==1 && (q[3]>63 || (q[3]&ASSIST_DATA)==ASSIST_DATA))return C_INPUT;
-        if(q[2]==2 && q[3]>BEACON_INKCARD)return C_INPUT;
+        if(q[2]==2)return C_UNSUPPORTED;
         if(q[2]==3 && le(q+4) && (le(q+4)<80000 || le(q+4)>110000))return C_RANGE;
         if(q[2]==4){
             for(unsigned i=0;i<TRIM_COUNT;i++){
@@ -14,7 +14,23 @@ static unsigned confirm_request(model_t *m,const uint8_t *q,bool *redraw)
                 if(v< -trim_limit(i) || v>trim_limit(i))return C_RANGE;
             }
         }
-        reset_mode=q[2];
+        if(q[2]==5){
+            if(q[3]>=PANEL_FIELDS || memcmp(q+8,"ICP1",4))return C_INPUT;
+            panel_prefs_t draft=m->prefs;
+            unsigned char *field=(unsigned char *)&draft+q[3];
+            if(*field!=q[5])return C_CHANGED;
+            *field=q[4];
+            if(!panel_valid(&draft))return C_RANGE;
+            if(m->gray_fault && ((q[3]==PANEL_IMAGE && q[4]>=COVER_PURE) ||
+               (q[3]==PANEL_PHOTO && q[4]>=PHOTO_PURE)))return C_UNSUPPORTED;
+        }
+        if(q[2]==6){
+            if(memcmp(q+8,"IHW1",4) || q[3]>1 || q[4]!=(q[3]^1u))return C_INPUT;
+            if(!m->home_ready)return C_MISSING;
+            if(m->home_toggle || m->home_forget)return C_BUSY;
+            if(q[4]!=m->home_enabled)return C_CHANGED;
+        }
+        reset_mode=q[2]==6?2:q[2]==5?8:q[2];
     }else{
         if(q[2]<1 || q[2]>3 || memcmp(q+16,"CONFIRM",7))return C_INPUT;
         reset_mode=4+q[2];
@@ -22,7 +38,8 @@ static unsigned confirm_request(model_t *m,const uint8_t *q,bool *redraw)
     memcpy(consent,q,sizeof consent);
     active_reset=rtos_get_time()|1u;
     last_setting=1;
-    m->view=REMOTE_CONFIRM;m->remote_action=reset_mode;m->remote_value=reset_mode==3?le(q+4):q[3];
+    m->view=REMOTE_CONFIRM;m->remote_action=reset_mode;
+    m->remote_value=reset_mode==3?le(q+4):reset_mode==8?q[3]|((unsigned)q[4]<<8):q[3];
     m->remote_accept=false;m->quick_pages=0;
     m->remote_trim=(air_trim_t){0};
     if(reset_mode==4)for(unsigned i=0;i<TRIM_COUNT;i++)m->remote_trim.value[i]=(int32_t)le(q+4+4*i);
@@ -40,10 +57,9 @@ static bool finish_consent(model_t *m)
     if(confirmed)switch(reset_mode){
     case 1:ok=voice_options_save(consent[3]);break;
     case 2:
-        /* Legacy controllers can request basic mode or disable either
-         * mode. Extended sensor broadcasts require the on-card selector. */
-        m->beacon_target=consent[3];
-        m->beacon_change=(m->beacon!=m->beacon_target);ok=true;break;
+        if(consent[2]==6 && consent[4]==m->home_enabled && !m->home_toggle)
+            ok=home_push_enable(m,consent[3]!=0);
+        break;
     case 3:ok=height_reference(&m->height,le(consent+4)?HEIGHT_QNH:HEIGHT_STANDARD,le(consent+4),rtos_get_time());break;
     case 4:{
         air_trim_t t={0};
@@ -63,12 +79,18 @@ static bool finish_consent(model_t *m)
         ok=height_reference(&m->height,HEIGHT_STANDARD,0,rtos_get_time()) && ok;
         m->beacon_target=BEACON_OFF;m->beacon_change=m->beacon!=BEACON_OFF;
         m->energy_target=ENERGY_ECO;m->energy_change=m->energy!=ENERGY_ECO;
+        m->prefs=(panel_prefs_t){0};m->panel_change=true;
+        ok=panel_store(m) && ok;
         break;
-    case 7:
-        ok=home_push_clear(m);
-        for(unsigned i=0;i<CONTROL_PEERS;i++)if(valid_client(&clients[i]))
-            ok=replace_client(i,NULL) && ok;
-        net_cancel();break;
+    case 7:if(!transfer.p)ok=forget_management();break;
+    case 8:{
+        unsigned char *field=(unsigned char *)&m->prefs+consent[3];
+        if(*field==consent[5]){
+            *field=consent[4];m->panel_change=true;
+            ok=panel_store(m);
+        }
+        break;
+    }
     }
     last_setting=ok?2:!confirmed?3:4;
     m->remote_accept=false;m->remote_action=0;active_reset=0;
@@ -81,8 +103,11 @@ static unsigned action(model_t *m,const uint8_t *q,bool *redraw)
     unsigned cmd=q[2],value=q[3];
     switch(cmd){
     case ENV_PAGE:case BOOK_PAGE:case CARD_PAGE:case NOSE_PAGE:
-    case STATUS_PAGE:case GAME_PAGE:case HUB_PAGE:
+    case GAME_PAGE:case HUB_PAGE:
         app_open_page(m,(page_t)cmd);break;
+    case STATUS_PAGE:
+        /* A remote status request must not start enrollment. */
+        app_open_page(m,STATUS_PAGE);m->view=DEVICE;break;
     case VOICE_PAGE:
         /* Remote navigation must not arm hands-free listening. */
         if(!(voice_options()&ASSIST_PRESS))return C_CONSENT;
@@ -178,11 +203,15 @@ static unsigned perform(model_t *m,bool idle,bool *redraw)
 {
     const uint8_t *q=mailbox.request;uint8_t *a=mailbox.answer;
     if(q[1]==SNAPSHOT){snapshot(m,a);return C_OK;}
+    if(q[1]==PANEL_GET){
+        a[4]=1;memcpy(a+5,&m->prefs,PANEL_FIELDS);
+        return C_OK;
+    }
     if(q[1]==HOME_WIFI){
         if(!mailbox.wired)return C_UNSUPPORTED;
         if(!(m->status&1u))return C_POWER;
         if(q[2] && (!idle || active_reset || transfer.p || m->view==FORGET ||
-                    m->view==FORGET_RESULT || m->home_toggle || m->home_forget))return C_BUSY;
+                    m->view==FORGET_RESULT || m->view==FORGET_CLIENTS || m->home_toggle || m->home_forget))return C_BUSY;
         unsigned status=home_push_control(m,q,a);
         if(q[2] && m->view==HA_OPTIONS)*redraw=true;
         return status;
@@ -269,7 +298,7 @@ static unsigned perform(model_t *m,bool idle,bool *redraw)
     if(card_meter_active())return C_BUSY;
     if(q[1]==CLOSE)return file_action(m,q,mailbox.peer,a,redraw);
     bool files=(q[1]>=LIST && q[1]<=REMOVE) || q[1]==CATALOG || q[1]==JACKET || q[1]==FLUSH_BOOK;
-    if(!idle || active_reset || m->view==REMOTE_CONFIRM || (m->view==DIRECT_OPTIONS && !files) ||
+    if(!idle || active_reset || m->view==REMOTE_CONFIRM || m->view==FORGET_CLIENTS ||
        m->view==PAIR || m->view==TAG_WRITE || m->view==TRIM_CONFIRM || m->view==FORGET ||
        m->view==MIC_CHECK || m->view==MODULE_PLAY || m->view==SPEED_PROMPT || m->view==GRAY_PROMPT || m->view==PURGE_PROMPT ||
        m->view==ASSIST_PREFS || m->view==ALT_EDIT || m->view==TRIM_EDIT || m->quick_pages ||
@@ -319,6 +348,21 @@ bool control_tick(model_t *m,bool idle,bool *redraw)
     if(card_meter_active())
         (void)card_meter_poll(idle && (m->status&1u) && m->page==ENV_PAGE && m->view==ROOT);
     bool changed=pairing_tick(m);
+    if(m->forget_clients){
+        m->forget_clients=false;
+        if(m->view==FORGET_CLIENTS && m->focus==1){
+            if(transfer.p || job_busy() || active_reset || enrollment.pending ||
+               card_meter_active() || inference_active() || m->music)m->note="设备忙，请稍后重试";
+            else if(!scan_power_ok(m->status&1u,m->mv))m->note="电量不足";
+            else if(!forget_management())m->note="部分配对未清除";
+            else{
+                m->view=OWNER_REQUEST;m->focus=LINK_BLE;
+                m->note="已忘记所有配对设备";
+                m->owner_count=0;m->can_join=false;
+            }
+            changed=true;
+        }
+    }
     if(finish_consent(m))changed=true;
     if(changed)*redraw=true;
     unsigned state=QUEUED;

@@ -24,10 +24,16 @@ try {
       const out=new Uint8Array(192),v=new DataView(out.buffer)
       out.set([68,0,raw[1],1])
       if(raw[1]===0){
-        v.setUint32(4,0x4001f,true)
+        v.setUint32(4,0x40100,true)
         v.setUint32(16,256|1<<17|1<<27|(+ready<<28)|(+enabled<<29),true)
         out[20]=1
         v.setUint32(24,3980,true)
+      }else if(raw[1]===20){
+        out[4]=1
+      }else if(raw[1]===2&&raw[2]===6){
+        if(!ready||raw[3]!==+!enabled||raw[4]!==+enabled||
+          String.fromCharCode(...raw.subarray(8,12))!=='IHW1')throw Error('invalid Wi-Fi switch')
+        enabled=!enabled
       }else if(raw[1]===19){
         if(raw[2]===1){
           route=new Uint8Array(await crypto.subtle.digest('SHA-256',raw.slice(12,44))).slice(0,8)
@@ -43,19 +49,19 @@ try {
       }else throw Error('Unexpected command')
       return Array.from(out,b=>b.toString(16).padStart(2,'0')).join('')
     }}
-    window.mockEnable=()=>enabled=true
   })
   await p.goto('http://127.0.0.1:45294/#settings',{waitUntil:'networkidle'})
   const button=(name,scope=p)=>scope.getByRole('button',{name,exact:true})
   const addr=p.getByLabel('Home Assistant 局域网地址'),key=p.getByLabel('InkCard 配对码')
   const secret=randomBytes(32).toString('hex')
+  await p.getByText('上报配对与状态',{exact:true}).click()
   await addr.fill('http://192.168.1.20:8123')
   await key.fill(secret)
   await button('写入卡片').click()
   await p.getByText('已配对，等待在卡片上开启',{exact:true}).waitFor()
   assert.equal(await key.inputValue(),'')
   assert.ok(!await p.evaluate(s=>[JSON.stringify(localStorage),JSON.stringify(sessionStorage),document.body.innerText,location.href].some(v=>v.includes(s)),secret))
-  await p.evaluate(()=>window.mockEnable())
+  await p.getByRole('checkbox',{name:'Wi-Fi 上报'}).click()
   await p.getByText('Wi-Fi 上报已开启',{exact:true}).waitFor()
   await button('读取状态').click()
   await p.getByText('已收到回执',{exact:true}).waitFor()

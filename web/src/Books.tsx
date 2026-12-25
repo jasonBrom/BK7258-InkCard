@@ -157,12 +157,14 @@ export function Books({store:s}:{store:Storage}){
         <progress className="progress" value={a.bookPage} max={a.bookPages}/></>}
       {a.grayCover&&<div className="my-4">
         <Row name="卡片书封">{proofModes[a.bookGray]}{a.bookGray&&!a.grayShown?' · 上一帧黑白':''}</Row>
+        {a.panelSettings?<a className="link text-sm" href="#settings">更改默认图片</a>:<>
         <div className="mt-2 grid grid-cols-3 gap-1" role="group" aria-label="书封灰阶">
           {grayModes.map((label,i)=><button key={i} type="button" disabled={!!busy}
             className={'btn btn-sm min-h-10 px-1 '+(i===a.bookGray?'btn-neutral':'btn-outline')}
             aria-pressed={i===a.bookGray} onClick={()=>action(23,i)}>{label}</button>)}
         </div>
         <p className="mt-2 text-sm">灰阶封面会全刷。目录与正文仍用黑白显示。</p>
+        </>}
         {a.can16&&!previewing&&a.bookGray!==3&&<button className="btn btn-outline btn-sm mt-3 min-h-10"
           disabled={!!busy||!a.usb} onClick={trial16}>{a.usb?'封面试一次 16 灰':'16 灰需要 USB 供电'}</button>}
       </div>}

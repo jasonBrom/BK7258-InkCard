@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs'
 import {apply,readGame} from '../src/game'
 import {Demo,simulated} from '../src/demo'
 import {appendHistory,band,csv} from '../src/data'
-import {Controller,ShortUsbFrame,canReplay,packet,put,u32,parseSnapshot,parseIdle,crc32,Link,encoder,Type,jobPacket,jobName} from '../src/protocol'
+import {Controller,ShortUsbFrame,canReplay,panelFields,parsePanel,panelRequest,packet,put,u32,parseSnapshot,parseIdle,crc32,Link,encoder,Type,jobPacket,jobName} from '../src/protocol'
 import {validate,halftone,makeJacket,makePhoto} from '../src/media'
 import {fetchBatch} from '../src/capture'
 import {inspectOTA} from '../src/ota'
@@ -210,7 +210,7 @@ test('local OTA check requires matching RBL length and both CRCs',async()=>{
 
 test('Replay is restricted to incomplete USB reads and offset-checked chunks',async()=>{
   for(let op=0;op<256;op++){
-    assert.equal(canReplay(packet(op)),[0,3,5,8,12,17,18].includes(op))
+    assert.equal(canReplay(packet(op)),[0,3,5,8,12,17,18,20].includes(op))
     assert.equal(canReplay(Uint8Array.of(74,op)),op===0||op===3)
   }
   let calls=0
@@ -222,4 +222,26 @@ test('Replay is restricted to incomplete USB reads and offset-checked chunks',as
   assert.equal(calls,3)
   await assert.rejects(card.air(),ShortUsbFrame)
   assert.equal(calls,6)
+})
+
+test('display and keys: every field carries the last seen value and no write is replayed',()=>{
+  const a=packet(0,20,1)
+  assert.throws(()=>parsePanel(a))
+  a[4]=1
+  assert.equal(parsePanel(a).length,7)
+  for(const [i,[,choices]] of panelFields.entries()){
+    for(let x=0;x<choices.length;x++){
+      const old=(x+1)%choices.length
+      a[5+i]=old
+      const q=panelRequest(i,x,parsePanel(a)[i])
+      assert.deepEqual(Array.from(q.slice(0,12)),[68,2,5,i,x,old,0,0,73,67,80,49])
+      assert.equal(canReplay(q),false)
+    }
+    a[5+i]=choices.length
+    assert.throws(()=>parsePanel(a))
+    assert.throws(()=>panelRequest(i,choices.length,0))
+    a[5+i]=0
+  }
+  assert.throws(()=>panelRequest(7,1,0))
+  assert.throws(()=>panelRequest(0,1,1))
 })

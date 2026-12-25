@@ -61,6 +61,34 @@ function strip(title,code,items){
     items.map(([f,t],i)=>'<article><img src="'+frame(f)+'"><b><code>0'+(i+1)+'</code>'+t+'</b></article>').join('')+
     '</div></section>'
 }
+function pcb(){
+  const jpg=readFileSync(resolve(out,'inkcard-pcb1.jpg')).toString('base64')
+  // Orthographic rear view of PCB1. Locations on the 836-pixel board illustration below.
+  const pins=[
+    ['USB-C','USBC1  /  CH343P',469,302],
+    ['屏幕排线','24 PIN  /  0.5 mm',792,391],
+    ['三向拨轮','SW3  /  SLLB510100',445,539],
+    ['主控模组','U1  /  BK7258',793,696],
+    ['电池焊盘','J1  /  BAT',517,794],
+    ['电源开关','SW2  /  POWER',1122,276],
+    ['NFC 天线座','JP1  /  U.FL',1011,328],
+    ['麦克风','MIC1  /  MIC',1098,490],
+    ['环境传感器','U7  /  BME690',1091,574],
+    ['TF 卡座','CARD1  /  SDIO',1055,732]
+  ]
+  const labels=pins.map(([label,part,x,y],i)=>{
+    const right=i>=5,line=229+141*(i%5),a=right?1278:302,b=right?1238:342
+    const text=right?1516:64,anchor=right?'end':'start'
+    const path='M'+a+' '+line+' H'+b+' L'+(b+(right?-1:1)*Math.abs(line-y))+' '+y+' H'+x
+    return '<g text-anchor="'+anchor+'"><text font-size="34" font-weight="700" x="'+text+'" y="'+(line-7)+'">'+label+'</text>'+
+      '<text font-family="monospace" font-size="23" fill="#555d66" x="'+text+'" y="'+(line+30)+'">'+part+'</text></g>'+
+      '<path d="'+path+'" fill="none" stroke="white" stroke-width="6"/><path d="'+path+'" fill="none" stroke="#181b20" stroke-width="3"/>'+
+      '<circle cx="'+x+'" cy="'+y+'" r="11" fill="#fff100" stroke="#121417" stroke-width="4"/>'
+  }).join('')
+  return '<section><div class="fig">主板元件面<small>PCB1  /  从背面看，挂绳孔朝上</small></div></section>'+
+    '<img style="position:absolute;top:114px;left:372px;width:836px" src="data:image/jpeg;base64,'+jpg+'">'+
+    '<svg style="position:absolute;inset:0" width="1580" height="940" fill="#17191d">'+labels+'</svg>'
+}
 function architecture(){
   const col=data=>'<div class="nodes">'+data.map(([tag,name,t])=>
     '<article><small>'+tag+'</small><b>'+name+'</b><span>'+t+'</span></article>').join('')+'</div>'
@@ -81,7 +109,7 @@ function architecture(){
     '<p>8 MiB Flash · 16 MiB PSRAM</p></aside>'+wires+col([
       ['04   ·   SPI','EPD0426A02','墨水屏全刷和差分刷新'],
       ['05   ·   SDIO','TF 存储','照片、书、游戏、模型和采集记录'],
-      ['06   ·   LINK','USB / BLE / Wi-Fi','本地管理、NFC 入口与环境广播']
+      ['06   ·   LINK','USB / BLE / Wi-Fi','本地管理、NFC 和 Wi-Fi 上报']
     ])+'</div></section>'
 }
 let browser
@@ -122,7 +150,8 @@ try{
         const {chassis}=await import('/src/chassis.ts')
         for(const [id,src,params] of models){
           const image=new Image();image.src=src;await image.decode()
-          const vm=chassis(document.querySelector('#'+id))
+          const vm=await chassis(document.querySelector('#'+id),new AbortController().signal)
+          if(id==='back')vm.ivory(true)
           vm.update(image)
           vm.rotate(...params)
         }
@@ -136,6 +165,9 @@ try{
     await p.screenshot({path:resolve(out,file+'.png'),animations:'disabled'})
     console.log(file,w,h)
   }
+  await save('pcb1',1580,940,pcb())
+  await save('emoji',1580,790,strip('小智的表情','10  /  VOICE',[
+    ['03voice','等待唤醒'],['chat_listen','正在听'],['wake_start','连接中'],['10offline','网络已断开']]))
   await save('architecture',1580,778,architecture())
   const mark='<img alt="" src="/mark.svg">'
   await save('inkcard',1660,798,'<main id="cover">'+topo()+
@@ -145,7 +177,7 @@ try{
     '<div class="rail mono"><span></span> USB &nbsp;·&nbsp; BLE &nbsp;·&nbsp; WI-FI &nbsp;·&nbsp; NFC</div>'+
     '<div class="machine" style="top:-4px;left:1086px;width:548px;height:721px" id="back"></div>'+
     '<div class="machine" style="top:37px;left:646px;width:582px;height:737px" id="front"></div>'+
-    '<div class="suffix mono">ID10 &nbsp; / &nbsp; 3D 示意</div></main>',
+    '<div class="suffix mono">ID62R &nbsp; / &nbsp; PA12</div></main>',
     [['back',frame('02photo'),[.02,-.42,-.13]],['front',frame('air_ready'),[-.065,.48,.105]]])
   await save('reader',1580,790,strip('从选书到续读','05  /  READER',[
     ['lighthouse_list','按原比例浏览'],['lighthouse','打开书封'],['lighthouse_first','开始阅读'],['lighthouse_end','读到末页']]))
@@ -154,11 +186,17 @@ try{
   await save('tones',1580,790,strip('同一张照片，四种黑白效果','07  /  PRINT',[
     ['tone_diffuse','细腻扩散'],['tone_bayer','有序网点'],['tone_atkinson','柔和颗粒'],['tone_ink','黑白线稿']]))
   await save('navigation',1580,790,strip('从开机到控制中心','01  /  NAVIGATION',[
-    ['boot_right','开机标志'],['air_ready','空气首页'],['hub_functions','功能与设置'],['directory','功能目录']]))
-  await save('features',1580,790,strip('离线也能用的四个页面','02  /  FIELD TOOLS',[
+    ['boot_right','开机标志'],['air_ready','空气首页'],['hub_functions','控制中心'],['directory','功能目录']]))
+  await save('voice-center',1580,790,strip('小智和控制中心','09  /  VOICE  +  CONTROLS',[
+    ['03voice','唤醒词'],['wake_button','按键唤醒'],['hub_functions','常用功能'],['hub_settings','设备设置']]))
+  await save('features',1580,790,strip('卡片上的日常工具','02  /  FIELD TOOLS',[
     ['alt_calibrated','海拔计'],['gallery_relay','我的相框'],['game_play','安装游戏后'],['home_assistant','Home Assistant']]))
+  await save('connect',1580,790,strip('把卡片连到手机或电脑','04  /  PAIRING',[
+    ['hub_settings','控制中心选设置'],['settings','进入连接设备'],['link','打开蓝牙配对'],['tag_connect','可选的 NFC 入口']]))
+  await save('settings',1580,790,strip('屏幕和拨轮分开设置','08  /  PREFERENCES',[
+    ['refresh_options','显示设置'],['guide','按键设置'],['purge_confirm','深度清屏确认'],['ha_wifi','Wi-Fi 上报']]))
   await save('sample',1580,790,strip('从采样到识别','03  /  GAS SENSOR',[
-    ['07history','空气趋势'],['05nose','气体识别'],['hp_collect','指纹采集'],['hp_card','示例模型结果']]))
+    ['05nose','功能中选气体识别'],['hp_collect','电脑直采'],['hp_saved','核对有效周期'],['hp_card','模型结果示例']]))
 }finally{
   await browser?.close()
   await server.close()

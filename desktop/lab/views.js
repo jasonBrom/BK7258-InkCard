@@ -133,7 +133,7 @@ function pointHTML(){
 function libraryPage(){
  const items=samples.filter(r=>state.filter==='all'||r.Plan.Role===state.filter);
  const partial=v.Partials||[];
- return heading('样本库','原始数据、校验收据和标记保存在本机项目目录。',btn('records','打开目录','file')+btn('importJob','导入 TF 任务','file')+btn('import','导入 CSV','load','primary'))+`<div class="stack">
+ return heading('样本库','原始数据和标记保存在本机。',btn('records','打开目录','file')+btn('importJob','导入 TF 任务','file')+btn('import','导入 CSV','load','primary'))+`<div class="stack">
  ${partial.length?`<div class="card stack tight"><h2>中断的采集</h2>${partial.map(k=>`<div class="spread"><span class="mono">${esc(k)}</span>${btn('recover','复核并恢复完整批次','','small',k)}</div>`).join('')}</div>`:''}
  <div class="card flush"><div class="pad section"><h2>全部批次　<span class="tag">${items.length} / ${samples.length}</span></h2>
  <div class="seg">${Object.entries({all:'全部',...purposes}).map(([k,x])=>`<button data-act="filter" data-key="${k}" class="${k===state.filter?'selected':''}">${x}</button>`).join('')}</div></div>
@@ -166,15 +166,15 @@ function trainPage(){
  <div class="card">${section('样本分布',btn('view','管理样本','archive','link',1))}${distribution()}${conditionHTML()}${groupShapeEntry()}
  ${tips.length&&labels.length?`<div class="top16">${note(tips.map(esc).join('<br>'),'warm')}</div>`:''}</div>
  <div class="card stack">${section('博世 AI-Studio',badge('Desktop 3.2.1'))}
- <div class="tasks">${task('1','导出训练快照','只含训练组。按连续片段导出会在缺轮处拆分，适合时间窗口。按批次导出每批一对文件，保留原时间和缺口，适合逐轮训练。',btn('exportSessions','按批次导出','load','primary','',!v.Ready)+btn('export','按连续片段导出','load','','',!v.Ready)+btn('open','历史导出','file','link','exports'))}
+ <div class="tasks">${task('1','导出训练快照','只导出训练组。按连续片段导出会在缺轮处拆分，按批次导出保留原始间隔。',btn('exportSessions','按批次导出','load','','',!v.Ready)+btn('export','按连续片段导出','load','primary','',!v.Ready)+btn('open','历史导出','file','link','exports'))}
  ${task('2','在博世软件中训练','新建 BME690 项目，导入 Raw 下的 .bmerawdata。按对应表分组，确认单传感器、HP-354 和连续 1/0。选择 Classification。',btn('launch','打开 AI-Studio','arrow','small','',!home.Tools.AI)+btn('ai','指定程序','','link'))}
  ${task('3','导回分类模型','在 Training Results 选择 Export for BSEC 3.3.0.1，解压后导入 .config 文件。逐项核对输出通道顺序。',btn('bosch','导入博世配置','up','small','',!ex.length||!home.Tools.DLL)+btn('dll','选择 BSEC 库','','link'))}
  </div></div></div>`;
- return heading('训练模型','按实物分组，保留独立的验证样本。',btn('manual','查看实验指南','book'))+
+ return heading('训练模型','同一份样品采了几次，都算一组。',btn('manual','查看实验指南','book'))+
  `<div class="columns">${left}<div class="stack">
  <div class="card stack tight">${section('本机训练',badge('ICL1','green'))}
- <p>使用十步气阻的相对变化训练分类器。每类至少需要两件独立训练样本。时钟、温度和湿度不作为预测输入。</p>
- <div class="hint">训练只在电脑上执行，自动保存输入快照。此模型使用山岚格式，需要 3.0.6 或更新固件。</div>
+ <p>每类至少准备两组独立样品。模型只学习十步气阻的相对变化。</p>
+ <div class="hint">训练完成后自动保存模型和样本快照。需固件 3.0.6 及以上。</div>
  ${btn('fit','训练本机模型','network','primary wide','',!ok)}
  ${!ok?'<p class="hint">满足训练条件后启用。</p>':''}</div>
  <div class="card stack tight">${section('训练快照',badge(ex.length+' 份'))}
@@ -208,7 +208,7 @@ function verdict(z){
 }
 function checkPage(){
  const m=currentModel(),z=state.check,a=z?.Stats;
- const h=heading('独立验证','每件独立实物只计一次，未确认也计入分母。',btn('open','验证记录','file','','checks'));
+ const h=heading('独立验证','每件样品算一次，未识别也计入总数。',btn('open','验证记录','file','','checks'));
  if(!m)return h+'<div class="stack">'+noModel()+studyPlanCard(null,null)+'</div>';
  const rows=z?.Evidence||[];
  const one=`<div class="card"><div class="spread wrap">${section('选择模型',verdict(z))}<div class="actions">${btn('score','运行独立验证','test','primary','',!v.GroupsTest.some(a=>a>0)&&!samples.some(r=>r.Plan.Role==='unknown'))}${btn('report','导出报告','load','','',!z)}</div></div>
@@ -267,7 +267,7 @@ function renderBoard(){
 }
 function devicePage(){
  const m=currentModel(),z=state.check,ic=m?.Kind==='ICL1';
- const h=heading('写入设备','USB 写入只更新 TF 模型文件。右侧可核对本次识别实际使用的模型。',btn('view','返回验证','back','',3));
+ const h=heading('写入设备','通过 USB 更新 TF 卡上的模型。',btn('view','返回验证','back','',3));
  const core=!m?noModel():`<div class="card stack">
  ${section('部署模型',verdict(z))}${modelPicker()}${z?.Comparison?note(esc(z.Comparison),'warm'):''}
  <div class="duo"><div><small>模型格式</small><h3>${ic?'山岚 · ICL1':'博世 · ICM3'}</h3></div><div><small>包大小 / CRC32</small><h3 class="mono">${m.Bytes} B · ${esc(m.ModelID)}</h3></div></div>

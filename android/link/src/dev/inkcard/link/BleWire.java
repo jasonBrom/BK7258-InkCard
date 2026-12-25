@@ -31,7 +31,7 @@ final class BleWire implements Channel.Wire {
     public byte[] read(int count,int timeout)throws Exception{
         long due=port.now()+timeout;byte[] a=new byte[count];
         for(int p=0;p<count;){
-            require(port.now()<due,"等待蓝牙应答超时，请重新打开设备管理");
+            require(port.now()<due,"等待蓝牙应答超时，请重新打开「连接设备」");
             byte[] f=queued==null?port.next():queued;
             queued=null;
             if(f.length==0||f[0]==0){port.pause(38);continue;}

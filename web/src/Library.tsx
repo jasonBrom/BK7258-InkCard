@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useState,useRef} from 'react'
 import {ArrowDownToLine,ArrowRight,BookOpen,ChevronLeft,ChevronRight,Eye,Gamepad2,Images,LayoutGrid,Maximize2,Monitor,RotateCcw,Upload} from 'lucide-react'
+import {FrameOptions} from './DisplayOptions'
 import {Books} from './Books'
 import {BitmapView} from './BitmapView'
 import {Box,Choose,HomeCheck,InfoLink,Popup,Row} from './ui'
@@ -16,7 +17,7 @@ import gameURL from '../../examples/lights/G00.IGP?url'
 type Bitmap=Awaited<ReturnType<typeof picture>>
 const accept='image/bmp,image/png,image/webp,image/jpeg'
 function Slot({t,ids,value,onSelect}:{t:1|4,ids:number[],value:number,onSelect:(i:number)=>void}){
-  return <label>目标槽位<select className="select" value={value} onChange={e=>onSelect(+e.target.value)}>
+  return <label>保存位置<select className="select" value={value} onChange={e=>onSelect(+e.target.value)}>
     {Array.from({length:t===1?100:16},(_,i)=><option key={i} value={i}>{fileName(t,i)}{ids.includes(i)?' · 将替换':' · 空闲'}</option>)}
   </select></label>
 }
@@ -204,6 +205,7 @@ function Gallery({store:s}:{store:Storage}){
       </div>
     </Box>
     {a.canPrint&&<Box heading="卡片上的画框" kicker="FRAME / 04">
+      {a.panelSettings?<FrameOptions/>:<>
       <div role="group" aria-label="版式" className="mb-4 grid grid-cols-4 gap-2">
         {styles.map((label,i)=><button key={i} disabled={!!busy} aria-pressed={frame===i}
           className={'group relative grid cursor-pointer justify-items-center gap-2 border p-1 pt-2 text-sm font-semibold transition-colors disabled:opacity-60 '+
@@ -232,6 +234,7 @@ function Gallery({store:s}:{store:Storage}){
         {printReady?<button className="btn btn-sm btn-neutral min-h-10" disabled={!!busy} onClick={()=>gray&&a.canGray?action(23,16|(frame<<2)|gray):action(21,(frame<<4)|toneChoice)}><Monitor/>应用到画框</button>
           :<button className="btn btn-sm btn-neutral min-h-10" disabled={!!busy||a.running} onClick={()=>action(1)}>先打开相框<ArrowRight/></button>}
       </div>
+      </>}
       {a.can16&&!previewing&&printReady&&a.photo>=2&&a.photo<a.photos&&a.frameGray!==3&&
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-base-content/20 pt-3">
           <span className="text-sm">{a.usb?'仅当前照片 · 使用已应用的版式':'接上 USB 电源再试'}</span>
@@ -242,7 +245,7 @@ function Gallery({store:s}:{store:Storage}){
     <Box heading="TF 相册" className="col-span-full" kicker={ids.length+' / 100'} action={s.refetch}>
       <div className="grid gap-6 md:grid-cols-[minmax(0,1.65fr)_minmax(300px,1fr)]">
         <div className="min-w-0">
-      {s.state||(!ids.length?<div className="empty"><Images/>还没有写入相片。<small>卡片自带的两张示例图不占 TF 槽位。</small></div>:
+      {s.state||(!ids.length?<div className="empty"><Images/>还没有写入相片。<small>卡片自带的两张示例图不占 TF 空间。</small></div>:
         <div className="files">{ids.map(i=><div className="stored" key={i}>
           <button className="entry" disabled={s.blocked} onClick={()=>read(i)}><Eye/>{fileName(1,i)}</button>
           <button className="btn btn-square btn-sm" aria-label={'切换到 '+fileName(1,i)} disabled={s.blocked} onClick={()=>read(i,true)}><Monitor/></button>
@@ -254,7 +257,7 @@ function Gallery({store:s}:{store:Storage}){
           <div className="actions mt-0! justify-start!">
         <button className="btn" disabled={!!busy||a.page!==1||(!previewing&&a.view!==2)} onClick={()=>action(12)} aria-label="上一张"><ChevronLeft/></button>
         <button className="btn" disabled={!!busy||a.page!==1||(!previewing&&a.view!==2)} onClick={()=>action(13)} aria-label="下一张"><ChevronRight/></button>
-        <button className="btn btn-neutral" disabled={!!busy} onClick={()=>action(1)}>打开相框<ArrowRight/></button>
+        {!a.canPrint&&<button className="btn btn-neutral" disabled={!!busy} onClick={()=>action(1)}>打开相框<ArrowRight/></button>}
       </div>
       <div className="preinstalled"><span className="quiet">内置示例 · 只读</span><div>{['gallery_orbit','08album'].map((k,j)=><figure key={k}><img className="h-auto object-contain" width="480" height="800" src={png(k)} alt=""/><figcaption>{j?'雪线中继':'月环远望'}</figcaption></figure>)}</div></div>
           {!previewing&&<p>点照片旁的屏幕图标切换。看内置示例时，在卡片上按一次中键进入相册即可远程翻图。</p>}

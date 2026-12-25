@@ -24,7 +24,7 @@ final class Identity {
     void remember(int slot,String host)throws IOException{
         SharedPreferences.Editor edit=prefs.edit().putInt("slot",slot);
         if(host!=null&&!host.isEmpty())edit.putString("host",host);
-        require(edit.commit(),"无法记录授权槽位，请稍后重新连接");
+        require(edit.commit(),"无法保存配对记录，请稍后重新连接");
     }
     synchronized void forget()throws Exception{
         KeyStore store=KeyStore.getInstance("AndroidKeyStore");store.load(null);

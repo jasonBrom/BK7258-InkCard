@@ -39,9 +39,9 @@ static void tag_show(void)
         }
         snprintf(a,sizeof a,"%s   %u B",tag_kind(r->kind),r->bytes);
         row(405,"将替换",a);
-        row(489,"来源",t->source==1?"环境快照":t->source==2?"TF / NFC.TXT":t->source==3?"InkCard 安卓伴侣":"本机操作");
+        row(489,"来源",t->source==1?"环境快照":t->source==2?"TF / NFC.TXT":t->source==3?"碰一碰入口":"本机操作");
         center(582,"移开手机，30 秒内确认",24);
-        center(647,t->source==3?"仅打开伴侣，配对仍需确认":"附近手机可读取写入的内容",24);
+        center(647,t->source==3?"首次连接需核对配对码":"附近手机可读取写入的内容",24);
         hints(t->kind==TAG_BLANK?"中键确认清空":"中键确认覆盖","长按取消");
         return;
     }
@@ -52,8 +52,7 @@ static void tag_show(void)
         eyebrow(138,"操作结果","NDEF");
         center(284,msg[result],32);rule(384);
         if(result==TAG_OK || result==TAG_SAME){
-            center(455,"现在可用手机碰一碰",24);
-            center(518,"文本标签请用读卡应用查看",24);
+            center(455,t->kind==TAG_BLANK?"标签已清空":"可用手机碰一碰",24);
         }else{
             center(455,"请移开手机后重新读取",24);
             if(result==TAG_UNCERTAIN)center(518,"内容可能已改变，请先核对",24);
@@ -61,14 +60,10 @@ static void tag_show(void)
         hints("中键重读","长按返回");return;
     }
     eyebrow(120,"FM11NT082C",!r->online?"未读到":t->stale?"需要重读":r->writable?"本机可写":"本机只读");
-    field_choice(181,56,0,"重读并查看",r->online?tag_kind(r->kind):"重试");
-    field_choice(247,56,1,"写入空气快照","单次");
-    field_choice(313,56,2,"写入 NFC.TXT","文本或网址");
-    field_choice(379,56,3,"写入伴侣入口","安卓");
-    field_choice(445,56,4,"清空标签","需确认");
-    field_choice(511,56,5,"手机配网","蓝牙");
-    box(28,562,424,1);
-    center(603,s->note?s->note:t->stale?"信号或供电有变化，移开手机后重读":"文本 ≤ 38 B   /   HTTPS ≤ 48 B",24);
-    center(665,"读写其他标签请用手机",24);
-    hints("上下选择  中键打开","长按返回");
+    field_choice(201,56,0,"查看标签",r->online?tag_kind(r->kind):"重试");
+    field_choice(289,56,1,"写入空气快照","");
+    field_choice(377,56,2,"写入 NFC.TXT","");
+    field_choice(465,56,3,"写入碰一碰入口","安卓");
+    field_choice(553,56,4,"清空标签","");
+    if(s->note || t->stale)center(665,s->note?s->note:"请移开手机后重读",24);
 }

@@ -164,7 +164,7 @@ th:first-child,td:first-child{text-align:left}
 <header><div class="wrap"><span class="brand" aria-hidden="true"></span><b>山岚</b><span class="word mono">INKCARD / DISPLAY</span><span class="mono right">480 × 800　1 / 2 / 4 BIT</span></div></header>
 <main>
 <div class="intro">
- <div><div class="mono kicker">DISPLAY STUDY　/　4.0.30</div><h1>墨水屏显示对照</h1></div>
+ <div><div class="mono kicker">DISPLAY STUDY　/　4.1.3</div><h1>墨水屏显示对照</h1></div>
  <div class="toolbar">
   <div id="side" class="controls" role="group" aria-label="选择左右样张"><button>并排</button><button>左图</button><button>右图</button></div>
   <div id="zoom" class="controls" role="group" aria-label="缩放"><button>适应</button><button>1×</button><button>2×</button><button>4×</button></div>
@@ -185,7 +185,7 @@ th:first-child,td:first-child{text-align:left}
  <output id="fixedReadout"></output>
 </div>
 <details id="guide" hidden>
- <summary><span id="where">大封面怎么选</span><span class="mono">4.0.30</span></summary>
+ <summary><span id="where">大封面怎么选</span><span class="mono">4.1.3</span></summary>
  <div class="primer">
   <img id="chooser" width="480" height="800" alt="卡片上的灰阶确认页">
   <div>
@@ -226,8 +226,8 @@ th:first-child,td:first-child{text-align:left}
       <p>只适用于相框满屏、原构图、100% 对比度的测试卡实拍图。请用已有照片。普通书封、直接推送的测试卡和其他构图不适用。</p>
       <label id="historyLabel">当时的模式
        <select id="historyMode">
-        <option value="fast">16 灰快显 · 4.0.27–30</option>
-        <option value="base">16 灰打底 · 4.0.29–30</option>
+        <option value="fast">16 灰快显 · 4.0.27 起</option>
+        <option value="base">16 灰打底 · 4.0.29 起</option>
        </select>
       </label>
       <div class="history">
@@ -280,9 +280,9 @@ function showHistory(){
 historyMode.addEventListener('change',showHistory)
 showHistory()
 const routes=[
- ['大封面怎么选','书架大封面加载完后向下长拨，打开「封面显示」。新版在确认页特意给封面留白，免得先画出一层黑白网点。选好后看封面右下角确认模式。'],
+ ['大封面怎么选','书架大封面加载完后向下长拨，打开「封面显示」。确认页留白，减少上一帧的网点。日常效果在「设置 → 显示设置 → 默认图片」选择。'],
  ['小封面怎么选','阅读时按中键，进入「书籍信息」。看到小封面后向下长拨，进入实验灰阶确认页。'],
- ['相框怎么选','打开可调照片并停止轮播。全屏时向上长拨，选中「屏幕灰阶」，再向下长拨。直接按中键只切换日常的黑白与四灰。']
+ ['相框怎么选','全屏打开一张可调照片，向上长拨，选「图片算法」。短按中键换日常效果，向下长拨才会进入 16 灰确认页。'],
 ]
 const options = [
  ['gc16','书架封面','雾线以北','看日轮、远山和标题。右图将渐变量化为 16 级，不再额外叠加网点。大块天空仍有色带，实际能分出几档要看实屏。','平滑四灰','实验 16 灰'],
@@ -306,10 +306,10 @@ const options = [
  ['cover','书架封面','雾线以北','看标题下面的渐变、月亮轮廓和几层山脊。新版缩小原图时按覆盖面积计算明暗，再按灰度选择网点分布。'],
  ['thumb','书籍信息','雾线以北','同一张封面放进较小的书籍信息页。缩略图用保留的灰度重新计算，减少山间和标题附近的规则纹路。'],
  ['photo','相框照片','越过雪线','两版分别从同一张灰度原图生成可调照片。看天空的分层和暗部的树影。两份文件均为 192,016 字节，升级后请从原图重新导出以保留这些层次。'],
- ['ink','纯黑白','雾线以北','同一版的两种取舍。在书籍信息页上下拨动切换。柔和保留远山的层次，纯黑白更适合文字和线稿。','4.0.23 · 柔和','4.0.23 · 纯黑白'],
+ ['ink','纯黑白','雾线以北','柔和黑白能保留远山的层次，纯黑白适合文字和线稿。现在可在「设置 → 显示设置 → 默认图片」切换。','4.0.23 · 柔和','4.0.23 · 纯黑白'],
  ['font','字重','MiSans','上方是五档界面字，下方是九档正文字号。对照“春”的横画和“山”的竖画，尤其留意最下面两行。','4.0.16 · 原字形','4.0.18 · 笔画对齐'],
  ['text','阅读正文','雾线以北','左右使用同一章正文。可以比较段落留白、标点和细小笔画的处理。','4.0.16 · 正文','4.0.18 · 正文'],
- ['purge','深度清屏','设置 / 刷新与按键','平时选 03「清除残影」即可。若需深度清屏，选 06 后短按中键确认。约 5.3 秒后会回到菜单，4.0.29 在同一帧提示完成。若默认黑白显示正常，保留原设置即可，请勿连续清屏。','确认页','完成后 · 原菜单'],
+ ['purge','深度清屏','设置 / 显示设置','旧字停稳后仍清晰可见时，选 04「深度清屏」，再按中键确认。每轮黑白各停 3 秒，共三轮，另加刷新用时。按任意键停止。仅在需要时使用。','显示设置','确认页'],
  ['dwell','首页微移','同一张示例图','空气首页静置满半小时后，借原有的自动全刷换个位置，每个方向最多偏离中心 2 像素。左图是原位置。选「重叠」看五个位置始终为黑的像素，或切换右图检查字和线条。这些数值只统计位图，无法推算残影强度。','原位置','五个位置的重叠'],
  ['blank','书架留白','大封面 / 确认页','上一版先在封面位置画了一张黑白预览。现在让 384 × 400 像素的区域留白。这张样书提前写入的黑点从 77,511 个降至 0 个。','4.0.27 · 黑白预览','4.0.28 · 封面留白'],
  ['blankmini','小图留白','书籍信息 / 确认页','小封面的 282 × 260 像素区域也留白了。这张图少写了 32,307 个预览黑点。上下拨动只选择模式，按中键后再显示封面。','4.0.27 · 黑白预览','4.0.28 · 封面留白'],

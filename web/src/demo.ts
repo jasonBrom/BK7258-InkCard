@@ -1,5 +1,5 @@
 // Isolated preview. No serial, network, persistence or access to user history.
-import {check,crc32,delay,encoder,Link,packet,put,u32} from './protocol'
+import {panelRequest,check,crc32,delay,encoder,Link,packet,put,u32} from './protocol'
 import {Type,isOriginal,fileName} from './protocol'
 import {validate} from './media'
 export function sample(i:number){
@@ -12,9 +12,9 @@ export function sample(i:number){
 export function simulated(i:number) {
   const r=packet(0);r[3]=1
   const d=sample(i)
-  const values=[0x4001b,i+1,1220,319|16384|(1<<17),1,3945,Math.round(d.temp*100),Math.round(d.rh*100),Math.round(d.pressure*100),Math.round(d.gas*1000),d.iaq*10,143,716,10,3600000+i*3000]
+  const values=[0x40103,i+1,1220,319|16384|(1<<17),1,3945,Math.round(d.temp*100),Math.round(d.rh*100),Math.round(d.pressure*100),Math.round(d.gas*1000),d.iaq*10,143,716,10,3600000+i*3000]
   values.forEach((x,k)=>put(r,4+k*4,x))
-  r[67]=3;r[69]=1+8;r[71]=1;put(r,72,101325);r[77]=2;r[78]=1;r[135]=3;put(r,140,Math.round((1013.25-d.pressure)*83))
+  r[67]=3;r[69]=0;r[71]=1;put(r,72,101325);r[77]=2;r[78]=1;r[135]=3;put(r,140,Math.round((1013.25-d.pressure)*83))
   return r
 }
 export class Demo implements Link {
@@ -24,7 +24,8 @@ export class Demo implements Link {
   private view=0
   private picture=0
   private style=0
-  private method=0
+  private method=1
+  private prefs=new Uint8Array(7)
   private gray=0
   private files=new Map<number,Uint8Array>()
   private temp?:{k:number,b:Uint8Array,pos:number,crc:number,read:boolean}
@@ -41,10 +42,21 @@ export class Demo implements Link {
       r[0]=74;r[3]=0;r[15]=r[26]=r[27]=1;r.set(encoder.encode('INKJOB01'),176);r[184]=17
       return r
     }
+    if(op===20){r[4]=1;r.set(this.prefs,5);return r}
+    if(op===2&&type===5){
+      const expected=panelRequest(slot,q[4],this.prefs[slot])
+      check(expected.every((value,i)=>q[i]===value),'预览设置已变化，请重新读取')
+      this.prefs[slot]=q[4]
+      this.style=this.prefs[5]
+      const mode=this.prefs[6]||[2,5,6,7][this.prefs[2]]
+      this.method=mode<=5?mode-1:1
+      this.gray=mode>=6?mode-5:0
+      return r
+    }
     if(op===0){
       const a=simulated(this.i++);a[64]=this.page;a[65]=this.view;a[76]=this.picture;a[133]=this.style;a[134]=this.method
       const on=this.page===1&&this.view===2&&!!this.gray&&(this.picture>=2||this.gray===2)
-      a[135]|=(this.gray<<2)|(on?128:0)
+      a[135]|=(this.gray<<2)|(on?128:0)|(Math.max(0,this.prefs[2]-1)<<4)
       a[182]=this.books().length
       a[77]=2+[...this.files.keys()].filter(k=>k>>8===1).length
       return a
@@ -76,7 +88,7 @@ export class Demo implements Link {
       }
       if(type===19||type===20)throw new Error('请连接卡片后阅读原书')
       if([0,1,2,3,4,5,6,7,10,11,15,16].includes(type)){
-        this.page=type===16||type===10?0:type===11?1:type===15?3:type;this.view=type===16?25:type===10?1:0
+        this.page=type===16||type===10?0:type===11?1:type===15?3:type;this.view=type===16?25:type===10?1:type===5?10:0
         if(type===11){
           const index=this.photoIDs().indexOf(slot)
           if(index<0){r[1]=4;return r}

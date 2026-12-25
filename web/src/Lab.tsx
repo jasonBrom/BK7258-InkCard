@@ -41,7 +41,7 @@ function JobPanel(){
   const bad=!Number.isInteger(plan.cycles)||!Number.isInteger(plan.repeat)||plan.repeat<1||plan.repeat>48||plan.cycles!==200&&(plan.cycles<1||plan.cycles>60)
   function submit(){
     if(previewing)return setConnection(true)
-    confirm('下发采集任务',tags[plan.tag]+' · '+hpNames[plan.profile]+' · '+planned(plan)+'（不含冷却和补采）。\n卡片会暂停空气监测，并在 TF 卡新目录中保存结果。可断开客户端，请勿拔卡或断电。',()=>{
+    confirm('开始采集任务',tags[plan.tag]+' · '+hpNames[plan.profile]+' · '+planned(plan)+'（不含冷却和补采）。\n卡片会暂停空气监测，并在 TF 卡新目录中保存结果。可断开客户端，请勿拔卡或断电。',()=>{
       run('创建采集任务',async()=>{
         const id=crypto.getRandomValues(new Uint32Array(1))[0]%0x0fffffff+1
         const res=await dev.job(1,id,plan)
@@ -79,7 +79,7 @@ function JobPanel(){
             <div className="flexline"><span>有效 {task.total} 轮</span><span>排除 {task.rejected} 轮</span></div>
             {task.reason>0&&<p>{jobReasons[task.reason]||'未完成'}</p>}
           </>}
-          {!task.id&&<p>{previewing?'实机连接后可下发任务，数据保存到卡片。':unavailable||'卡片已就绪，任务会在断开客户端后继续。'}</p>}
+          {!task.id&&<p>{previewing?'连接后可把任务交给卡片。':unavailable||'就绪，采集时可以断开连接。'}</p>}
         </div>}
         {active?<button className="btn" disabled={!!busy} onClick={stop}><Square/>停止任务</button>:<>
           <div className="formGrid">
@@ -97,8 +97,16 @@ function JobPanel(){
         </>}
       </div>
     </Box>
-    <Box heading="回收采集批次" kicker="CSV">
-      <p>输入卡片保存的任务号和批次序号。导出前，逐轮检查 CRC、加热步骤、时间和序号。</p>
+    <details className="soft">
+      <summary>采集参考</summary>
+      <div className="actions">
+        <InfoLink path="bosch-coffee">博世咖啡实验</InfoLink>
+        <InfoLink path="bosch-record">博世采集指南</InfoLink>
+      </div>
+      <p>官方示例使用开发板。山岚用一颗 BME690，先选 HP-354。</p>
+    </details>
+    <Box heading="导出采集数据" kicker="CSV">
+      <p>导出前自动校验每个周期。</p>
       <div className="formGrid"><label>任务号<input className="input" placeholder={task?.id?jobName(task.id):'J + 7 位十六进制'} maxLength={8} value={file} onChange={e=>select(e.target.value.toUpperCase())}/></label>
         <label>批次序号<input className="input" type="number" min="1" max="96" value={seg||''} onChange={e=>part(+e.target.value)}/></label></div>
       <div className="actions"><button className="btn" disabled={!!busy||active||previewing||!/^J[0-9A-F]{7}$/.test(find)||seg<1||seg>96||!Number.isInteger(seg)} onClick={get}><Download/>导出原始 CSV</button></div>
@@ -113,9 +121,13 @@ function Models({s}:{s:Storage}){
   const scan=()=>confirm('开始一次识别','请保持现场环境不变。识别期间会暂停空气监测，结束后需要冷却。',()=>action(17),'开始识别')
   const label=box.state===2&&box.label?box.label:results[box.state]||'等待结果'
   return <>
+    <div className="flexline flex-wrap gap-2">
+      {isNative?<button className="btn btn-neutral" disabled={!!busy||a.running} onClick={()=>run('打开样本与训练',async()=>{await invoke('Navigate',true)},{refresh:false})}><Folder/>样本与训练<ArrowRight/></button>:<small className="quiet">训练模型请用 Windows 客户端</small>}
+      <InfoLink path="/blob/main/docs/lab.md">气味训练教程</InfoLink>
+    </div>
     <Box heading="气体识别" kicker="MODEL" action={s.refetch}>
       <div className="prediction"><Activity/><strong>{previewing?'等待设备':label}</strong>
-        <small>{box.id?'最近模型 · '+code(box.id):'以卡片实际运行结果为准'}</small></div>
+        <small>{box.id?'最近模型 · '+code(box.id):'暂无识别记录'}</small></div>
       {s.state||<>
         <Row name="TF 模型">{exists?humanSize(s.files!.sizes[6]):'未安装'}</Row>
         {!!a.builtin&&<Row name="内置模型">{code(a.builtin)}</Row>}
@@ -123,7 +135,7 @@ function Models({s}:{s:Storage}){
           select(validate(6,await dev.transfer(6,0,null,p,signal)))
         },{cancel:true})}><FileCheck/>读取模型信息</button>{s.tools(6)}</div>}
       </>}
-      <p>「未知气味」表示证据不足。只有训练中包含且经过独立实测的类别才适合拿来判断。</p>
+      {!previewing&&box.state===9&&<p>本次数据不足以判断类别。</p>}
       <div className="actions"><button className="btn" disabled={!!busy} onClick={()=>action(4)}>打开页面</button>
         <button className="btn btn-neutral" disabled={previewing||!!busy||!s.home||!!a.running} onClick={scan}><FlaskConical/>识别一次</button></div>
     </Box>
@@ -137,14 +149,12 @@ function Models({s}:{s:Storage}){
         <Row name="输出顺序">{modelLabels(pack).join(' · ')}</Row>
         <Row name="校验值">{code(u32(pack,pack.length-4))}</Row>
       </>}
-      <p>卡片端会再检查模型。训练数据和识别必须使用匹配的加热曲线。写入前建议先导出目前在用的文件。</p>
+      <p>先导出旧模型，再安装加热曲线相同的新模型。</p>
       <div className="actions"><button className="btn btn-primary" disabled={!pack||s.blocked||!s.writable} onClick={()=>s.putFiles(async()=>[{t:6,bytes:pack!}],exists?[fileName(6)]:[])}><Upload/>{previewing?'预览写入':'安装模型'}</button></div>
     </Box>
     <Box heading="环境日志">
       {([7,8] as Type[]).map(t=><div className="stored" key={t}><span className="entry">{fileName(t)}</span>
         {occupied(s.files,t)?<><small className="quiet">{humanSize(s.files!.sizes[t])}</small>{s.tools(t)}</>:<small className="quiet">暂无记录</small>}</div>)}
-      <p>模型训练、独立验证与 AI-Studio 数据导出请用桌面实验室。</p>
-      {isNative?<button className="btn" disabled={!!busy||a.running} onClick={()=>run('打开气味实验室',async()=>{await invoke('Navigate',true)},{refresh:false})}><Folder/>进入气味实验室<ArrowRight/></button>:<InfoLink path="/blob/main/docs/lab.md">从采集到训练</InfoLink>}
     </Box>
   </>
 }

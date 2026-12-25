@@ -48,7 +48,15 @@ function useCardState(){
   const install=useCallback(async(link:Link)=>{
     const d=new Controller(link)
     let data:Air
-    try {data=await d.air();link.onReady?.(data)}catch(err){await link.close().catch(()=>{});throw err}
+    try {
+      data=await d.air()
+      // Only dismiss the unlocked pairing page. Never interrupt a pending
+      // request, a book, a recording or any other activity on the card.
+      if(data.view===37&&data.ownerScreen===1&&!data.running&&data.confirm!==1){
+        try { await d.action(0);data=await d.air() } catch { /* still usable for status */ }
+      }
+      link.onReady?.(data)
+    }catch(err){await link.close().catch(()=>{});throw err}
     const old=current.current
     current.current=d;change(d)
     accept(data,d,true)

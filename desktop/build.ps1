@@ -54,6 +54,17 @@ try {
   Compress-Archive -LiteralPath @('out/InkMeter.exe','out/InkBle.exe','../docs/pc-monitor.md','THIRD_PARTY.txt','../LICENSE') -DestinationPath out/InkMeter-Windows-x64.zip -Force
   $files = @('out/InkMeter.exe','licenses/MiSans.txt','licenses/MiSans-Agreement.pdf','out/InkCard.exe','out/InkBle.exe','THIRD_PARTY.txt','../web/public/WEB_LICENSES.txt','../LICENSE')
   Compress-Archive -LiteralPath $files -DestinationPath out/InkCard-Windows-x64.zip -Force
+  # The two ZIPs are also used offline. Keep the picture next to the InkMeter guide.
+  foreach ($name in 'InkCard', 'InkMeter') {
+    $zip = [IO.Compression.ZipFile]::Open((Resolve-Path "out/$name-Windows-x64.zip").Path, 'Update')
+    try {
+      foreach ($entry in 'pc-monitor.md', 'assets/inkmeter.png') {
+        if (-not $zip.GetEntry($entry)) {
+          [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Resolve-Path "../docs/$entry").Path, $entry)
+        }
+      }
+    } finally { $zip.Dispose() }
+  }
   Get-FileHash -LiteralPath out/InkCard-Windows-x64.zip
 } finally {
   $env:CGO_ENABLED = $before

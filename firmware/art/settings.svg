@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+<defs>
+    <path id="pair" d="M64 25L68 7H92L96 25ZM64 135L68 153H92L96 135Z"/>
+  </defs>
+  <g stroke="black" stroke-width="5" stroke-linejoin="round">
+    <use href="#pair"/><use href="#pair" transform="rotate(45 80 80)"/>
+    <use href="#pair" transform="rotate(90 80 80)"/><use href="#pair" transform="rotate(135 80 80)"/>
+  </g>
+  <circle cx="80" cy="80" r="59"/>
+  <circle cx="80" cy="80" r="38" fill="white"/>
+  <path d="M55 80L68 58H92L105 80L92 102H68Z"/>
+  <circle cx="80" cy="80" r="10" fill="white"/>
+</svg>

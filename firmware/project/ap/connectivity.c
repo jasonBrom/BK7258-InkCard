@@ -308,7 +308,7 @@ static void set_wifi(uint8_t status)
     rtos_unlock_mutex(&guard);
 }
 
-#include "direct.inc"
+#include "station_link.inc"
 #include "wlan_idle.inc"
 
 static bool start_wifi(const ink_wifi_t *wifi)
@@ -389,7 +389,7 @@ static void network_worker(void *arg)
     bool running = false, joining = false, testing = false,beacon_running=false;
     uint8_t broadcast_data[31],sequence=0,beacon_page=0,prior_mode=BEACON_OFF;
     uint32_t next_beacon=0;
-    bool beacon_wait=false,was_needed=false,was_direct=false,allowed=false;
+    bool beacon_wait=false,was_needed=false,allowed=false;
     uint32_t retry_at = rtos_get_time(), join_until = 0;
     for (;;) {
         uint32_t now = rtos_get_time();
@@ -461,13 +461,8 @@ static void network_worker(void *arg)
             bk_ble_send_noti_value(conn, sizeof(report), report, PROFILE, STATUS);
         }
 
-        bool hotspot=direct_worker(&joining,testing,&retry_at);
-        if(needed!=was_needed || hotspot!=was_direct)wake_listener();
-        was_needed=needed;was_direct=hotspot;
-        if(hotspot){
-            rtos_get_semaphore(&wake,needed || beacon || beacon_running?250u:500u);
-            continue;
-        }
+        if(needed!=was_needed)wake_listener();
+        was_needed=needed;
         if (__atomic_load_n(&forgetting,__ATOMIC_ACQUIRE)==1) {
             /* The worker owns both in-flight and persisted profiles. An all-zero
              * record cannot pass ink_wifi_valid. Flash wear levelling may leave
@@ -572,7 +567,6 @@ void net_forget(void)
 {
     if (!ready) {__atomic_store_n(&forgetting,3u,__ATOMIC_RELEASE);return;}
     net_cancel();
-    net_direct_stop();
     __atomic_store_n(&forgetting,1u,__ATOMIC_RELEASE);
     rtos_set_semaphore(&wake);
 }
@@ -586,7 +580,7 @@ void net_pair(void)
 {
     if (!ready) return;
     rtos_lock_mutex(&guard);
-    if (!direct_running(direct.mode) && (!state.phase || state.phase==NET_LAB) && state.conn == NONE) {
+    if ((!state.phase || state.phase==NET_LAB) && state.conn == NONE) {
         close_session();
         state.phase = NET_PAIRING;
         state.error = 0;

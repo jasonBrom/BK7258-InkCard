@@ -90,7 +90,7 @@ final class Channel implements Link {
                 if(pair)copy(hello,4,point(keys.getPublic()));
                 wire.write(hello,true);
                 byte[] a=wire.read(69,8500);
-                require(a.length==69&&Arrays.equals(magic,Arrays.copyOf(a,4)),"卡片未接受这个授权槽位");
+                require(a.length==69&&Arrays.equals(magic,Arrays.copyOf(a,4)),"未能验证卡片，请重新配对");
                 aes=derive(keys,Arrays.copyOfRange(a,4,69),verify);
             }catch(Exception ex){close();throw ex;}
         }
@@ -142,7 +142,7 @@ final class Channel implements Link {
             byte[] q=new byte[192];copy(q,0,utf("PAIR-LINK-2"));
             byte[] a=s.frame(q,72500);
             require(a[0]=='P',"授权响应格式错误");
-            checkError(u(a,1),ERR);require(u(a,2)<4,"授权槽位无效");
+            checkError(u(a,1),ERR);require(u(a,2)<4,"配对应答无效");
             return slot=u(a,2);
         }
     }

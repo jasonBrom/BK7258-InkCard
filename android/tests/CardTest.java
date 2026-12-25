@@ -335,7 +335,7 @@ public final class CardTest {
         }
         for(int i=0;i<256;i++){
             byte[] q=packet(i,0,0);
-            require(canReplay(q)==(i==0||i==3||i==5||i==8||i==12||i==17||i==18),"D retry");
+            require(canReplay(q)==(i==0||i==3||i==5||i==8||i==12||i==17||i==18||i==20),"D retry");
             q[0]='J';require(canReplay(q)==(i==0||i==3),"J retry");
         }
         int[] calls={0};
@@ -349,6 +349,26 @@ public final class CardTest {
         require(c.air().mayLeavePairing()&&calls[0]==2,"USB D0 query");
         try{c.action(0,0);throw new AssertionError("unconfirmed action");}
         catch(ShortUsbFrame e){require(calls[0]==3,"action must never replay");}
+        int[] changes={0};
+        Card settings=new Card(new Card.Link(){
+            public byte[] exchange(byte[] q)throws Exception{
+                if(q[1]==20){
+                    byte[] a=packet(0,20,1);a[4]=1;a[6]=5;
+                    return a;
+                }
+                require(q[1]==2&&q[2]==5&&q[3]==1&&q[4]==2&&q[5]==5&&
+                    string(q,8,4).equals("ICP1"),"panel change");
+                changes[0]++;throw new ShortUsbFrame();
+            }
+            public void close(){}
+        });
+        require(settings.panel()[1]==5,"D20 read");
+        try{settings.panelChange(1,2,5);throw new AssertionError("missing response");}
+        catch(ShortUsbFrame e){require(changes[0]==1,"never repeat a setting");}
+        for(int i=0;i<PANEL.length;i++){
+            try{settings.panelChange(i,VALUES[i].length,0);throw new AssertionError("out of range");}
+            catch(IOException e){require(changes[0]==1,"invalid option was sent");}
+        }
     }
     public static void main(String[] args)throws Exception{
         shortFrameTest();

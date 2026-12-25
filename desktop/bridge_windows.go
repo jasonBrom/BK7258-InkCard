@@ -33,6 +33,33 @@ type Bridge struct {
 	transferring atomic.Bool
 }
 
+// Allow only the fixed manuals linked by the two local frontends. Never
+// forward a device value, user-provided path or arbitrary URI to the shell.
+func manualURL(topic string) string {
+	const repo = "https://github.com/jasonBrom/BK7258-InkCard"
+	const bosch = "https://www.bosch-sensortec.com/software/bme/docs/"
+	switch topic {
+	case "bosch-coffee":
+		return bosch + "overview/getting-started.html"
+	case "bosch-record":
+		return bosch + "process-steps/record-data.html"
+	case "", "/blob/main/docs/home-assistant.md", "/blob/main/docs/lab.md",
+		"/blob/main/docs/games.md", "/blob/main/docs/game-prompt.md",
+		"/blob/main/docs/firmware.md", "/blob/main/docs/clients.md":
+		return repo + topic
+	}
+	return ""
+}
+
+func (b *Bridge) Guide(topic string) (bool, error) {
+	url := manualURL(topic)
+	if url == "" {
+		return false, errors.New("未知文档")
+	}
+	err := mygo.Shell.OpenExternal(url)
+	return err == nil, err
+}
+
 func (b *Bridge) close() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -70,6 +97,7 @@ func (b *Bridge) Ports() (string, error) {
 	}
 	return encode(list)
 }
+func (b *Bridge) SavedPair() int  { return device.SavedPair() }
 func (b *Bridge) Pairing() string { v, _ := b.code.Load().(string); return v }
 func (b *Bridge) Progress() int   { return int(b.progress.Load()) }
 func (b *Bridge) current() (string, error) {
@@ -106,6 +134,9 @@ func (b *Bridge) Connect(ctx context.Context, raw string) (string, error) {
 	defer b.code.Store("")
 	t, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
+	if conf.Pair {
+		conf.Slot = 0 // the card assigns the identity after physical confirmation
+	}
 	h, e := device.OpenHub(t, conf.Method, conf.Target, conf.Slot, conf.Pair, func(s string) { b.code.Store(s) })
 	if e != nil {
 		return "", e

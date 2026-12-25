@@ -22,7 +22,7 @@ static void games(void)
                 field_choice(208+76*(i-offset),58,i,g->name[i],info);
             }
         }
-        center(667,s->note?s->note:g->invalid?"已跳过损坏的游戏文件":"回合制  /  原厂局刷",24);
+        if(s->note || (g->count && g->invalid))center(667,s->note?s->note:"已跳过损坏的文件",24);
         hints(g->count?"上下选择  中键开始":"中键重新读取","长按返回");return;
     }
     header(g->name[s->focus]);

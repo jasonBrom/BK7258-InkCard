@@ -182,7 +182,7 @@ final class GattPort implements Session.Port,BleWire.Port,AutoCloseable {
     void writeField(int index,byte[] data)throws Exception{writeField(index,data,false);}
     private void writeField(int index,byte[] data,boolean fast)throws Exception{
         if((index!=2&&index!=8)||fields[index]==null||data.length<(index==8?3:4)||data.length>(index==8&&data.length>0&&data[0]==0?frameWidth:20))
-            throw new IOException("未找到管理通道，请在卡片设置中打开设备管理。");
+            throw new IOException("未找到管理通道，请在卡片设置中打开「连接设备」。");
         BluetoothGatt g=gatt;
         BluetoothGattCharacteristic c=fields[index];
         Operation op=start(3,index);

@@ -1,6 +1,5 @@
 #pragma once
 #include "terminal.h"
-#include "direct.h"
 #include "elevation.h"
 
 enum {
@@ -32,6 +31,8 @@ void net_confirm(unsigned code);
 void net_cancel(void);
 bool net_online(void);
 uint32_t net_generation(void);
+bool net_link_enter(uint32_t generation);
+void net_link_leave(void);
 bool net_app_linked(void);
 bool net_pair_active(void);
 int net_state(void);

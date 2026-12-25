@@ -103,8 +103,10 @@ static void shelf(void)
         bool timeout=card_no_reply() && (s->status&8u);
         center(407,timeout?"TF 卡未响应":(b->invalid || book_count())?"文件无法读取":
                !(s->status&8u)?"请插入 TF 卡":"未找到书籍",36);
-        center(464,timeout?"请断电后重新插卡":book_error()?book_error():"将书放在根目录或 BOOKS",24);
-        center(513,timeout?"按中键重试":"EPUB   MOBI   AZW3   TXT",24);
+        if(timeout)center(464,"请断电后重新插卡",24);
+        else if(s->status&8u)center(464,(b->invalid || book_count()) && book_error()?
+            book_error():"根目录或 BOOKS",24);
+        if(!timeout)center(513,"EPUB   MOBI   AZW3   TXT",24);
         footer(book_count()>1?"选择书籍":"重新读取");return;
     }
     if(b->bytes<1024u)snprintf(id,sizeof id,"%u B",b->bytes);
@@ -125,13 +127,8 @@ static void shelf(void)
         box(28,714,(int)(424u*page/total),3);
     }else snprintf(id,sizeof id,"%s",book_list_kind(book_choice()));
     pair_text(28,452,691,by,24,id,24,true);
-    if(b->tone && !s->quick_pages){
-        const char *effect=s->gray_fault?"灰阶暂不可用":
-            (s->gc16_request || s->cover_mode>=COVER_PURE) && (!gray_target || !gray_target->painted)?"本次黑白显示":
-            s->gc16_request?(s->gc16_base?"16 灰 · 黑白打底":"16 灰快显 · 仅本次"):
-            s->cover_mode==COVER_PURE?"纯四灰 · 下长拨选择":
-            s->cover_mode==COVER_SMOOTH?"平滑四灰 · 下长拨选择":
-            s->cover_mode==COVER_INK?"纯黑白 · 下长拨选择":"黑白 · 下长拨选灰阶";
-        hints(book_count()>1?"中键选书":"中键阅读",effect);
-    }else footer(book_count()>1?"选择书籍":actions[3]);
+    if(s->gray_fault)hints("灰阶暂不可用","长按返回");
+    else if((s->gc16_request || s->cover_mode>=COVER_PURE) && b->tone &&
+            (!gray_target || !gray_target->painted))hints("本次黑白显示","长按返回");
+    else footer(book_count()>1?"选择书籍":actions[3]);
 }

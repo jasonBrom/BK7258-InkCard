@@ -80,13 +80,9 @@ static void leave(model_t *m)
 {
     if(m->view==PC_VIEW)m->pc=(pc_panel_t){0};
     height_fix_cancel(&m->height,m->now);
-    if(m->via_direct){
-        m->via_direct=false;m->clean_request=true;
-        memset(&m->hotspot,0,sizeof m->hotspot);
-    }
     if(m->view==TAG || m->view==TAG_DETAIL || m->view==TAG_WRITE || m->view==TAG_RESULT)
         memset(&m->tag,0,sizeof m->tag);
-    m->tag_from_index=m->pair_from_tag=m->speed_from_options=m->book_speed_cover=false;
+    m->tag_from_index=m->pair_from_voice=false;
     m->gc16_shelf=m->gc16_base=false;
     m->hp_pending=false;
     if(inference_active())inference_stop(&m->hp,AI_CANCEL);
@@ -109,18 +105,12 @@ static void back(model_t *m)
     case MODULE_PLAY:m->view=ROOT;game_list(m);break;
     case ENERGY_OPTIONS:m->page=HUB_PAGE;m->view=DIRECTORY;m->focus=DIR_ENERGY;break;
     case HA_OPTIONS:m->page=HUB_PAGE;m->view=DIRECTORY;m->focus=DIR_HA;break;
-    case DIRECT_OPTIONS:
-        if(direct_running(m->direct))m->direct_end=true;
-        m->direct_begin=false;m->page=HUB_PAGE;m->view=DIRECTORY;m->focus=DIR_DIRECT;break;
+    case FORGET_CLIENTS:
+        m->forget_clients=false;m->view=OWNER_REQUEST;m->focus=LINK_FORGET;
+        m->manage_open=true;break;
     case OWNER_REQUEST:
         m->owner_deny=true;
-        m->focus=m->via_direct?DIR_DIRECT:DIR_OWNER;
-        if(m->via_direct){
-            if(!m->owner_code)m->direct_end=true;
-            m->clean_request=true;m->via_direct=false;
-            memset(&m->hotspot,0,sizeof m->hotspot);
-        }
-        m->page=HUB_PAGE;m->view=DIRECTORY;break;
+        m->page=HUB_PAGE;m->view=DIRECTORY;m->focus=STATUS_PAGE;break;
     case ALT_VIEW:
         if(m->height.fix.kind){height_fix_cancel(&m->height,m->now);break;}
         m->view=DIRECTORY;m->focus=DIR_HEIGHT;break;
@@ -133,12 +123,12 @@ static void back(model_t *m)
         if(m->focus<TRIM_COUNT)m->trim_draft.value[m->focus]=m->trim_before;
         if(m->focus==ENV_STRATEGY)m->trim_draft.air_only=(unsigned)m->trim_before;
         m->view=TRIM_LIST;break;
-    case TRIM_CONFIRM:m->view=TRIM_LIST;m->focus=ENV_SAVE;break;
+    case TRIM_CONFIRM:m->view=TRIM_LIST;m->focus=ENV_RESET;break;
     case DIRECTORY: m->page=HUB_PAGE;m->view=ROOT;m->focus=setting_entry(m->focus);break;
     case ASSIST_PREFS:m->view=DIRECTORY;m->focus=DIR_ASSISTANT;break;
     case PURGE_PROMPT:m->view=DISPLAY_OPTIONS;m->focus=DISPLAY_PURGE;break;
     case DISPLAY_OPTIONS:m->view=DIRECTORY;m->focus=DIR_DISPLAY;break;
-    case KEY_GUIDE:m->view=DISPLAY_OPTIONS;m->focus=3;break;
+    case KEY_OPTIONS:m->view=DIRECTORY;m->focus=DIR_KEYS;break;
     case READING:
         if(book_count()>1){
             book_close();m->focus=book_choice();m->view=BOOK_LIST;
@@ -148,7 +138,7 @@ static void back(model_t *m)
     case BOOK_MENU: m->view=READING; break;
     case BOOK_STYLE:m->view=BOOK_MENU;m->focus=0;break;
     case BOOK_LINKS:m->view=BOOK_MENU;m->focus=3;break;
-    case BOOK_INFO:m->view=BOOK_MENU;m->focus=6u+!!book_sections()+!!book_links();break;
+    case BOOK_INFO:m->view=BOOK_MENU;m->focus=5u+!!book_sections()+!!book_links();break;
     case BOOK_SEEK:
         if(book_sections() && m->focus==0){m->view=BOOK_CONTENTS;break;}
         m->focus=3u+!!book_sections()+!!book_links();m->view=BOOK_MENU;break;
@@ -156,29 +146,29 @@ static void back(model_t *m)
     case GRAY_PROMPT:
         m->view=m->page==CARD_PAGE?FRAME_OPTIONS:m->gc16_shelf?ROOT:BOOK_INFO;
         m->gc16_shelf=false;
-        m->focus=m->page==CARD_PAGE?2:0;
+        m->focus=m->page==CARD_PAGE?1:0;
         break;
-    case SPEED_PROMPT:
-        if(m->page==BOOK_PAGE && !m->book_speed_cover){m->focus=4u+!!book_sections()+!!book_links();m->view=BOOK_MENU;}
-        else if(m->speed_from_options){
-            m->view=DISPLAY_OPTIONS;m->speed_from_options=false;
-        }else leave(m);
-        break;
+    case SPEED_PROMPT:leave(m);break;
     case PAIR:
         net_cancel();
-        if(m->pair_from_tag){m->pair_from_tag=false;tag_home(m);m->focus=5;}
-        else m->view=SETTINGS;
+        /* Provisioning opened from the assistant must not start a new
+         * management enrollment when the user dismisses it. */
+        if(m->pair_from_voice){
+            m->pair_from_voice=false;m->page=VOICE_PAGE;m->view=ROOT;m->focus=0;
+        }else{
+            m->view=OWNER_REQUEST;m->focus=LINK_WIFI;m->manage_open=true;
+        }
         break;
     case TAG:
         memset(&m->tag,0,sizeof m->tag);
-        m->view=m->tag_from_index?DIRECTORY:SETTINGS;
-        m->focus=m->tag_from_index?(unsigned)DIR_NFC:2u;
+        m->view=DIRECTORY;m->focus=DIR_NFC;
         m->tag_from_index=false;
         break;
     case TAG_DETAIL:case TAG_WRITE:m->view=TAG;break;
     case TAG_RESULT:tag_home(m);break;
-    case DEVICE:m->view=SETTINGS;m->focus=3;break;
-    case FORGET: case FORGET_RESULT: m->view=SETTINGS; m->focus=4; break;
+    case DEVICE:m->page=HUB_PAGE;m->view=DIRECTORY;m->focus=DIR_INFO;break;
+    case FORGET:case FORGET_RESULT:
+        m->view=OWNER_REQUEST;m->focus=LINK_RESET_WIFI;m->manage_open=true;break;
     case MIC_CHECK: m->mic_request=false; m->view=DEVICE; break;
     case AXES: m->view=DEVICE; break;
     case HP_RESULT:
@@ -192,7 +182,8 @@ static void back(model_t *m)
 
 static void start_pair(model_t *m)
 {
-    if(direct_running(m->direct)){m->note="请先关闭临时直连";return;}
+    m->pair_from_voice=m->page==VOICE_PAGE;
+    m->manage_open=false;
     m->page=STATUS_PAGE;
     m->view=PAIR;
     net_pair();
@@ -224,7 +215,7 @@ static void open_root(model_t *m)
         break;
     }
     case NOSE_PAGE: m->view=SMELL_MENU; m->focus=4; break;
-    case STATUS_PAGE: m->view=SETTINGS; break;
+    case STATUS_PAGE:m->view=OWNER_REQUEST;m->manage_open=true;break;
     case GAME_PAGE: game_list(m);break;
     case HUB_PAGE:m->view=DIRECTORY;m->focus=menu_entry(false,0);break;
     default: break;
@@ -258,14 +249,11 @@ static void directory_open(model_t *m)
     }else if(i==DIR_ENERGY){
         change_page(m,HUB_PAGE);m->view=ENERGY_OPTIONS;m->focus=m->energy;
     }else if(i==DIR_HA){
-        change_page(m,HUB_PAGE);m->view=HA_OPTIONS;m->focus=m->home_ready?3:m->beacon?2:0;
-    }else if(i==DIR_DIRECT){
-        change_page(m,HUB_PAGE);m->focus=0;
-        if(m->direct==DIRECT_ON){
-            m->via_direct=true;m->view=OWNER_REQUEST;m->manage_open=true;
-        }else m->view=DIRECT_OPTIONS;
-    }else if(i==DIR_OWNER){
-        change_page(m,HUB_PAGE);m->view=OWNER_REQUEST;m->manage_open=true;m->focus=0;
+        change_page(m,HUB_PAGE);m->view=HA_OPTIONS;m->focus=0;
+    }else if(i==DIR_KEYS){
+        change_page(m,HUB_PAGE);m->view=KEY_OPTIONS;m->focus=0;
+    }else if(i==DIR_INFO){
+        change_page(m,STATUS_PAGE);m->view=DEVICE;m->focus=0;
     }
     else if(i==DIR_NFC){
         change_page(m,STATUS_PAGE);m->tag_from_index=true;tag_home(m);
@@ -279,8 +267,8 @@ static void directory_open(model_t *m)
     }else if(i==DIR_HEIGHT){
         change_page(m,ENV_PAGE);height_open(m);
     }else{
-        change_page(m,ENV_PAGE);
-        m->view=DISPLAY_OPTIONS;m->focus=m->quick_pages?0:1;
+        change_page(m,HUB_PAGE);
+        m->view=DISPLAY_OPTIONS;m->focus=0;
     }
 }
 
@@ -302,7 +290,7 @@ bool app_trial_status(model_t *m)
 {
     if(m->view!=SPEED_PROMPT && m->view!=GRAY_PROMPT && m->view!=PURGE_PROMPT)return false;
     const char *msg=m->view==GRAY_PROMPT?
-        ((m->status&1u) || m->focus>=GOPT_SMOOTH?NULL:"请先接通 USB 供电"):trial_problem(m);
+        ((m->status&1u)?NULL:"请先接通 USB 供电"):trial_problem(m);
     if(m->note==msg)return false;
     m->note=msg;
     return true;
@@ -312,7 +300,6 @@ void app_input(model_t *m,button_t key,bool can_confirm)
     m->gc16_request=m->gc16_base=m->purge_request=false;
     m->note=NULL;
     if(key==KEY_HOME){
-        if(m->via_direct || m->view==DIRECT_OPTIONS){m->direct_begin=false;m->direct_end=true;}
         leave(m);m->quick_pages=0;m->page=ENV_PAGE;return;
     }
     if (key==KEY_BACK) {
@@ -340,20 +327,25 @@ void app_input(model_t *m,button_t key,bool can_confirm)
     if(m->page==GAME_PAGE && (m->view==ROOT || m->view==MODULE_PLAY)){
         game_input(m,key);return;
     }
-    if(m->view==DIRECT_OPTIONS){
-        if(key==KEY_OK && can_confirm && !direct_running(m->direct)){
-            if(!scan_power_ok(m->status&1u,m->mv))m->note="电量不足";
-            else m->direct_begin=true;
+    if(m->view==FORGET_CLIENTS){
+        if(m->forget_clients)return;
+        if(key==KEY_PREV || key==KEY_NEXT)m->focus=1u-m->focus;
+        else if(key==KEY_OK){
+            if(!m->focus)back(m);
+            else if(can_confirm)m->forget_clients=true;
         }
         return;
     }
     if(m->view==OWNER_REQUEST){
-        if(key==KEY_OK && can_confirm && m->owner_code)m->owner_accept=true;
-        else if(m->via_direct && !m->owner_code){
-            if(key==KEY_OK && can_confirm){leave(m);m->page=ENV_PAGE;}
-            else if(key==KEY_NEXT || key==KEY_PREV)m->manage_open=true;
+        if(m->owner_code){
+            if(key==KEY_OK && can_confirm)m->owner_accept=true;
+        }else if(key==KEY_PREV || key==KEY_NEXT){
+            m->focus=cycle(m->focus,key==KEY_PREV?-1:1,LINK_COUNT);
+        }else if(key==KEY_OK){
+            if(m->focus==LINK_BLE)m->manage_open=true;
+            else if(m->focus==LINK_WIFI)start_pair(m);
+            else {m->view=m->focus==LINK_FORGET?FORGET_CLIENTS:FORGET;m->focus=0;}
         }
-        else if(key==KEY_OK && !m->owner_code)m->manage_open=true;
         return;
     }
     if(m->view==ENERGY_OPTIONS){
@@ -365,18 +357,10 @@ void app_input(model_t *m,button_t key,bool can_confirm)
         return;
     }
     if(m->view==HA_OPTIONS){
-        if(key==KEY_PREV || key==KEY_NEXT){
-            m->focus=cycle(m->focus,key==KEY_NEXT?1:-1,4);m->note=NULL;
-        }else if(key==KEY_OK && can_confirm){
-            if(m->focus==3){
-                if(!m->home_ready)m->note="请先连接 USB";
-                else if(!m->home_enabled && !scan_power_ok(m->status&1u,m->mv))m->note="电量不足";
-                else {m->home_toggle=true;m->note=NULL;}
-            }else if(scan_power_ok(m->status&1u,m->mv)){
-                m->beacon_target=m->focus==0?BEACON_INKCARD:m->focus==1?BEACON_BASIC:BEACON_OFF;
-                m->beacon_change=true;m->note=NULL;
-            }
-            else m->note="电量不足";
+        if(key==KEY_OK && can_confirm){
+            if(!m->home_ready)m->note="请先通过 USB 配对";
+            else if(!scan_power_ok(m->status&1u,m->mv))m->note="电量不足";
+            else m->home_toggle=true;
         }
         return;
     }
@@ -402,7 +386,7 @@ void app_input(model_t *m,button_t key,bool can_confirm)
     if(m->view==GRAY_PROMPT){
         /* A monochrome selector: moving the pointer never starts a gray
          * waveform. Only the choice that was on glass can be confirmed. */
-        unsigned count=m->gc16_shelf?GOPT_COUNT:GOPT_SMOOTH;
+        unsigned count=GOPT_COUNT;
         if(key==KEY_PREV || key==KEY_NEXT){
             m->focus=cycle(m->focus,key==KEY_PREV?-1:1,count);
             app_trial_status(m);
@@ -411,20 +395,15 @@ void app_input(model_t *m,button_t key,bool can_confirm)
         if(key!=KEY_OK || !can_confirm || m->gray_fault || m->music || m->focus>=count){
             app_trial_status(m);return;
         }
-        bool once=m->focus<GOPT_SMOOTH;
-        if(once && !(m->status&1u)){app_trial_status(m);return;}
+        if(!(m->status&1u)){app_trial_status(m);return;}
         if(m->page==CARD_PAGE && m->photo>=2){
             m->view=ALBUM;m->auto_photo=false;
         }else if(m->page==BOOK_PAGE){
             const book_card_t *b=m->gc16_shelf?book_jacket(book_choice()):NULL;
             if(!(b?b:book_card())->tone){back(m);return;}
             m->view=m->gc16_shelf?ROOT:BOOK_INFO;
-            if(!once){
-                static const uint8_t modes[]={COVER_SMOOTH,COVER_PURE,COVER_SOFT,COVER_INK};
-                m->cover_mode=modes[m->focus-GOPT_SMOOTH];
-            }
         }else {back(m);return;}
-        m->gc16_request=once;m->gc16_base=m->focus==GOPT_BASE;
+        m->gc16_request=true;m->gc16_base=m->focus==GOPT_BASE;
         m->gc16_shelf=false;m->focus=0;
         return;
     }
@@ -432,35 +411,13 @@ void app_input(model_t *m,button_t key,bool can_confirm)
         bool shelf=m->page==BOOK_PAGE && m->view==ROOT;
         const book_card_t *b=shelf?book_jacket(book_choice()):NULL;
         if((m->page==BOOK_PAGE && (shelf || m->view==BOOK_INFO) && (b?b:book_card())->tone) ||
-           (m->page==CARD_PAGE && m->view==FRAME_OPTIONS && m->focus==2 && m->photo>=2)){
+           (m->page==CARD_PAGE && m->view==FRAME_OPTIONS && m->focus==1 && m->photo>=2)){
             m->gc16_shelf=shelf;
-            m->focus=shelf && !(m->status&1u)?GOPT_SMOOTH:GOPT_FAST;
+            m->focus=GOPT_FAST;
             m->quick_pages=0;m->view=GRAY_PROMPT;
             app_trial_status(m);
             return;
         }
-    }
-    if(m->view==SPEED_PROMPT){
-        if(key==KEY_PREV || key==KEY_NEXT){
-            int dir=key==KEY_NEXT?1:-1;
-            m->quick_profile=cycle(m->quick_profile,dir,QUICK_PROFILES);
-            return;
-        }
-        if(key==KEY_OK && can_confirm){
-            const char *problem=trial_problem(m);
-            if(problem){m->note=problem;return;}
-            if(m->speed_from_options && m->focus==DISPLAY_CHAT){
-                m->page=VOICE_PAGE;m->focus=0;
-            }
-            m->speed_from_options=false;
-            {
-                m->trial_until=m->now+90000u;m->quick_pages=40u;
-                if(m->book_speed_cover)book_open();
-                m->book_speed_cover=false;
-                m->view=m->page==BOOK_PAGE && book_external()?READING:ROOT;
-            }
-        }
-        return;
     }
     if(key==KEY_HOP)return;
     if(m->view==BOOK_LIST || m->view==READING || m->view==BOOK_MENU || m->view==BOOK_CONTENTS || m->view==BOOK_SEEK ||
@@ -478,14 +435,6 @@ void app_input(model_t *m,button_t key,bool can_confirm)
     }
     if(m->page==ENV_PAGE && m->view==ROOT && key==KEY_AUTO){
         m->quick_pages=0;m->clean_request=true;return;
-    }
-    if(m->view==ROOT && key==KEY_SOUND && m->page!=VOICE_PAGE && m->page!=GAME_PAGE){
-        if(m->quick_pages)m->quick_pages=0;
-        else {
-            m->book_speed_cover=m->page==BOOK_PAGE;
-            m->view=SPEED_PROMPT;m->quick_profile=QUICK_BALANCED;
-        }
-        return;
     }
     if(m->view==ALBUM && m->page==CARD_PAGE && key==KEY_SOUND){
         m->auto_photo=false;m->view=FRAME_OPTIONS;m->focus=0;return;
@@ -522,7 +471,7 @@ void app_input(model_t *m,button_t key,bool can_confirm)
     int dir=key==KEY_PREV?-1:(key==KEY_NEXT||key==KEY_AUTO)?1:0;
     if (!dir && key!=KEY_OK) return;
     switch (m->view) {
-    case PC_VIEW:case DIRECT_OPTIONS:case REMOTE_CONFIRM:case OWNER_REQUEST:case ENERGY_OPTIONS:case HA_OPTIONS:case MODULE_PLAY:case PLAY: case SPEED_PROMPT: case GRAY_PROMPT: case PURGE_PROMPT: case TRIM_LIST: case TRIM_COMPARE: case TRIM_EDIT: case TRIM_CONFIRM: case ALT_VIEW: case ALT_MENU: case ALT_EDIT: break;
+    case PC_VIEW:case FORGET_CLIENTS:case REMOTE_CONFIRM:case OWNER_REQUEST:case ENERGY_OPTIONS:case HA_OPTIONS:case MODULE_PLAY:case PLAY: case SPEED_PROMPT: case GRAY_PROMPT: case PURGE_PROMPT: case TRIM_LIST: case TRIM_COMPARE: case TRIM_EDIT: case TRIM_CONFIRM: case ALT_VIEW: case ALT_MENU: case ALT_EDIT: break;
     case DIRECTORY:
         if(dir){
             bool settings=setting_entry(m->focus);
@@ -532,36 +481,38 @@ void app_input(model_t *m,button_t key,bool can_confirm)
         break;
     case DISPLAY_OPTIONS:
         if(dir)m->focus=cycle(m->focus,dir,DISPLAY_COUNT);
-        else if(m->focus==DISPLAY_KEYS)m->view=KEY_GUIDE;
         else if(m->focus==DISPLAY_PURGE){
-            m->quick_pages=0;m->view=PURGE_PROMPT;
-            app_trial_status(m);
-        }
-        else if(m->focus==DISPLAY_CHAT || (m->focus==DISPLAY_TRIAL && !m->quick_pages)){
-            m->quick_pages=0;m->quick_profile=QUICK_BALANCED;
-            m->view=SPEED_PROMPT;m->speed_from_options=true;
+            m->quick_pages=0;m->view=PURGE_PROMPT;app_trial_status(m);
         }else{
-            if(m->focus!=DISPLAY_TRIAL)m->quick_pages=0;
-            if(m->focus==DISPLAY_CLEAR)m->clean_request=true;
-            m->view=ROOT;m->focus=0;
+            if(m->focus==DISPLAY_REFRESH)m->prefs.full^=1u;
+            else if(m->focus==DISPLAY_IDLE)m->prefs.idle=(m->prefs.idle+1u)%IDLE_COUNT;
+            else m->prefs.image=(m->prefs.image+1u)%(m->gray_fault?2:COVER_COUNT);
+            m->panel_change=true;panel_apply(m);
         }
         break;
-    case KEY_GUIDE:if(!dir)back(m);break;
+    case KEY_OPTIONS:
+        if(dir)m->focus=cycle(m->focus,dir,KEY_SETTINGS_COUNT);
+        else {
+            if(m->focus==KEY_DIRECTION)m->prefs.reverse^=1u;
+            else m->prefs.hold=(m->prefs.hold+1u)%HOLD_COUNT;
+            m->panel_change=true;
+        }
+        break;
     case ASSIST_PREFS:
-        if(dir)m->focus=cycle(m->focus,dir,PREF_COUNT);
-        else if(m->focus==PREF_DATA){
+        if(dir){m->focus=cycle(m->focus,dir,PREF_COUNT);break;}
+        if(!can_confirm)break;
+        if(!scan_power_ok(m->status&1,m->mv)){m->note="电量不足，未保存";break;}
+        if(m->focus==PREF_DATA){
             unsigned scope=m->voice_draft&ASSIST_DATA;
             m->voice_draft=(m->voice_draft&~ASSIST_DATA)|
                 (!scope?ASSIST_EXTRA:scope==ASSIST_EXTRA?ASSIST_PRIVATE:0u);
-        }else if(m->focus==PREF_SAVE){
-            if(!can_confirm){m->note="等画面稳定后再确认";break;}
-            if(!scan_power_ok(m->status&1,m->mv)){m->note="电量不足，未保存";break;}
-            if(voice_options_save(m->voice_draft))m->note="已保存并应用";
-            else {m->voice_draft=voice_options();m->note="保存失败，已限制功能";}
         }else if(m->focus==PREF_WAKE)m->voice_draft^=ASSIST_PRESS;
         else if(m->focus==PREF_LIGHT)m->voice_draft^=ASSIST_LIGHT;
         else if(m->focus==PREF_FOLLOW)m->voice_draft^=ASSIST_SINGLE;
         else if(m->focus==PREF_VOICE)m->voice_draft^=ASSIST_MUTE;
+        if(!voice_options_save(m->voice_draft)){
+            m->voice_draft=voice_options();m->note="未能保存设置";
+        }
         break;
     case ROOT:
         if (dir) {
@@ -598,17 +549,13 @@ void app_input(model_t *m,button_t key,bool can_confirm)
         else m->sample_request=true;
         break;
     case FRAME_OPTIONS:
-        if(dir)m->focus=cycle(m->focus,dir,4);
-        else if(m->focus==0)m->frame_style=(m->frame_style+1)%FRAME_COUNT;
-        else if(m->focus==1){
-            m->frame_tone=(m->frame_tone+1)%PRINT_COUNT;
-            m->frame_gray=GRAY_OFF;
-        }else if(m->focus==2){
-            if(!m->gray_fault){
-                m->frame_gray=(m->frame_gray+1)%GRAY_COUNT;
-                m->quick_pages=0;
-            }
-        }else {m->view=ALBUM;m->focus=0;}
+        if(dir)m->focus=cycle(m->focus,dir,3);
+        else if(m->focus==2){m->view=ALBUM;m->focus=0;}
+        else {
+            if(!m->focus)m->prefs.style=(m->prefs.style+1u)%FRAME_COUNT;
+            else m->prefs.photo=(m->prefs.photo+1u)%(m->gray_fault?PHOTO_PURE:PHOTO_COUNT);
+            m->panel_change=true;panel_apply(m);
+        }
         break;
     case ALBUM:
         m->auto_photo=false;
@@ -629,19 +576,11 @@ void app_input(model_t *m,button_t key,bool can_confirm)
         }
         break;
     case HP_RESULT: case SMELL_RESULT: if (!dir) back(m); break;
-    case SETTINGS:
-        if (dir) m->focus=cycle(m->focus,dir,5);
-        else if (direct_running(m->direct) && (m->focus<2 || m->focus==4))
-            m->note="请先关闭临时直连";
-        else if (m->focus<2) start_pair(m);
-        else if (m->focus==2)tag_home(m);
-        else if(m->focus==3) m->view=DEVICE;
-        else {m->view=FORGET; m->focus=0;}
-        break;
+    case SETTINGS:m->view=OWNER_REQUEST;m->manage_open=true;m->focus=0;break;
     case FORGET:
         if (dir) m->focus=1-m->focus;
         else if (!m->focus) back(m);
-        else if (can_confirm) {m->home_forget=true;net_forget(); m->view=FORGET_RESULT;}
+        else if(can_confirm){net_forget();m->view=FORGET_RESULT;}
         break;
     case FORGET_RESULT:
         if (!dir && net_forget_state()!=1) back(m);

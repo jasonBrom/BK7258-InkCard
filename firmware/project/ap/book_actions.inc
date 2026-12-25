@@ -36,11 +36,7 @@ static void reading_input(model_t *m,button_t key)
         return;
     }
     if(m->view==BOOK_INFO){
-        if(dir && book_card()->tone){
-            m->cover_mode=(uint8_t)cycle(m->cover_mode,dir,m->gray_fault?2:COVER_COUNT);
-            if(m->cover_mode>=COVER_PURE)m->quick_pages=0;
-        }
-        else if(!dir){m->view=READING;m->focus=0;}
+        if(!dir){m->view=READING;m->focus=0;}
         return;
     }
     if(m->view==BOOK_LINKS){
@@ -117,7 +113,7 @@ static void reading_input(model_t *m,button_t key)
         return;
     }
     unsigned extra=book_sections()?1u:0u,native=book_links()?1u:0u;
-    if(dir){m->focus=cycle(m->focus,dir,7u+extra+native);return;}
+    if(dir){m->focus=cycle(m->focus,dir,6u+extra+native);return;}
     if(native && m->focus==3){
         m->view=BOOK_LINKS;m->focus=book_link_focus();return;
     }
@@ -133,11 +129,7 @@ static void reading_input(model_t *m,button_t key)
     case 3:
         m->view=BOOK_CONTENTS;m->focus=current_heading();break;
     case 4:book_seek_start(m);break;
-    case 5:
-        if(m->quick_pages){m->quick_pages=0;m->view=READING;}
-        else{m->view=SPEED_PROMPT;m->quick_profile=QUICK_BALANCED;}
-        break;
-    case 7:m->view=BOOK_INFO;m->focus=0;break;
+    case 6:m->view=BOOK_INFO;m->focus=0;break;
     default:
         if(book_count()>1){book_close();m->focus=book_choice();m->view=BOOK_LIST;}
         else leave(m);

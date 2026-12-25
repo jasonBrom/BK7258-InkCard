@@ -42,6 +42,7 @@ int rtos_init_semaphore(beken_semaphore_t *s,unsigned n){
     if(!foreground)foreground=s;
     *s=s;return 0;
 }
+static bool inverted;
 int rtos_get_semaphore(beken_semaphore_t *s,unsigned t){
     if(loss_test){
         assert(s!=foreground && t>0 && t<=48u);
@@ -56,7 +57,7 @@ int rtos_get_semaphore(beken_semaphore_t *s,unsigned t){
         if(elapsed==duration+30)longjmp(complete,1);
         if((flush_stage==1 && !elapsed) || (flush_stage==2 && elapsed==30) ||
            (flush_stage==3 && elapsed==duration))controls_flush();
-        if(play && contact!=PIN_LEFT && elapsed==30){
+        if(play && contact!=(inverted?PIN_RIGHT:PIN_LEFT) && elapsed==30){
             assert(controls_read()==KEY_HOP && !hop_seen);hop_seen=true;
         }
         assert(controls_read()==KEY_NONE);
@@ -75,7 +76,7 @@ static void press(unsigned gpio,unsigned ms,button_t expected_key){
     contact=gpio;elapsed=0;duration=ms;testing=true;hop_seen=false;
     if(!setjmp(complete))worker(NULL);
     testing=false;
-    assert(hop_seen==(play && contact!=PIN_LEFT));
+    assert(hop_seen==(play && contact!=(inverted?PIN_RIGHT:PIN_LEFT)));
     assert(controls_pending()==(expected_key!=KEY_NONE));
     assert(controls_read()==expected_key && controls_read()==KEY_NONE);
     assert(!controls_pending());
@@ -125,6 +126,18 @@ int main(void)
     controls_play(false);play=false;
     press(25,90,KEY_OK);press(24,90,KEY_PREV);
     puts("PASS game press at debounce, no duplicate release, pause, cancel, hold, return to navigation");
+    controls_profile(true,600);inverted=true;
+    press(24,599,KEY_NEXT);press(23,599,KEY_PREV);
+    press(24,600,KEY_AUTO);press(23,600,KEY_SOUND);
+    press(25,599,KEY_OK);press(25,600,KEY_BACK);press(25,2000,KEY_HOME);
+    controls_play(true);play=true;
+    press(24,90,KEY_NEXT);press(23,90,KEY_NONE);press(25,90,KEY_NONE);
+    controls_play(false);play=false;
+    controls_profile(false,1100);inverted=false;
+    press(24,1099,KEY_PREV);press(23,1100,KEY_AUTO);
+    press(25,1099,KEY_OK);press(25,1100,KEY_BACK);press(25,2000,KEY_HOME);
+    controls_profile(false,800);
+    puts("PASS physical wheel reverse, short/long thresholds and fixed two-second home");
     ticks=UINT32_MAX-125;
     wait_for_event(0);assert(!slept);
     for(unsigned i=0;i<10000u;i++){

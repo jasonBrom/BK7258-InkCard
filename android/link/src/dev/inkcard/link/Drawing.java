@@ -150,10 +150,17 @@ final class Drawing {
         final String[] frames={"air_ready","02photo","03voice","book_absent","05nose","06link","game_empty","hub_functions","alt_calibrated","07history",
             "gallery_orbit","orbit_matte","orbit_print","orbit_reverse",
             "08album","frame_matte","frame_print","frame_reverse",
-            "lighthouse","lighthouse_list","lighthouse_first"};
-        int last=-1;Bitmap frame;
+            "lighthouse","lighthouse_list","lighthouse_first","directory","settings","refresh_options","guide",
+            "ha_wifi_setup","ha_wifi","link","forget_clients","pc_wait","purge_confirm","voice_settings","alt_menu",
+            "17settings","tag_menu","21status","hub_settings","10offline","wake_button","chat_silent","wake_key_silent"};
+        int last=-1;Bitmap frame,cover;
+        final RectF body=new RectF(-18,-15,750,1265);
+        final ColorFilter side=new LightingColorFilter(0xff777777,0xff000000);
         Model(ManagerActivity a){super(a);app=a;a.quiet(this);setClickable(true);setFocusable(true);
-            setContentDescription("卡片外观示意，拖动旋转，轻点复位");}
+            try(InputStream stream=a.getAssets().open("id62r.webp")){
+                cover=BitmapFactory.decodeStream(stream);
+            }catch(IOException ignored){}
+            setContentDescription("卡片外观，拖动旋转，轻点复位");}
         @Override public boolean performClick(){super.performClick();yaw=-.35f;pitch=.09f;invalidate();return true;}
         @Override public boolean onTouchEvent(MotionEvent e){
             float x=e.getX(),y=e.getY();
@@ -172,15 +179,57 @@ final class Drawing {
         void project(float[] out,float z){
             double ca=Math.cos(yaw),sa=Math.sin(yaw),cb=Math.cos(pitch),sb=Math.sin(pitch);
             for(int i=0;i<4;i++){
-                double x=i==1||i==2?35:-35,y=i>=2?62.5:-62.5;
+                double x=i==1||i==2?36.6:-36.6,y=i>=2?62.5:-62.5;
                 double xr=x*ca+z*sa,zr=z*ca-x*sa,yr=y*cb-zr*sb,depth=y*sb+zr*cb;
                 double f=Math.min(getWidth()/128.0,getHeight()/153.0)*340/(340-depth);
                 out[i*2]=(float)(getWidth()*.5f+xr*f);out[i*2+1]=(float)(getHeight()*.49f+yr*f);
             }
         }
-        void face(Canvas c,float[] pts,int shade){
-            matrix.reset();matrix.setPolyToPoly(new float[]{0,0,700,0,700,1250,0,1250},0,pts,0,4);
-            c.save();c.concat(matrix);p.setColor(shade);c.drawRoundRect(0,0,700,1250,49,49,p);c.restore();
+        void surface(Canvas c,float[] pts,boolean front){
+            matrix.reset();matrix.setPolyToPoly(new float[]{0,0,732,0,732,1250,0,1250},0,pts,0,4);
+            c.save();c.concat(matrix);
+            if(cover==null){
+                p.setColor(0xff36383b);c.drawRoundRect(0,0,732,1250,48,48,p);
+            }else{
+                if(!front)p.setColorFilter(side);
+                p.setAlpha(255);c.drawBitmap(cover,null,body,p);p.setColorFilter(null);
+            }
+            c.restore();
+        }
+        int screen(Air a){
+            if(a.view==0){
+                if(a.page==7&&u(a.raw,66)==1)return 36;
+                if(a.page==2){
+                    if(!app.simulated&&(a.flags&256)==0)return 37;
+                    switch(a.voice&9){
+                        case 1:return 38;
+                        case 8:return 39;
+                        case 9:return 40;
+                    }
+                }
+            }
+            switch(a.view){
+                case 1:return 9;
+                case 7:return 33;
+                case 9:return 34;
+                case 19:
+                    switch(u(a.raw,66)){
+                        case 5:case 8:case 10:case 11:case 12:case 13:case 14:case 16:return 22;
+                        default:return 21;
+                    }
+                case 20:return 23;
+                case 21:return 24;
+                case 25:return 8;
+                case 26:return 32;
+                case 34:return 31;
+                case 36:return (a.flags&(1<<29))==0?25:26;
+                case 10:return 35;
+                case 37:return 27;
+                case 39:return 28;
+                case 42:return 29;
+                case 48:return 30;
+                default:return a.page>=0&&a.page<=7?a.page:0;
+            }
         }
         void label(Canvas c,String text,int x,int y,int size,int width,int color){
             p.setColor(color);p.setTextSize(size);p.setTextScaleX(1f);
@@ -232,17 +281,20 @@ final class Drawing {
             c.drawColor(0xffe7eaee);p.setColor(0xffb9c1cb);int pitchPx=app.dp(14);
             for(int x=app.dp(8);x<getWidth();x+=pitchPx)for(int y=app.dp(8);y<getHeight();y+=pitchPx)c.drawCircle(x,y,1.5f,p);
             p.setColor(0x2017191d);c.drawOval(getWidth()*.27f,getHeight()*.89f,getWidth()*.74f,getHeight()*.965f,p);
-            project(front,5.1f);project(back,-5.1f);face(c,back,0xff7a8088);
-            for(int k=1;k<12;k++){
-                float[] pts=new float[8];for(int i=0;i<8;i++)pts[i]=back[i]+(front[i]-back[i])*k/12;
-                face(c,pts,k==4?0xff787f8a:0xffc1c6cb);
+            project(front,4.25f);project(back,-4.25f);
+            float[] pts=new float[8];
+            for(int k=0;k<5;k++){
+                for(int i=0;i<8;i++)pts[i]=back[i]+(front[i]-back[i])*k/5;
+                surface(c,pts,false);
             }
-            face(c,front,0xfff2f3f3);c.save();c.concat(matrix);
-            p.setColor(0xff707681);c.drawRoundRect(233,39,467,65,10,10,p);c.drawRoundRect(39,102,661,1146,7,7,p);
-            Air a=app.state;int idx=a.view==25?8:a.view==1?9:a.page;
+            surface(c,front,true);c.save();c.concat(matrix);
+            // Active ink area is 55.68 × 92.8 mm at the ID62R aperture.
+            c.translate(84.61f,207.94f);c.scale(556.8f/612f,928f/1036f);c.translate(-44,-106);
+            Air a=app.state;int idx=screen(a);
             if(a.page==1&&a.view==2&&u(a.raw,76)<2)
                 idx=10+u(a.raw,76)*4+(a.canPrint()?u(a.raw,133):0);
-            if(a.page==3&&app.simulated)idx=a.view==40?19:a.view==3?20:18;
+            if(a.page==3&&a.view!=19&&app.simulated&&(a.view==0||a.view==3||a.view==40))
+                idx=a.view==40?19:a.view==3?20:18;
             if(last!=idx){
                 try(InputStream in=app.getAssets().open(frames[idx]+".png")){
                     frame=BitmapFactory.decodeStream(in);last=idx;
@@ -265,10 +317,9 @@ final class Drawing {
                 }
                 p.setColor(0x13a2b0bf);c.drawRect(44,106,656,1142,p);
             }
-            p.setColor(0xff8a929c);p.setTextSize(21);p.setTextAlign(Paint.Align.CENTER);
-            c.drawText("I N K C A R D     /     I D 1 0",350,1206,p);c.restore();
+            c.restore();
             p.setTextAlign(Paint.Align.LEFT);p.setTextSize(app.dp(10));p.setTypeface(Typeface.MONOSPACE);
-            p.setColor(DIM);c.drawText("3D   /   ID10",app.dp(12),app.dp(22),p);
+            p.setColor(DIM);c.drawText("PA12  /  ID62R",app.dp(12),app.dp(22),p);
             p.setTextAlign(Paint.Align.RIGHT);c.drawText("BK7258",getWidth()-app.dp(12),getHeight()-app.dp(12),p);
         }
     }

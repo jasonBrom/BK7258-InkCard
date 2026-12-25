@@ -86,7 +86,7 @@ static void tag_input(model_t *m,button_t key,bool can_confirm)
         if(dir>0 && tag->page+1<tag->pages)tag->page++;
         return;
     }
-    if(dir){m->focus=cycle(m->focus,dir,6);return;}
+    if(dir){m->focus=cycle(m->focus,dir,5);return;}
     if(!m->focus || m->view==TAG_DETAIL){
         tag_home(m);
         if(!m->uid_ok){m->note="未读到标签，请移开手机再试";return;}
@@ -94,7 +94,6 @@ static void tag_input(model_t *m,button_t key,bool can_confirm)
         tag->pages=tag_pages(&tag->current);
         return;
     }
-    if(m->focus==5){memset(tag,0,sizeof *tag);m->pair_from_tag=true;m->focus=0;start_pair(m);return;}
     if(tag->stale){m->note="先移开手机，选择第一项重读";return;}
     if(!tag->current.writable){m->note="当前布局只读，请在手机端查看";return;}
     if(tag->current.epoch!=nfc_field_epoch()){m->note="射频或供电改变，请重读";return;}

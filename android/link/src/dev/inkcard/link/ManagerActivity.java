@@ -69,7 +69,17 @@ public final class ManagerActivity extends Paper {
     interface Work<T>{T run()throws Exception;}
     interface Done<T>{void accept(T value);}
     interface OpenResult{void ready(byte[] bytes,String displayName)throws Exception;}
-    void refresh(Runnable fn){refreshView=fn;}
+    // A page can have independent live fields (reading position, cover and
+    // preview readiness). select() drops all callbacks with the old page.
+    void refresh(Runnable fn){
+        Runnable previous=refreshView;
+        refreshView=()->{previous.run();fn.run();};
+    }
+    void reloadSection(){
+        int y=scroll.getScrollY(),current=tab;
+        select(current);
+        page.post(()->{if(tab==current)scroll.scrollTo(0,y);});
+    }
     void tell(String message){if(front&&!destroyed)Toast.makeText(this,message,Toast.LENGTH_SHORT).show();}
     void alert(String title,String message){
         if(!front||destroyed)return;
@@ -205,7 +215,7 @@ public final class ManagerActivity extends Paper {
     void updateHeader(){
         if(destroyed||status==null)return;
         if(badge!=null){
-            badge.setText(simulated?"模拟预览":stale?"读数过期":channel+"  ·  "+(chosen+1));
+            badge.setText(simulated?"模拟预览":stale?"读数过期":channel);
             boolean compact=getResources().getConfiguration().screenWidthDp<355||getResources().getConfiguration().fontScale>1.22f;
             if(compact)badge.setText(simulated?"模拟":stale?"过期":channel);
             badge.setTextSize(compact?11:12);
@@ -264,9 +274,14 @@ public final class ManagerActivity extends Paper {
         if(i==null||busy||!"inkcard://connect".equals(i.getDataString()))return;
         boolean fromTag=NfcAdapter.ACTION_NDEF_DISCOVERED.equals(i.getAction());
         if(!fromTag&&!Intent.ACTION_VIEW.equals(i.getAction()))return;
-        method=0;select(CONNECT);
-        pendingTap=fromTag&&simulated&&identity.slot()>=0&&allowed();
-        note=pendingTap?"已感应卡片，正在准备蓝牙重连":"已从碰一碰入口打开。请在卡片上开启设备管理";updateHeader();
+        if(!simulated||device!=null)return;
+        int saved=identity.slot();
+        method=0;chosen=Math.max(0,saved);enroll=saved<0||!identity.exists();
+        select(CONNECT);
+        // The NFC record is a public entry point, never a credential.
+        // Plain deep links only open the connection page.
+        pendingTap=fromTag&&i.hasExtra(NfcAdapter.EXTRA_TAG)&&!pendingBle&&pendingUsb==null;
+        note=pendingTap?"已感应卡片，准备蓝牙连接":"打开「设置 → 连接设备」";updateHeader();
         if(front)handleGrant();
     }
     @Override protected void onResume(){
@@ -294,7 +309,7 @@ public final class ManagerActivity extends Paper {
     void disconnect(){closeChannel();library.clear();tools.clear();demo();select(HOME);}
     private void handleGrant(){
         if(!front||busy||destroyed)return;
-        if(pendingTap){pendingTap=false;enroll=false;chosen=identity.slot();beginBluetooth();}
+        if(pendingTap){pendingTap=false;startBluetooth();return;}
         if(pendingBle){
             pendingBle=false;
             if(allowed())beginBluetooth();else alert("未开启蓝牙权限","允许扫描和连接附近的设备后可重试。");
@@ -333,7 +348,7 @@ public final class ManagerActivity extends Paper {
                     if(before==1&&result!=1){
                         // Replace the previous values, including switches that
                         // the owner declined, with the actual new snapshot.
-                        if(tab==TOOLS&&!busy)select(TOOLS);
+                        if(!busy&&(tab==TOOLS||tab==FILES&&library.page==0))reloadSection();
                         note=result==2?"设备已确认设置":result==3?"已取消或确认超时":"设备没有保存设置，请重新核对";
                     }
                     else if(result==1)note="请核对墨水屏提示，在卡片上短按中键确认";
@@ -352,11 +367,11 @@ public final class ManagerActivity extends Paper {
     }
     String reason(Exception e){
         if(e instanceof SecurityException)return "权限不足，请在系统设置中检查权限。";
-        if(e instanceof GeneralSecurityException)return "无法验证卡片或本机密钥。请核对槽位、卡片和配对状态。";
+        if(e instanceof GeneralSecurityException)return "无法验证卡片。请核对设备或重新配对。";
         if(e instanceof SocketTimeoutException||e instanceof ConnectException||e instanceof NoRouteToHostException)
-            return "卡片未响应，请核对地址、同一局域网和设备管理状态。";
+            return "卡片未响应，请核对局域网地址。";
         if(e instanceof java.nio.charset.CharacterCodingException)return "请将文件保存为 UTF-8 编码。";
-        if(e instanceof EOFException)return "设备已结束连接，请核对设备管理状态与授权槽位。";
+        if(e instanceof EOFException)return "连接已断开，请重新打开「连接设备」。";
         if(e instanceof InterruptedException)return "操作已取消。";
         return e instanceof IOException&&e.getMessage()!=null?e.getMessage():"操作失败，请检查所选文件或设备状态。";
     }
@@ -461,11 +476,13 @@ public final class ManagerActivity extends Paper {
     }
     void setting(int kind,String name,int...values){
         if(!requireHome())return;
-        String action=kind>4?"设备需要再次确认。TF 文件和模型保留。":"请在 45 秒内到卡片上核对内容并短按中键确认。";
-        confirm(name,action,"发送申请",()->{
+        Runnable submit=()->{
             Card c=device;
-            run("发送设置请求",()->{c.setting(kind,values);return true;},ok->settingSent());
-        });
+            if(c!=null)run("发送设置",()->{c.setting(kind,values);return true;},ok->settingSent());
+        };
+        if(kind<=4)submit.run();
+        else confirm(name,kind==7?"所有手机、电脑和浏览器需重新配对。保留 Wi-Fi 和 Home Assistant。":
+            kind==6?"清除偏好、校准和 Home Assistant 配对，保留 Wi-Fi 与 TF 文件。":"重启后空气读数需重新稳定。","继续",submit);
     }
     private final BroadcastReceiver permission=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent i){
@@ -490,9 +507,9 @@ public final class ManagerActivity extends Paper {
     void connectPanel(){
         headingPage("连接设备","INKCARD  /  LINK");
         if(device!=null){
-            LinearLayout p=panel(15);title(p,channel+" 已连接","SLOT 0"+(chosen+1));
+            LinearLayout p=panel(15);title(p,channel+" 已连接","ONLINE");
             label(p,ver(state.firmware)+"    "+state.supply(),10);
-            if(!state.ip.isEmpty())label(p,((state.flags&8192)!=0?"临时直连    ":"局域网地址    ")+state.ip,7);
+            if(!state.ip.isEmpty()&&(state.flags&256)!=0)label(p,"局域网    "+state.ip,7);
             btn(p,"断开连接",true,this::disconnect);return;
         }
         LinearLayout p=panel(15);title(p,"传输方式","01");
@@ -506,42 +523,29 @@ public final class ManagerActivity extends Paper {
             t.setSelected(method==i);ways.addView(t,weighted());
         }
         p.addView(ways,fill(13));
-        label(p,new String[]{"在卡片的「设置 → 设备管理」开启蓝牙通道。两台设备保持靠近。",
-            "手机与卡片接入同一路由器。也可以在卡片的「设置 → 临时直连」开热点，手机手动加入屏幕上的网络，选择保持连接。",
-            "用 OTG 数据线连接卡片，选择允许访问 USB 串口。"}[method],13);
-        final EditText host=method==1?field(p,"设备 IPv4 地址",lastHost,InputType.TYPE_CLASS_PHONE,15):null;
-        if(host!=null){
-            String saved=identity.host();
-            Runnable direct=()->{host.setText(DIRECT);host.setSelection(DIRECT.length());};
-            if(saved.isEmpty())row(p,"填入临时直连地址",DIRECT,direct);
-            else both(p,"上次局域网",()->{host.setText(saved);host.setSelection(saved.length());},"填入直连地址",direct);
-        }
-        LinearLayout a=panel(12);title(a,"本机授权","02");
-        if(identity.exists()){
-            row(a,enroll?"首次配对 / 重新授权":"使用已保存的配对","切换",()->{
-                if(host!=null)lastHost=host.getText().toString().trim();enroll=!enroll;select(CONNECT);
-            });
-            if(!enroll)row(a,"授权槽位","0"+(chosen+1),()->choices("选择卡片显示的槽位",new String[]{"01","02","03","04"},i->{
-                if(host!=null)lastHost=host.getText().toString().trim();chosen=i;select(CONNECT);
-            }));
-        }
-        if(enroll)label(a,"首次连接时，打开「设置 → 设备管理」或停在临时直连密码页。两端六位码一致后，在卡片上按中键。",12);
-        btn(a,enroll?"开始配对":"连接卡片",true,()->{
+        label(p,new String[]{"卡片打开「设置 → 连接设备」，可直接碰一碰。",
+            "手机与卡片接入同一路由器。","连接 OTG 数据线。"}[method],13);
+        final EditText host=method==1?field(p,"卡片 IP",lastHost,InputType.TYPE_CLASS_PHONE,15):null;
+        if(enroll)label(p,"配对码一致时，短按卡片中键。",10);
+        btn(p,method==0?"搜索蓝牙设备":"连接设备",true,()->{
             if(busy)return;
-            if(method==0){if(!allowed())requestPermissions(permissions(),BLE);else beginBluetooth();}
+            if(method==0)startBluetooth();
             else if(method==1){lastHost=host.getText().toString().trim();connect(null,lastHost);}
             else requestUsb();
         });
-        LinearLayout more=panel(12);title(more,"其他方式","03");
-        row(more,"为卡片配置 Wi-Fi","蓝牙配网",this::provision);
-        row(more,"制作碰一碰入口","NFC 标签",this::openTag);
-        if(identity.exists())row(more,"移除本机配对","仅本机",()->
-            confirm("移除本机配对","本机将无法继续使用当前授权。此操作不会释放卡片上的授权槽位。","移除",()->
+        if(identity.slot()>=0)row(p,enroll?"使用已有配对":"重新配对","",()->{
+            if(host!=null)lastHost=host.getText().toString().trim();
+            enroll=!enroll;select(CONNECT);
+        });
+        LinearLayout more=panel(12);title(more,"连接设置","02");
+        row(more,"Wi-Fi 配网","蓝牙",this::provision);
+        if(identity.exists())row(more,"忘记本机配对","仅本机",()->
+            confirm("忘记本机配对","清除此手机的配对记录，其他设备不受影响。","忘记",()->
                 run("移除本机密钥",()->{identity.forget();return true;},v->{enroll=true;chosen=0;lastHost="";select(CONNECT);})));
     }
 
     void provision(){
-        if(device!=null){alert("请先断开管理连接","蓝牙配网需要单独打开卡片上的「无线与设备 → 连接手机」。");return;}
+        if(device!=null){alert("请先断开连接","然后在卡片「连接设备」中选择「Wi-Fi 配网」。");return;}
         startActivity(new Intent(this,LinkActivity.class));
     }
     void openTag(){startActivity(new Intent(this,dev.inkcard.tap.TapActivity.class));}
@@ -559,13 +563,18 @@ public final class ManagerActivity extends Paper {
         m.requestPermission(found,PendingIntent.getBroadcast(this,USB,new Intent(permissionAction).setPackage(getPackageName()),flags));
     }
     void beginUsb(UsbManager m,UsbDevice d){connect(()->new Radio.Cable(m,d),null);}
+    private void startBluetooth(){
+        if(!front||busy||destroyed||device!=null)return;
+        if(!allowed())requestPermissions(permissions(),BLE);
+        else beginBluetooth();
+    }
     void beginBluetooth(){
         if(busy||device!=null)return;
         final GattPort port=new GattPort(this);scanning=port;
         run("正在扫描附近的 InkCard…",()->{
             try{
                 List<GattPort.Choice> list=port.scan();
-                require(!list.isEmpty(),"没有发现卡片，请先在卡片上进入「设置 → 设备管理」");return list;
+                require(!list.isEmpty(),"未发现卡片，请打开「设置 → 连接设备」");return list;
             }catch(Exception e){port.close();throw e;}
         },list->{
             if(!front||destroyed){port.close();return;}
@@ -579,33 +588,6 @@ public final class ManagerActivity extends Paper {
             choices("选择卡片，信号强度仅供参考",options,choose);
         });
     }
-    static final String DIRECT=Channel.DIRECT;
-    // A local-only hotspot may not become Android's default network. Choose
-    // a socket on the already joined Wi-Fi with a matching on-link route.
-    // Do not change the system network or bind the process to a network.
-    @SuppressWarnings("deprecation")
-    private Channel.Lan openLan(InetAddress destination)throws IOException{
-        if(DIRECT.equals(destination.getHostAddress())){
-            android.net.ConnectivityManager cm=getSystemService(android.net.ConnectivityManager.class);
-            if(cm!=null){
-                android.net.Network current=cm.getActiveNetwork();
-                android.net.NetworkCapabilities active=current==null?null:cm.getNetworkCapabilities(current);
-                if(active==null||!active.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)){
-                    for(android.net.Network entry:cm.getAllNetworks()){
-                        android.net.NetworkCapabilities cap=cm.getNetworkCapabilities(entry);
-                        if(cap==null||!cap.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI))continue;
-                        android.net.LinkProperties props=cm.getLinkProperties(entry);
-                        if(props==null)continue;
-                        for(android.net.RouteInfo r:props.getRoutes()){
-                            if(!r.isDefaultRoute()&&r.matches(destination)&&r.getDestination().getPrefixLength()>=16)
-                                return new Channel.Lan(destination,7259,entry.getSocketFactory().createSocket());
-                        }
-                    }
-                }
-            }
-        }
-        return new Channel.Lan(destination);
-    }
     private void connect(Work<Channel.Wire> open,String host){
         final boolean fresh=enroll;
         final int slot=chosen;
@@ -615,7 +597,7 @@ public final class ManagerActivity extends Paper {
             InetAddress addr=host==null?null:Channel.local(host);
             KeyPair keys=identity.keys(fresh);
             Channel.Wire wire=open==null?null:open.run();
-            Channel link=new Channel(keys,slot,wire,addr==null?null:()->openLan(addr));
+            Channel link=new Channel(keys,slot,wire,addr==null?null:()->new Channel.Lan(addr));
             connection=link;
             try{
                 require(!destroyed&&id==attempt,"连接已过期");
@@ -625,7 +607,11 @@ public final class ManagerActivity extends Paper {
                     identity.remember(saved,null);
                 }
                 progressCaption("正在核对版本与传感器");
-                Air a=new Card(link).air();
+                Card card=new Card(link);
+                Air a=card.air();
+                if(a.mayLeavePairing()&&a.raw[79]!=1&&(a.flags&128)==0){
+                    try{card.action(0,0);a=card.air();}catch(IOException ignored){/* status remains usable */}
+                }
                 identity.remember(link.slot,Channel.routerCandidate(host,a.ip,(a.flags&8192)!=0));
                 return a;
             }catch(Exception e){link.close();if(connection==link)connection=null;throw e;}

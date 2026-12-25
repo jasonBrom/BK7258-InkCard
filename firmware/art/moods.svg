@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="720" viewBox="0 0 160 720">
+<!-- Each 160 x 144 frame is an expression. The firmware reuses the same face outline. -->
+  <defs>
+    <g id="eye">
+      <ellipse rx="12" ry="20"/>
+      <ellipse cx="-3" cy="-8" rx="4" ry="5" fill="white"/>
+    </g>
+    <g id="cheeks" stroke="black" stroke-width="5" stroke-linecap="round">
+      <path d="M13 85l6 -10M24 85l6 -10M130 85l6 -10M141 85l6 -10"/>
+    </g>
+  </defs>
+  <g id="smile">
+    <use href="#eye" x="42" y="46"/>
+    <use href="#eye" x="118" y="46"/>
+    <path d="M40 91Q80 125 120 91" fill="none" stroke="black" stroke-width="11" stroke-linecap="round"/>
+    <use href="#cheeks"/>
+  </g>
+  <g id="listen" transform="translate(0 144)">
+    <path d="M22 24Q30 11 47 12M113 12Q130 11 138 24" stroke="black" fill="none" stroke-width="8" stroke-linecap="round"/>
+    <use href="#eye" x="42" y="52"/>
+    <use href="#eye" x="118" y="52"/>
+    <ellipse cx="80" cy="103" rx="16" ry="20"/>
+  </g>
+  <g id="ponder" transform="translate(0 288)">
+    <path d="M18 33Q35 35 54 19M99 23Q121 5 141 19M56 104Q78 91 106 101" stroke="black" fill="none" stroke-width="9" stroke-linecap="round"/>
+    <ellipse cx="52" cy="51" rx="11" ry="15"/>
+    <ellipse cx="128" cy="46" rx="11" ry="15"/>
+  </g>
+  <g id="sleep" transform="translate(0 432)">
+    <path d="M19 55Q40 80 61 55M99 55Q120 80 141 55" stroke="black" fill="none" stroke-width="11" stroke-linecap="round"/>
+    <ellipse cx="80" cy="102" rx="11" ry="9"/>
+  </g>
+  <g id="oops" transform="translate(0 576)">
+    <path d="M21 33Q42 30 54 14M106 14Q118 30 139 33M50 107Q80 81 110 107" stroke="black" fill="none" stroke-width="9" stroke-linecap="round"/>
+    <ellipse cx="42" cy="56" rx="10" ry="15"/>
+    <ellipse cx="118" cy="56" rx="10" ry="15"/>
+  </g>
+</svg>

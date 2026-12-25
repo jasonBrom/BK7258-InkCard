@@ -271,7 +271,7 @@ static bool music_io(int fd,uint8_t *data,unsigned len,bool writing)
     uint32_t t=rtos_get_time();
     if(fd==-2)return net_lab_io(data,len,writing);
     if(fd<0)return music_usb_io(data,len,writing);
-    while(len && rtos_get_time()-t<2500 && net_link_online()){
+    while(len && rtos_get_time()-t<2500 && net_online()){
         int n=writing?lwip_send(fd,data,len,0):lwip_recv(fd,data,len,0);
         if(n<0 && (errno==EAGAIN || errno==EWOULDBLOCK || errno==EINTR)){
             rtos_delay_milliseconds(8);continue;
@@ -301,7 +301,7 @@ static void music_peer_session(int fd)
     }else if(!memcmp(buf,"IC2",3) && buf[3]>='0' && buf[3]<='3'){
         index=buf[3]-'0';
         if(!control_peer(index,peer))goto done;
-    }else if(!memcmp(buf,"ICM1",4) && music_peer[0]==4){
+    }else if(!memcmp(buf,"ICM1",4) && music_peer[0]==4 && control_legacy_allowed()){
         memcpy(peer,music_peer,65);
     }else goto done;
     if(!ink_exchange(peer,&session))goto done;
@@ -316,11 +316,16 @@ static void music_peer_session(int fd)
     for(uint32_t seq=0;seq<25000u;seq++){
         nonce[0]='C';put32(nonce+8,seq);
         if(mbedtls_gcm_auth_decrypt(&gcm,MSG_LEN,nonce,12,NULL,0,buf+MSG_LEN,16,buf,plain))goto done;
+        if(!joining){
+            /* A local revocation can happen between the hello and a chunk. */
+            uint8_t identity[65];
+            if(index==CONTROL_LEGACY?!control_legacy_allowed():
+               !control_peer(index,identity) || memcmp(identity,peer,sizeof identity))goto done;
+        }
         bool stream=fd>=0 && !joining && plain[0]=='X' && (plain[1]==5 || plain[1]==8);
         if(seq && !stream)goto done;
         if(fd>=0 && !seq){
-            bool bulk=direct_bulk(plain[0],plain[1]);
-            linked=net_link_enter(generation,!joining,bulk);
+            linked=net_link_enter(generation);
             if(!linked)goto done;
         }
         if(fd==-2 && (!net_lab_authenticated() ||
@@ -366,18 +371,18 @@ static void music_listener(void *arg)
     (void)arg;
     for(;;){
         /* An offline card has no socket to poll. UART, BLE management and
-         * either Wi-Fi interface wake the same bounded listener. Check
+         * station events wake the same bounded listener. Check
          * pending input first, so registration races cannot lose a start. */
         if(service_usb())continue;
-        if(!net_link_online()){
+        if(!net_online()){
             rtos_get_semaphore(&listen_event,net_lab_window()?85u:BEKEN_WAIT_FOREVER);
             continue;
         }
         rtos_get_semaphore(&listen_event,85u);
-        if(service_usb() || !net_link_online())continue;
+        if(service_usb() || !net_online())continue;
         uint32_t generation=net_generation();
         netif_ip4_config_t cfg={0};
-        netif_if_t iface=net_direct_view(NULL)==DIRECT_ON?NETIF_IF_AP:NETIF_IF_STA;
+        netif_if_t iface=NETIF_IF_STA;
         if(bk_netif_get_ip4_config(iface,&cfg)!=BK_OK || generation!=net_generation())continue;
         struct sockaddr_in addr={0};
         addr.sin_family=AF_INET;addr.sin_port=htons(MUSIC_PORT);
@@ -390,7 +395,7 @@ static void music_listener(void *arg)
         }
         uint32_t f=rtos_enter_critical();memcpy(music_addr,cfg.ip,16);rtos_exit_critical(f);
         LOGM("ready addr=%s port=7259 heap=%u\r\n",cfg.ip,(unsigned)rtos_get_free_heap_size());
-        while(net_link_online() && generation==net_generation()){
+        while(net_online() && generation==net_generation()){
             if(service_usb())continue;
             struct sockaddr_in peer={0};
             socklen_t n=sizeof(peer);

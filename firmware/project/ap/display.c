@@ -900,48 +900,8 @@ static bool gray_digit(ink_gc16_t *g,const uint8_t *h,const uint8_t *l,
     return true;
 }
 
-/* OSPTEK EPD0426A02 reference epd_ssd1677_purge_ghost:
- * solid black and then white using full factory updates. Stream the
- * constant bytes through the normal SPI buffer, no spare 48 kB frame.
- * This helper never changes the logical previous image. Only a later
- * completed target frame may restore trusted history. */
-static bool paper_plane(uint8_t reg_id)
-{
-    if(!origin(screen) || !command(reg_id,NULL,0))return false;
-    set_pin(PIN_EPD_DC,true);
-    set_pin(PIN_EPD_CS,false);
-    bool ok=true;
-    for(unsigned left=BADGE_FB_SIZE;left;){
-        unsigned n=left>TX_LIMIT?TX_LIMIT:left;
-        if(!send(tx,n)){ok=false;break;}
-        left-=n;
-    }
-    set_pin(PIN_EPD_CS,true);
-    return ok;
-}
-static bool paper_purge(bool require_usb)
-{
-    bool ok=true;
-    unsigned completed=0;
-    uint32_t at=rtos_get_time();
-    for(unsigned pass=0;pass<2 && ok;pass++){
-        memset(tx,pass?0xff:0,TX_LIMIT);
-        ok=(!require_usb || !board_level(PIN_USB_PRESENT_N)) &&
-           position(screen) && paper_plane(0x26) && paper_plane(0x24) &&
-           stock_range(screen,true) &&
-           (!require_usb || !board_level(PIN_USB_PRESENT_N)) && activate(0xF7,true);
-        if(ok){
-            completed++;
-            /* Leave the next load at the normal temperature and gate
-             * setup. Do not issue any command after missing BUSY. */
-            ok=panel_registers();
-        }
-    }
-    BK_LOGI("ink","EPPURGE=%u,%u,%u,%u\r\n",(unsigned)at,completed,
-        (unsigned)(rtos_get_time()-at),(unsigned)ok);
-    (void)at;(void)completed;
-    return ok;
-}
+/* The foreground task schedules solid frames and their holds. Each
+ * successful frame uses the same factory path and CRC as any full paint. */
 
 /* Similar split to Adafruit_SSD1677::update(), with this panel's
  * existing stock initialization. A GC16 level's high bit is a clean
@@ -1074,10 +1034,9 @@ bool epd_present_gc16_poll(const uint8_t *high,const uint8_t *low,ink_gc16_t *ex
 
 bool epd_present(const uint8_t *pixels,unsigned policy)
 {
-    const bool purge=(policy&EPD_PURGE)!=0;
     const bool assess=(policy&EPD_DWELL)!=0;
-    if(purge && policy!=(EPD_CLEAN|EPD_PURGE))return false;
-    policy&=~(EPD_PURGE|EPD_DWELL);
+    const bool user_full=(policy&EPD_USER_FULL) && !(policy&(EPD_RAPID|EPD_PLAY));
+    policy&=~(EPD_USER_FULL|EPD_DWELL);
     base_pending=false;
     if(gray_glass)policy=(policy&~(EPD_RAPID|EPD_PHASE|EPD_PLAY|EPD_SPRITES))|EPD_CLEAN;
     const bool request_base=(policy&EPD_BASE_PASS) && !(policy&(EPD_RAPID|EPD_PLAY));
@@ -1163,11 +1122,14 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
     /* Keep the same old/new comparison for everyday pages. Neither a
      * lone UI tick nor the timer itself may request a corrective frame. */
     ink_check_t fixed={0};
-    bool track=synced && !gray_glass && !needs_clean && !purge && !photo &&
+    bool track=synced && !gray_glass && !needs_clean && !photo &&
         !glass_photo && !play && !(policy&EPD_RAPID);
     if(track)ink=ink_check(&dwell,start,shown,pixels,&fixed);
     else if(!full && !rapid && !play && !(policy&EPD_RAPID))
         ink=ink_delta(shown,pixels);
+    /* Keep regular sensor ticks cheap even when the user wants full
+     * refreshes. Only promote a changed image, after final placement. */
+    if(user_full && ink.flips)full=true;
     bool aged=assess && track && !full && ink_long_change(&fixed);
     if(aged)full=true;
     unsigned projected=(!full && passive)?crosses_budget(start,ink,pixels):0;
@@ -1239,7 +1201,6 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
         (void)reset_at;
         if(!configured)goto done;
     }else if(!powered && !startup())goto done;
-    if(purge && !paper_purge(!board_level(PIN_USB_PRESENT_N)))goto done;
     if(rapid && !continuous){
         const uint8_t ctrl[]={0,0};
         if(!reg(0x3C,0x80) || !command(0x21,ctrl,sizeof ctrl))goto done;

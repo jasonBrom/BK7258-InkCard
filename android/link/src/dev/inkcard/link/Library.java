@@ -65,29 +65,44 @@ final class Library {
             if(a.simulated){
                 new Proof(a).landscape(images,()->a.run("正在读取示例",()->Proof.asset(a,"ridgeline.png"),data->
                     a.run("正在制作黑白相片",()->decode(data,false,false),pic->new PrintEditor(data,-1,pic).open())));
-            }else a.label(images,"保留整张图或居中裁切。先看黑白效果，再保存文件或写到卡片。",9);
+            }else a.label(images,"可以保留整图，也可以居中裁切。",9);
             a.both(images,"选择图片",()->image(false,-1),"打开相框",()->a.command(1,0));
             a.row(images,"导入已转换的照片",a.state.canPrint()?"BKG1 / BKG4":"BKG1",()->chooseRaw(PHOTO,-1));
             if(a.state.canPrint()){
                 LinearLayout frame=a.panel(12);a.title(frame,"卡片上的画框","FRAME / 04");
-                TextView[] examples=new Proof(a).layouts(frame,this::editFrame);
-                TextView summary=a.label(frame,"",8);
-                a.btn(frame,"调整画框",true,()->editFrame(-1));
-                grayTrial(frame,false);
-                a.label(frame,a.state.canGray()?"BKG4、JPG 和 PNG 能显示四灰。内置图和 BKG1 用平滑四灰时只处理边缘。":
-                    "可调图和 PHOTOS 目录下的 JPG、PNG 可以切换处理方式。固定黑白图只改变版式。",8);
-                a.refresh(()->{
-                    Air now=a.state;
-                    if(now.canPrint()){
-                        int index=u(now.raw,133);
-                        String effect=now.frameGray()==0?Halftone.METHOD[u(now.raw,134)]:Halftone.PROOFS[now.frameGray()];
-                        if(now.page==1&&now.view==2&&now.frameGray()!=0&&!now.grayShown())effect+=" · 上一帧黑白";
-                        summary.setText(Halftone.STYLE[index]+"    /    "+effect);
-                        for(int i=0;i<examples.length;i++){
-                            examples[i].setBackgroundColor(i==index?SIGNAL:SOFT);examples[i].setSelected(i==index);
+                if(a.state.firmware>=0x40100){
+                    a.tools.readPanel(prefs->{
+                        TextView[] choices=new Proof(a).layouts(frame,i->a.tools.change(5,i,prefs[5]));
+                        for(int i=0;i<choices.length;i++){
+                            choices[i].setBackgroundColor(i==prefs[5]?SIGNAL:SOFT);
+                            choices[i].setSelected(i==prefs[5]);
                         }
-                    }
-                });
+                        a.tools.preference(frame,6,prefs);
+                        if(prefs[6]==0)a.label(frame,"跟随系统 · "+VALUES[2][prefs[2]],4);
+                        else if(prefs[6]==1)a.label(frame,"使用照片保存的处理方式",4);
+                        else if(prefs[6]>=6)a.label(frame,"四灰全刷，使用原图明暗",4);
+                    });
+                    grayTrial(frame,false);
+                }else{
+                    TextView[] examples=new Proof(a).layouts(frame,this::editFrame);
+                    TextView summary=a.label(frame,"",8);
+                    a.btn(frame,"调整画框",true,()->editFrame(-1));
+                    grayTrial(frame,false);
+                    a.label(frame,a.state.canGray()?"BKG4、JPG 和 PNG 能显示四灰。内置图和 BKG1 用平滑四灰时只处理边缘。":
+                        "可调图和 PHOTOS 目录下的 JPG、PNG 可以切换处理方式。固定黑白图只改变版式。",8);
+                    a.refresh(()->{
+                        Air now=a.state;
+                        if(now.canPrint()){
+                            int index=u(now.raw,133);
+                            String effect=now.frameGray()==0?Halftone.METHOD[u(now.raw,134)]:Halftone.PROOFS[now.frameGray()];
+                            if(now.page==1&&now.view==2&&now.frameGray()!=0&&!now.grayShown())effect+=" · 上一帧黑白";
+                            summary.setText(Halftone.STYLE[index]+"    /    "+effect);
+                            for(int i=0;i<examples.length;i++){
+                                examples[i].setBackgroundColor(i==index?SIGNAL:SOFT);examples[i].setSelected(i==index);
+                            }
+                        }
+                    });
+                }
             }
         }else if(page==1){
             if(!a.simulated){filePanel();bookPage();return;}
@@ -95,7 +110,7 @@ final class Library {
         }
         else if(page==2){
             LinearLayout games=a.panel(12);a.title(games,"游戏模块","IGP1");
-            a.label(games,"每个模块 256 字节，最多 16 个。游戏由卡片的三个按键控制，操作一次刷新一次。",10);
+            a.label(games,"每个模块 256 字节，最多存 16 个。",10);
             a.both(games,"检查模块",()->chooseRaw(GAME,-1),"设备游戏页",()->a.command(6,0));
         }else{
             LinearLayout p=a.panel(12);a.title(p,"标签与记录","DATA");
@@ -117,7 +132,8 @@ final class Library {
         a.title(files,shelf?"我的书架":"卡片文件",shelf?"TF / "+a.catalog.books()+" 本":"TF");
         if(a.simulated||a.catalog==null){
             a.label(files,a.simulated?"连接后可查看实机文件。本地图片转换、书封制作和文件校验无需连接。":"尚未读取目录。大文件推荐通过 Wi-Fi 传输。",12);
-            a.btn(files,a.simulated?"连接卡片":"读取文件目录",true,()->{if(a.simulated)a.select(CONNECT);else list();});return;
+            a.btn(files,a.simulated?"连接设备":"读取文件目录",true,()->{if(a.simulated)a.select(CONNECT);else list();});
+            return;
         }
         a.btn(files,"刷新目录",false,()->{
             if(page==1&&a.device!=null)a.device.forgetJackets();
@@ -431,7 +447,10 @@ final class Library {
                     s.firmware>=0x40003?"已发现 "+u(s.raw,182)+" 本书":"更新固件后可浏览多本原书");
             });
             a.both(docs,"卡片书架",()->a.command(15,0),"返回主页",()->a.command(0,0));
-            if(a.state.canGray()){
+            if(a.state.firmware>=0x40100){
+                a.row(docs,"书封显示","跟随显示设置",()->a.select(TOOLS));
+                grayTrial(docs,true);
+            }else if(a.state.canGray()){
                 TextView levels=a.action("封面灰阶",FG,SIGNAL,()->{
                     Air now=a.state;
                     if(!now.grayCover())return;

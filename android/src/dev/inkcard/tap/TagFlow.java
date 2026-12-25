@@ -25,7 +25,7 @@ final class TagFlow {
             switch(kind){
                 case TEXT:return "文字";
                 case URL:return "网址";
-                case LINK:return "伴侣入口";
+                case LINK:return "碰一碰入口";
                 case EMPTY:return "空标签";
                 default:return "其他记录";
             }
@@ -99,7 +99,7 @@ final class TagFlow {
     static Value inspect(byte[] raw) {
         if(raw.length==0 || Arrays.equals(raw,new byte[]{(byte)0xd0,0,0}))
             return new Value(EMPTY,"尚无内容");
-        Value other=new Value(OTHER,"仅支持一条普通文字、网址或伴侣入口。此记录仅供查看。");
+        Value other=new Value(OTHER,"这种记录仅供查看。支持单条文字、网址或碰一碰入口。");
         if(raw.length<5 || raw.length>4096 || raw[1]!=1)return other;
         int h=raw[0]&255;
         if(h!=0xd1 && h!=0xc1)return other;

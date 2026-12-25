@@ -63,7 +63,7 @@ export async function negotiate(keys:CryptoKeyPair,point:Uint8Array,show?:Progre
     async encrypt(raw:Uint8Array,iv=nonce(67)) {return new Uint8Array(await sub.encrypt({name:'AES-GCM',iv},key,raw))},
     async decrypt(raw:Uint8Array,iv=nonce(83)) {
       try{return new Uint8Array(await sub.decrypt({name:'AES-GCM',iv},key,raw))}
-      catch {throw new Error('无法验证设备应答，请核对授权槽位和卡片')}
+      catch {throw new Error('无法验证卡片。请检查设备或重新配对')}
     },
   }
 }
@@ -124,7 +124,7 @@ class SerialWire implements Wire {
       }
       await delay(12)
     }
-    throw new ShortUsbFrame('卡片未完整应答。首次连接请在卡片的设置里打开「设备管理」，已配对请检查槽位')
+    throw new ShortUsbFrame('卡片未响应。请打开「设置 → 连接设备」后重试')
   }
   async close(){
     if(!this.stopped)await this.reader.cancel().catch(()=>{})
@@ -188,7 +188,7 @@ export class BleWire implements Wire {
     const end=performance.now()+timeout
     const out=new Uint8Array(length)
     for(let i=0;i<length;){
-      check(performance.now()<end,'蓝牙应答超时，请重新在卡片上开启设备管理')
+      check(performance.now()<end,'蓝牙超时，请重新打开「连接设备」')
       const part=await this.part()
       if(!part.length||part[0]===0){await delay(38);continue}
       check(part[0]===this.id&&part[1]*18===i&&part.length===2+Math.min(18,length-i),'蓝牙数据不连续，请重新连接')
@@ -223,14 +223,14 @@ export async function connectWeb(config:Config,show:ProgressUpdate):Promise<Link
   const wire=await openWire(config.method)
   try{
     let stored=await localKeys()
-    check(config.pair || stored,'这个浏览器还未授权，请先选择首次配对')
+    check(config.pair || stored,'浏览器配对已失效，请重新配对')
     if(!stored) {
       stored={keys:await crypto.subtle.generateKey(curve,false,['deriveBits']) as CryptoKeyPair,slot:-1}
       // Verify durable storage before asking the owner to spend a slot.
       await localKeys(stored)
     }
     const keys=stored.keys
-    let slot=config.slot
+    let slot=config.pair?-1:stored.slot
     const begin=async(pair:boolean)=>{
       const magic=encoder.encode(pair?'IC2P':'IC2'+slot)
       await wire.write(pair?concat(magic,new Uint8Array(await crypto.subtle.exportKey('raw',keys.publicKey))):magic,true)
@@ -249,11 +249,11 @@ export async function connectWeb(config:Config,show:ProgressUpdate):Promise<Link
       check(a[0]===80 && a[2]<=3,'未收到正确的配对应答')
       if(a[1])throw new DeviceError(a[1])
       slot=a[2];await localKeys({slot,keys});show('')
-    }else check(slot>=0 && slot<=3,'请选择上次授权的槽位')
+    }else check(Number.isInteger(slot)&&slot>=0 && slot<=3,'请重新配对')
     const update:Link['update']=wire instanceof BleWire?
       (data,pack,install,progress)=>bleUpdate(wire,()=>begin(false),data,pack,install,progress):undefined
     const push:Link['push']=wire instanceof BleWire?
       (header,bytes,progress)=>bleFile(wire,()=>begin(false),header,bytes,progress):undefined
-    return {update,push,wired:config.method==='serial',name:(config.method==='serial'?'USB':'蓝牙')+' · 槽位 '+(slot+1),exchange:q=>session(q),close:()=>wire.close()}
+    return {update,push,wired:config.method==='serial',name:config.method==='serial'?'USB':'蓝牙',exchange:q=>session(q),close:()=>wire.close()}
   }catch(e){await wire.close();throw e}
 }

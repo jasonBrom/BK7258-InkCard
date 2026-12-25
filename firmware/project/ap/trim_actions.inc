@@ -6,6 +6,26 @@ static void trim_open(model_t *m)
     m->trim_ready=monitor_trims(&m->trim_draft);
     m->trim_saved=m->trim_draft;m->compare_edit=false;
 }
+
+static void trim_apply(model_t *m)
+{
+    m->view=TRIM_LIST;
+    m->compare_edit=false;
+    if(!memcmp(&m->trim_saved,&m->trim_draft,sizeof m->trim_saved))return;
+    air_trim_t before=m->trim_saved;
+    if(!scan_power_ok(m->status&1,m->mv))m->note="电量不足，未保存";
+    else if(monitor_save_trims(&m->trim_draft)){
+        m->air_only=m->trim_draft.air_only!=0;
+        m->trim_saved=m->trim_draft;
+        if(before.value[TRIM_PA]!=m->trim_draft.value[TRIM_PA])height_reset(&m->height);
+        if(memcmp(before.value,m->trim_draft.value,sizeof before.value)){
+            m->previous_air=(env_report_t){0};m->hold_air=m->hold_gas=false;
+            m->air=(env_report_t){0};m->env=(reading_t){0};
+        }
+        return;
+    }else m->note="未能保存设置";
+    m->trim_draft=m->trim_saved;
+}
 static void trim_input(model_t *m,button_t key,bool can_confirm)
 {
     unsigned i=m->focus;
@@ -18,7 +38,7 @@ static void trim_input(model_t *m,button_t key,bool can_confirm)
         if(m->compare_edit && app_compare_tick(m))return;
         if(i==ENV_STRATEGY){
             if(dir)m->trim_draft.air_only^=1u;
-            else if(key==KEY_OK){m->view=TRIM_LIST;m->focus=ENV_SAVE;}
+            else if(key==KEY_OK)trim_apply(m);
             return;
         }
         if(i>=TRIM_COUNT){trim_open(m);return;}
@@ -32,30 +52,15 @@ static void trim_input(model_t *m,button_t key,bool can_confirm)
             }
             m->trim_draft.value[i]=(int16_t)(value< -limit?-limit:value>limit?limit:value);
         }else if(key==KEY_OK){
-            if(m->compare_edit){
-                m->compare_edit=false;m->focus=ENV_SAVE;
-                m->note="已写入草稿，请保存并应用";
-            }
-            m->view=TRIM_LIST;
+            if(m->compare_edit)m->focus=ENV_COMPARE;
+            trim_apply(m);
         }
         return;
     }
     if(m->view==TRIM_CONFIRM){
         if(key!=KEY_OK || !can_confirm)return;
-        m->view=TRIM_LIST;
-        air_trim_t before={0};
-        bool known=monitor_trims(&before);
-        if(!scan_power_ok(m->status&1,m->mv))m->note="电量不足，未保存";
-        else if(monitor_save_trims(&m->trim_draft)){
-            m->note="已保存，下一组采样生效";
-            m->air_only=m->trim_draft.air_only!=0;
-            m->trim_saved=m->trim_draft;
-            if(!known || before.value[TRIM_PA]!=m->trim_draft.value[TRIM_PA])height_reset(&m->height);
-            if(!known || memcmp(before.value,m->trim_draft.value,sizeof before.value)){
-                m->previous_air=(env_report_t){0};m->hold_air=m->hold_gas=false;
-                m->air=(env_report_t){0};m->env=(reading_t){0};
-            }
-        }else m->note="保存失败，原值仍有效";
+        memset(m->trim_draft.value,0,sizeof m->trim_draft.value);
+        trim_apply(m);
         return;
     }
     if(dir){m->focus=cycle(i,dir,ENV_OPTIONS);return;}
@@ -67,9 +72,5 @@ static void trim_input(model_t *m,button_t key,bool can_confirm)
         m->view=TRIM_EDIT;m->trim_before=(int16_t)m->trim_draft.air_only;
     }else if(i==ENV_COMPARE){
         m->view=TRIM_COMPARE;m->focus=0;m->compare_edit=false;(void)compare_read(m);
-    }else if(i==ENV_SAVE)m->view=TRIM_CONFIRM;
-    else{
-        memset(m->trim_draft.value,0,sizeof m->trim_draft.value);
-        m->focus=ENV_SAVE;m->note="草稿已归零，保存后生效";
-    }
+    }else if(i==ENV_RESET)m->view=TRIM_CONFIRM;
 }

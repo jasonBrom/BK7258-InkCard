@@ -349,12 +349,12 @@ int main(void)
     for(unsigned i=0;i<=ASSIST_PREFS;i++){
         if(i==PLAY)continue;
         app.status=1;app.view=(view_t)i;
-        bool sensitive=i==PAIR || i==FORGET || i==TAG_WRITE || i==TRIM_CONFIRM || i==MIC_CHECK || i==SPEED_PROMPT;
+        bool sensitive=i==PAIR || i==FORGET || i==TAG_WRITE || i==TRIM_CONFIRM || i==MIC_CHECK || i==SPEED_PROMPT || i==ASSIST_PREFS;
         assert(approval_screen()==sensitive);
         assert(!!(paint_mode(true)&EPD_RAPID)==!sensitive);
         if(!sensitive)assert(paint_mode(true)&EPD_USB_CACHE);
     }
-    app.focus=PREF_SAVE;assert(approval_screen() && !(paint_mode(true)&EPD_RAPID));
+    app.focus=PREF_DATA;assert(approval_screen() && !(paint_mode(true)&EPD_RAPID));
     app.page=VOICE_PAGE;app.view=ROOT;app.voice=VOICE_BIND;
     assert(approval_screen() && !(paint_mode(true)&EPD_RAPID));
     app=(model_t){.view=READING,.page=BOOK_PAGE};
@@ -556,12 +556,7 @@ int main(void)
 
 /* No BLE controller in the headless environmental test. */
 bool net_lab_open(void){return false;}
-bool net_direct_start(void){return false;}
-void net_direct_stop(void){}
-direct_state_t net_direct_view(direct_label_t *dst){
-    if(dst)memset(dst,0,sizeof *dst);
-    return DIRECT_OFF;
-}
+void controls_profile(bool reverse,unsigned hold_ms){(void)reverse;(void)hold_ms;}
 bool net_lab_window(void){return false;}
 bool job_busy(void){return false;}
 bool job_cancelled(void){return false;}

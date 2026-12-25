@@ -12,7 +12,6 @@ static gray_job_t *gray_target;
 #define print_free psram_free
 #endif
 static const char *const photo_frames[]={"满屏","留白","题签","负片"};
-static const char *const photo_methods[]={"随文件","细腻扩散","有序网点","柔和颗粒","黑白线稿"};
 
 static bool render_photo(photo_source_t src,unsigned w,unsigned h,unsigned method)
 {
@@ -110,26 +109,22 @@ static bool load_print(const char *file,unsigned w,unsigned h,unsigned mode,bool
 static void print_options(bool valid,bool tones)
 {
     header("相框样式");
-    eyebrow(116,"样式预览",tones?"可调影调":"单色源图");
+    eyebrow(116,"预览",tones?"":"单色");
     if(valid){
         box(139,148,202,1);box(139,475,202,1);
         corners(136,145,206,333,10);
     }else center(285,"未能读取照片",28);
-    static const char *const labels[]={"画面","黑白处理","屏幕灰阶","返回相册"};
-    static const char *const levels[]={"黑白局刷","纯四灰","平滑四灰"};
-    const char *values[]={photo_frames[s->frame_style],photo_methods[s->frame_tone],
-        s->gray_fault?"暂不可用":levels[s->frame_gray],"确认"};
-    for(unsigned i=0;i<4;i++){
-        int y=508+48*(int)i;
+    static const char *const labels[]={"画面","图片算法","返回相册"};
+    static const char *const modes[]={"跟随系统","按文件","柔和黑白","有序网点","柔和颗粒","纯黑白","纯四灰","平滑四灰"};
+    const char *values[]={photo_frames[s->frame_style],modes[s->prefs.photo%PHOTO_COUNT],""};
+    for(unsigned i=0;i<3;i++){
+        int y=530+64*(int)i;
         if(i==s->focus){box(26,y-16,6,32);box(34,y-4,5,8);}
         put(53,y,labels[i],28,0,true);
         put(450,y,values[i],24,2,true);
         box(50,y+23,400,1);
     }
-    center(702,s->gray_fault?"已回到黑白显示":
-        tones && valid && s->focus==2?"下长拨试 16 灰 · USB 供电":!s->frame_gray?"样式保留至关机":
-        tones?"返回相册后四灰全刷":s->frame_gray==GRAY_SMOOTH?"单色图仅平滑边缘":"单色图保持黑白",22);
-    hints("上下选择  中键切换","长按返回");
+    if(s->note || s->gray_fault)center(729,s->note?s->note:"灰阶暂不可用",22);
 }
 #define PLATE(dst,pitch,rows,art) ink_unpack_strip(dst,pitch,rows,pic_##art,sizeof pic_##art)
 static bool bundled_print(unsigned id,unsigned w,unsigned h)
@@ -230,7 +225,7 @@ static void album(void)
         crosshair(382,522);
         tab(375,567,77,63,12);
         put(413,598,s->auto_photo?"轮播":s->photo<2?"内置":"TF",24,1,false);
-        pair_text(28,452,684,name,28,s->auto_photo?"下长拨 停止":"全屏后上长拨调样式",22,true);
+        pair_text(28,452,684,name,28,s->auto_photo?"轮播":"",22,true);
         footer(actions[1]);
     }
 }

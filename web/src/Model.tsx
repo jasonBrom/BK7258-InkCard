@@ -8,20 +8,26 @@ import type {chassis} from './chassis'
 export function Model(){
   const {a,picture,action,busy,previewing}=useCard()
   const mount=useRef<HTMLDivElement>(null)
-  const obj=useRef<ReturnType<typeof chassis>|null>(null)
+  const obj=useRef<Awaited<ReturnType<typeof chassis>>|null>(null)
   const [ready,live]=useState(false)
-  const [tilt,turn]=useState([-.09,.46,-.075])
+  const [tilt,turn]=useState([-.09,-.46,-.075])
   const [drag,move]=useState<number[]>()
   const [front,face]=useState(false)
   const [err,failed]=useState(false)
   const [fallback,flat]=useState('')
+  const [warm,setWarm]=useState(false)
   useEffect(()=>{
-    let on=true
-    import('./chassis').then(({chassis})=>{
-      if(on&&mount.current){obj.current=chassis(mount.current);live(true)}
-    }).catch(()=>{if(on)failed(true)})
-    return ()=>{on=false;obj.current?.dispose();obj.current=null}
+    const load=new AbortController()
+    import('./chassis').then(async({chassis})=>{
+      if(load.signal.aborted||!mount.current)return
+      const next=await chassis(mount.current,load.signal)
+      if(load.signal.aborted){next.dispose();return}
+      obj.current=next
+      live(true)
+    }).catch(()=>{if(!load.signal.aborted)failed(true)})
+    return ()=>{load.abort();obj.current?.dispose();obj.current=null}
   },[])
+  useEffect(()=>obj.current?.ivory(warm),[warm,ready])
   useEffect(()=>{
     let mounted=true
     project(a,a.page===1&&a.view===2?picture?.url:undefined,previewing).then(img=>{
@@ -33,17 +39,21 @@ export function Model(){
   },[a,ready,picture,previewing])
   useEffect(()=>obj.current?.rotate(...tilt),[tilt,ready])
   function reposition(){
-    turn(front?[0,0,0]:[-.09,.46,-.075])
+    turn(front?[0,0,0]:[-.09,-.46,-.075])
   }
   return <div className="modelPart">
     <div className="modelFrame">
       <div className="modelLabel"><i className="lit"/>{err?'正面预览':'3D 预览'}</div>
       <div className="modelBtns">
-        <button className={'btn btn-square btn-ghost btn-sm '+(front?'pressed':'')} title={front?'立体视图':'正视图'} aria-label="切换正视图" onClick={()=>{turn(front?[-.09,.46,-.075]:[0,0,0]);face(!front)}}><Scan/></button>
+        {ready&&<button className="btn btn-square btn-ghost btn-sm" title={warm?'石墨黑':'本色尼龙'}
+          aria-label="切换尼龙颜色" aria-pressed={warm} onClick={()=>setWarm(!warm)}>
+          <i aria-hidden="true" className="nylonDot" style={{background:warm?'#37383c':'#ede9df'}}/>
+        </button>}
+        <button className={'btn btn-square btn-ghost btn-sm '+(front?'pressed':'')} title={front?'立体视图':'正视图'} aria-label="切换正视图" onClick={()=>{turn(front?[-.09,-.46,-.075]:[0,0,0]);face(!front)}}><Scan/></button>
         <button className="btn btn-square btn-ghost btn-sm" title="重置视角" aria-label="重置视角" onClick={reposition}><RotateCcw/></button>
       </div>
       <div className="shade"/><div className="ticks"/><div className="ticks right"/>
-      <div className="engrave">4.26″　 /　480 × 800</div>
+      <div className="engrave">ID62R　 /　PA12</div>
       <div ref={mount} tabIndex={0} className={'viewport '+(drag?'dragged':'')} aria-label="卡片外观，可拖动或用方向键旋转"
         onDoubleClick={reposition}
         onKeyDown={e=>{
@@ -67,7 +77,7 @@ export function Model(){
       <label className="selectLine"><span>更多页面</span><span className="activeName">{pageFor(a.page,a.view)} <ChevronDown/></span>
         <select aria-label="更多页面" value="" disabled={!!busy||a.running} onChange={e=>{if(e.target.value)action(Number(e.target.value))}}>
           <option value="">选择页面</option>
-          {labels.map((l,i)=><option key={i} value={i}>{l}</option>)}
+          {labels.map((l,i)=>![0,1,3,7].includes(i)&&<option key={i} value={i}>{l}</option>)}
           <option value="10">空气趋势</option><option value="16">海拔计</option>
         </select>
       </label>

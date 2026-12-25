@@ -76,6 +76,14 @@ static bool home_save(model_t *m,home_record_t *record)
     ink_wipe(record,sizeof *record);
     return ok;
 }
+bool home_push_enable(model_t *m,bool enabled)
+{
+    if(!m->home_ready || m->home_forget || !home_record.magic)return false;
+    if(m->home_enabled==enabled && !home_unverified)return true;
+    home_record_t next=home_record;
+    next.enabled=enabled;
+    return home_save(m,&next);
+}
 unsigned home_push_control(model_t *m,const uint8_t *q,uint8_t *a)
 {
     if(q[3]!=1 || q[2]>2)return C_INPUT;
@@ -165,19 +173,14 @@ bool home_push_tick(model_t *m,bool allowed,bool online,bool *redraw)
     if(m->home_forget)(void)home_push_clear(m);
     if(m->home_toggle){
         m->home_toggle=false;
-        if(m->home_ready){
-            home_record_t next=home_record;
-            next.enabled=!m->home_enabled;
-            (void)home_save(m,&next);
-        }
+        (void)home_push_enable(m,!m->home_enabled);
         *redraw=true;
     }
     if(!m->home_enabled)return false;
     home_advance(m,rtos_get_time(),allowed,online);
     if(m->home_status!=home_clock.status){
         m->home_status=(uint8_t)home_clock.status;
-        /* Never refresh a reader page or the dashboard just for telemetry. */
-        if(m->view==HA_OPTIONS && m->focus==3 && !home_clock.active)*redraw=true;
+        /* ACKs change a counter, not the persistent switch on the EPD. */
     }
     return home_clock.active;
 }

@@ -18,7 +18,6 @@ import (
 func check() error {
 	mode := flag.String("via", "serial", "serial, bluetooth, wifi")
 	target := flag.String("target", "", "COM port or local IPv4 address")
-	slot := flag.Int("slot", 4, "0..3 stored slot or 4 for an existing legacy controller")
 	flag.Parse()
 	ctx, stop := context.WithTimeout(context.Background(), 100*time.Second)
 	defer stop()
@@ -29,7 +28,11 @@ func check() error {
 		}
 		*target = p
 	}
-	hub, e := device.OpenHub(ctx, *mode, *target, *slot, false, nil)
+	index := device.SavedPair()
+	if index < 0 {
+		return errors.New("请先在管理台连接卡片")
+	}
+	hub, e := device.OpenHub(ctx, *mode, *target, index, false, nil)
 	if e != nil {
 		return e
 	}

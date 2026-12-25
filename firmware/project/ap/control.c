@@ -22,7 +22,7 @@
 #include <string.h>
 
 enum { IDLE,QUEUED,HANDLING,COMPLETE,ABANDONED,STREAMING };
-enum { SNAPSHOT,ACT,OPTION,LIST,PUT,APPEND,COMMIT,GET,FETCH,REMOVE,CLOSE,RESET,CATALOG,JACKET,TF_METER,PC_SAMPLE,FLUSH_BOOK,ENERGY_STATS,HOME_PREVIEW,HOME_WIFI };
+enum { SNAPSHOT,ACT,OPTION,LIST,PUT,APPEND,COMMIT,GET,FETCH,REMOVE,CLOSE,RESET,CATALOG,JACKET,TF_METER,PC_SAMPLE,FLUSH_BOOK,ENERGY_STATS,HOME_PREVIEW,HOME_WIFI,PANEL_GET };
 enum { PHOTO=1,TXT,COVER,GAME,NFC_FILE,MODEL,AIR_LOG,CLIMATE_LOG,DISPLAY,ORIGINAL,ORIGINAL_END=ORIGINAL+10,JACKET_DATA=20,PROJECTION=21 };
 enum { CHUNK=176,MAX_BOOK=2097152,MAX_LOG=4194304 };
 static struct {
@@ -63,8 +63,17 @@ static bool valid_client(const client_t *c)
     return c->magic==0x32504349u && c->pub[0]==4 &&
         badge_crc32(c,offsetof(client_t,crc))==c->crc;
 }
+static bool legacy_revoked;
+bool control_legacy_allowed(void)
+{
+    return !__atomic_load_n(&legacy_revoked,__ATOMIC_ACQUIRE);
+}
 void control_init(void)
 {
+    uint32_t blocked=0;
+    int size=bk_get_env_enhance("ink.noicm",&blocked,sizeof blocked);
+    __atomic_store_n(&legacy_revoked,size>0,__ATOMIC_RELEASE);
+    memset(clients,0,sizeof clients);
     for(unsigned i=0;i<CONTROL_PEERS;i++){
         client_t c={0};
         if(bk_get_env_enhance(keys[i],&c,sizeof c)==sizeof c && valid_client(&c))clients[i]=c;
@@ -96,6 +105,25 @@ static bool replace_client(unsigned i,const uint8_t *point)
        bk_get_env_enhance(keys[i],&v,sizeof v)!=sizeof v || memcmp(&c,&v,sizeof c))return false;
     uint32_t f=rtos_enter_critical();clients[i]=v;rtos_exit_critical(f);
     return true;
+}
+
+/* This action revokes only management credentials. Keep the station
+ * profile, sensor state, TF contents and independent HA pairing intact. */
+static bool forget_management(void)
+{
+    static const uint32_t blocked=0x31464349u;
+    uint32_t check=0;
+    bool ok=true;
+    if(control_legacy_allowed()){
+        ok=bk_set_env_enhance("ink.noicm",&blocked,sizeof blocked)==EF_NO_ERR &&
+           bk_get_env_enhance("ink.noicm",&check,sizeof check)==sizeof check && check==blocked;
+        if(ok)__atomic_store_n(&legacy_revoked,true,__ATOMIC_RELEASE);
+    }
+    for(unsigned i=0;i<CONTROL_PEERS;i++){
+        if(valid_client(&clients[i]) && !replace_client(i,NULL))ok=false;
+    }
+    net_cancel();
+    return ok;
 }
 static uint8_t issue_slot(void)
 {
@@ -170,7 +198,7 @@ static bool pairing_tick(model_t *m)
         m->owner_code=waiting?code:0u;redraw=true;
     }
     bool advertise=enrollment.accepting;
-    if(m->via_direct && m->can_join!=advertise)redraw=true;
+    if(m->view==OWNER_REQUEST && m->can_join!=advertise)redraw=true;
     m->can_join=advertise;
     rtos_exit_critical(f);
     if(advertise && redraw)net_lab_open();
@@ -180,7 +208,7 @@ static bool pairing_tick(model_t *m)
         m->owner_code=0;m->owner_count=client_count();
         if(m->view==OWNER_REQUEST){
             if(!result)app_open_page(m,ENV_PAGE);
-            else m->note=result==C_NO_SLOTS?"授权已满，请先移除客户端":"授权未保存";
+            else m->note=result==C_NO_SLOTS?"配对已满，请先忘记配对设备":"配对失败";
             redraw=true;
         }
     }
@@ -201,7 +229,7 @@ static void snapshot(model_t *m,uint8_t *a)
         ((unsigned)(r.recovering || m->sensor_owned || m->sulfur_auto)<<6) |
         ((unsigned)job_busy()<<7) | ((unsigned)net_online()<<8) |
         ((unsigned)h.expired<<9) | ((unsigned)m->height_write_failed<<10) |
-        ((unsigned)m->beacon_error<<11) | ((unsigned)voice_options_fault()<<12) | ((unsigned)(m->direct==DIRECT_ON)<<13) |
+        ((unsigned)m->beacon_error<<11) | ((unsigned)voice_options_fault()<<12) |
         (1u<<14) | (1u<<15) | ((unsigned)card_present()<<16) | /* signed dm, bulk, TF */
         (1u<<17) | ((unsigned)(m->beacon==BEACON_INKCARD)<<18) | ((unsigned)m->energy<<19) |
         ((unsigned)m->energy_quiet<<21) | ((unsigned)m->paper_idle<<22) |
@@ -216,7 +244,7 @@ static void snapshot(model_t *m,uint8_t *a)
     a[68]=!!m->beacon;a[69]=voice_options();a[70]=m->height.reference_type;a[71]=client_count();
     set32(a+72,(uint32_t)(m->height.reference+.5f));a[76]=m->photo;
     a[77]=m->photo_count;a[78]=m->air_only;a[79]=last_setting;
-    if(flags&(256u|8192u))memcpy(a+80,m->player_ip,16);
+    if(flags&256u)memcpy(a+80,m->player_ip,16);
     air_trim_t trim={0};
     if(monitor_trims(&trim))for(unsigned i=0;i<TRIM_COUNT;i++)set32(a+96+i*4,trim.value[i]);
     set32(a+112,book_page());set32(a+116,book_total());

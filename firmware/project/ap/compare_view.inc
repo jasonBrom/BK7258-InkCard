@@ -59,9 +59,8 @@ static void reference_entry(unsigned i)
     rule(335);
     ref_value(v,measured,k,true);row(382,"卡片中位数",v);
     trim_label(v,sizeof v,old,i);row(459,"已保存修正",v);
-    trim_label(v,sizeof v,bias,i);row(536,"草稿修正",v);
+    trim_label(v,sizeof v,bias,i);row(536,"新修正值",v);
     center(619,s->note?s->note:i==TRIM_PA?"勿输入海平面气压":
            i==TRIM_RH?"湿度修正由两种供电共用":"保存后请重新核对湿度",22);
-    center(671,"上拨增加  下拨减少  长拨大步调节",24);
-    hints("中键保留草稿","长按取消");
+    hints("中键确认","长按取消");
 }

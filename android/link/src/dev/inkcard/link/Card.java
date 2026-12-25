@@ -25,11 +25,11 @@ final class Card {
         for(int i=0;i<EXT.length;i++)if(EXT[i].equals(ext))return 10+i;
         throw new IOException("请选择 EPUB、MOBI、AZW3 等支持的原书文件");
     }
-    static final String[] PAGES={"空气质量","我的相框","小智助手","电子书","气体识别","连接状态","游戏","功能与设置"};
+    static final String[] PAGES={"空气质量","我的相框","小智助手","电子书","气体识别","设备信息","游戏","控制中心"};
     static final String[] ERR={"","卡片正忙，请结束当前操作后重试","参数与固件不匹配","未检测到 TF 卡","未找到文件",
         "内容、长度或 CRC 未通过校验","TF 卡读写失败，请检查卡片连接和文件系统","文件或会话已改变，请重新读取","请接入 USB 供电",
         "请在卡片上确认，或先将小智切换到按键模式","卡片暂存空间不足","参数越界","设备操作超时，请先核对结果",
-        "授权名额已满，请在卡片上管理授权","当前固件不支持此操作","文件已存在或其他客户端正在传输"};
+        "配对已满。请在卡片「连接设备」中忘记所有配对设备后重试","当前固件不支持此操作","文件已存在或其他客户端正在传输"};
     interface Link extends AutoCloseable {
         byte[] exchange(byte[] request) throws Exception;
         void close();
@@ -106,10 +106,10 @@ final class Card {
     }
 
     static final class ShortUsbFrame extends IOException {
-        ShortUsbFrame(){super("USB 未完整应答，请核对配对槽位或打开设备管理");}
+        ShortUsbFrame(){super("USB 未响应，请打开「设置 → 连接设备」后重试");}
     }
     static boolean canReplay(byte[] q){
-        return (q[0]=='D'&&(q[1]==0||q[1]==3||q[1]==5||q[1]==8||q[1]==12||q[1]==17||q[1]==18))||
+        return (q[0]=='D'&&(q[1]==0||q[1]==3||q[1]==5||q[1]==8||q[1]==12||q[1]==17||q[1]==18||q[1]==20))||
                (q[0]=='J'&&(q[1]==0||q[1]==3));
     }
     byte[] send(byte[] q)throws Exception {
@@ -187,14 +187,16 @@ final class Card {
         }
         String screen(){
             switch(view){
-                case 1:return "空气趋势";case 7:return "设置";case 25:return "海拔计";
-                case 42:return "电脑副屏";case 40:return "书架";case 36:return "Home Assistant";case 37:return "设备管理";case 38:return "等待确认";
+                case 1:return "空气趋势";case 7:return "连接设备";case 10:return "设备信息";case 25:return "海拔计";
+                case 20:return "显示设置";case 21:return "按键设置";case 34:return "小智设置";
+                case 39:return "忘记配对";case 46:return "电池与续航";case 48:return "深度清屏";
+                case 42:return "电脑副屏";case 40:return "书架";case 36:return "Home Assistant";case 37:return "连接设备";case 38:return "等待确认";
                 default:return PAGES[page];
             }
         }
         boolean mayLeavePairing(){return view==37 && raw[181]==1;}
         String ownerStatus(){
-            if(mayLeavePairing())return "已连上设备管理，点此返回空气主页";
+            if(mayLeavePairing())return "已连接，点此返回空气主页";
             return raw[181]==2?"有配对申请，请先在卡片上核对":"在卡片上按住中键 2 秒回到空气主页";
         }
         String supply(){
@@ -202,6 +204,33 @@ final class Card {
         }
     }
     Air air()throws Exception{return new Air(send(packet(0,0,0)));}
+    static final String[] PANEL={"刷新方式","静置清屏","默认图片","拨轮方向","长按时长","相框样式","相框算法"};
+    static final String[][] VALUES={
+        {"局部刷新","全局刷新"},{"关闭","5 分钟","15 分钟","30 分钟","60 分钟","120 分钟"},
+        {"柔和黑白","纯黑白","纯四灰","平滑四灰"},{"正常","反向"},
+        {"0.8 秒","0.6 秒","1.1 秒"},{"满屏","留白","题签","负片"},
+        {"跟随系统","按文件","柔和黑白","有序网点","柔和颗粒","纯黑白","纯四灰","平滑四灰"}
+    };
+    int[] panel()throws Exception{
+        byte[] reply=send(packet(20,0,0));
+        require(reply[4]==1,"显示设置版本不匹配");
+        int[] values=new int[PANEL.length];
+        for(int i=0;i<values.length;i++){
+            values[i]=u(reply,5+i);
+            require(values[i]<VALUES[i].length,"未知的显示或按键设置");
+        }
+        return values;
+    }
+    void panelChange(int i,int value,int old)throws Exception{
+        require(i>=0&&i<PANEL.length&&value>=0&&value<VALUES[i].length&&
+            old>=0&&old<VALUES[i].length&&value!=old,"请重新读取卡片设置");
+        byte[] q=packet(2,5,i);
+        q[4]=(byte)value;q[5]=(byte)old;copy(q,8,utf("ICP1"));send(q);
+    }
+    void homeReporting(boolean wasOn)throws Exception{
+        byte[] q=packet(2,6,wasOn?0:1);
+        q[4]=(byte)(wasOn?1:0);copy(q,8,utf("IHW1"));send(q);
+    }
     void action(int target,int param)throws Exception{send(packet(1,target,param));}
     interface Pause {void sleep(long ms)throws InterruptedException;}
     Air preview16(Air seen,Pause pause)throws Exception{
@@ -396,7 +425,7 @@ final class Card {
     }
     byte[] transfer(int type,int slot,byte[] src,boolean remove,boolean replace,Progress bar)throws Exception{
         boolean upload=src!=null;
-        require((type>=1&&type<=8||original(type))&&slot>=0&&slot<slots(type),"无效的文件或槽位");
+        require((type>=1&&type<=8||original(type))&&slot>=0&&slot<slots(type),"文件或编号无效");
         require(!(remove&&upload)&&(!remove||type<MODEL||original(type))&&(!upload||type<=MODEL||original(type))&&(!original(type)||!replace),"不允许修改日志或移除模型");
         byte[] q=packet(upload?4:7,type,slot);
         if(upload){

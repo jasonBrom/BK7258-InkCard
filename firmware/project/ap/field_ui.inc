@@ -53,14 +53,7 @@ static void header(const char *title)
         }
         white(48,39,19,4);
     }
-    text_box(104,41,title,32,0,true,(s->quick_pages || s->direct==DIRECT_ON)?154:187);
-    if(s->quick_pages){
-        tab(265,26,29,28,5);
-        put(279,40,"速",22,1,false);
-    }else if(s->direct==DIRECT_ON){
-        tab(261,26,35,28,5);
-        put(278,40,"AP",22,1,false);
-    }
+    text_box(104,41,title,32,0,true,187);
     unsigned cv=(s->mv+5u)/10u;
     if(s->mv)snprintf(text,sizeof text,"%u.%02uV",cv/100,cv%100);
     else strcpy(text,"-- V");
@@ -95,7 +88,7 @@ static void footer(const char *hint)
     put(55,764,"中键",24,1,false);
     if(s->page!=VOICE_PAGE && s->page!=GAME_PAGE && s->view==ROOT && width(hint,24)<=128){
         text_box(101,764,hint,24,0,true,128);
-        text_box(455,764,s->quick_pages?"上长拨 关闭速刷":"长按  菜单",22,2,true,220);
+        text_box(455,764,"长按  菜单",22,2,true,220);
         return;
     }
     text_box(104,764,hint,24,0,true,211);
@@ -122,7 +115,7 @@ static void field_choice(int y,int h,unsigned i,const char *name,const char *inf
     char id[16];snprintf(id,sizeof id,"%02u",order+1);
     /* In a confirmed rapid session leave both glyphs and symbols in
      * place. Only a slim bracket, pointer and underline travel. */
-    bool outline=s->quick_pages && s->view!=FORGET;
+    bool outline=s->quick_pages && s->view!=FORGET && s->view!=FORGET_CLIENTS;
     if(s->view==DIRECTORY && i<DIRECTORY_COUNT){
         if(hi && outline){
             box(24,y-16,5,32);box(29,y-16,9,3);box(29,y+13,9,3);
@@ -151,13 +144,29 @@ static void field_choice(int y,int h,unsigned i,const char *name,const char *inf
             badge_rect(fb,92,y-7,22,14,black);badge_rect(fb,94,y-5,18,10,!black);
             badge_rect(fb,114,y-3,2,6,black);
             badge_rect(fb,96,y-3,6,6,black);badge_rect(fb,104,y-3,4,6,black);
-        }else symbol(92,y,i==DIR_HA?0:(i==DIR_OWNER || i==DIR_DIRECT)?5:i,!hi || outline);
+        }else if(i==DIR_KEYS || i==DIR_INFO || i==DIR_HA){
+            bool black=!hi || outline;
+            if(i==DIR_KEYS){
+                badge_rect(fb,92,y-7,22,14,black);badge_rect(fb,94,y-5,18,10,!black);
+                for(int j=0;j<3;j++)badge_rect(fb,96+6*j,y-2,2,4,black);
+            }else if(i==DIR_INFO){
+                for(int a=-11;a<=11;a++)for(int b=-11;b<=11;b++){
+                    int dot=a*a+b*b;
+                    if(dot>=75 && dot<=120)badge_pixel(fb,103+a,y+b,black);
+                }
+                badge_rect(fb,102,y-6,3,3,black);badge_rect(fb,102,y-1,3,7,black);
+            }else{
+                for(int j=-11;j<=11;j++)badge_rect(fb,103+j,y-11+abs(j)*4/5,1,3,black);
+                badge_rect(fb,95,y-4,2,12,black);badge_rect(fb,110,y-4,2,12,black);
+                badge_rect(fb,95,y+7,17,2,black);badge_rect(fb,102,y+1,3,6,black);
+            }
+        }else symbol(92,y,i,!hi || outline);
         pair_text(148,442,y,name,28,info,24,true);
         return;
     }
     /* Keep the label and value still. Darken the index and underline
      * the name only. Destructive decisions keep the full contrast row. */
-    if(s->view!=FORGET){
+    if(s->view!=FORGET && s->view!=FORGET_CLIENTS){
         if(hi){
             int w=width(name,28);
             if(w>168)w=168;

@@ -19,9 +19,9 @@
 #define COUNT(a) (sizeof(a)/sizeof((a)[0]))
 static uint8_t *fb;
 static const model_t *s;
-static const char *titles[]={"空气质量","我的相框","小智助手","电子书","气体识别","连接与设备"};
+static const char *titles[]={"空气质量","我的相框","小智助手","电子书","气体识别","连接设备"};
 static const char *labels[]={"环境背景","咖啡","茶叶","运行模型"};
-static const char *actions[]={"查看趋势","全屏欣赏","开始对话","进入阅读","采集与识别","管理连接"};
+static const char *actions[]={"查看趋势","全屏欣赏","开始对话","进入阅读","采集与识别","连接设备"};
 static void box(int x,int y,int w,int h){badge_rect(fb,x,y,w,h,true);}
 static void white(int x,int y,int w,int h){badge_rect(fb,x,y,w,h,false);}
 static void rule(int y){box(28,y,424,2);}
@@ -445,71 +445,63 @@ static void transcript(void)
     else if(s->note && !s->bridge) center(399,s->note,23);
     else if(pc && !s->bridge) center(399,"需要 TF 卡中的 VOICE.CFG",24);
     else if(v==VOICE_ERROR) center(399,pc?"请检查电脑转写服务":"请检查麦克风和识别器",26);
-    else center(399,pc?"自由说一段普通话":"试说 打开灯光",32);
-    if(pc) {
-        center(473,"启动电脑上的本地转写服务",24);
-        center(524,"最长约 20 秒，声音只发到电脑",24);
-    } else {
-        center(473,"小智小智 / 打开空调 / 回家模式",24);
-        center(524,"每次一句，只显示文字",24);
-    }
-    rule(587);
-    center(648,"绿灯亮后说话，再按中键结束",24);
-    hints(hint,"上下切换  长按返回");
+    else center(399,pc?"普通话":"小智小智",36);
+    if(pc)center(525,"最长 20 秒，音频只发到电脑",24);
+    else center(525,"只显示口令，不执行操作",24);
+    hints(hint,"长按返回");
 }
 
+#include "page_art.inc"
 #include "xz_page.inc"
 
 static void assistant(void)
 {
     header(titles[2]);
     unsigned options=voice_options();
-    const char *start=(options&ASSIST_PRESS)?"按中键，绿灯亮起后说话":"说“小智小智”或按中键";
     bool wifi=net_online();
     int v=s->voice;
     if(v==VOICE_DONE||v==VOICE_FOLLOW||v==VOICE_TEXT||v==VOICE_PLAYING||v==VOICE_THINKING||v==VOICE_ERROR){
         unsigned pages=voice_pages();
         if(pages){text_answer(pages,v);return;}
         if(v==VOICE_THINKING && !s->bridge){
-            signal_badge(247,2);center(444,chat_hint(voice_progress()),32);
-            center(544,"收到识别原文后在此显示",24);
+            companion(FACE_WAIT);center(529,chat_hint(voice_progress()),32);
             hints("长按返回","中键取消");return;
         }
     }
-    signal_badge(240,!wifi?1:v==VOICE_THINKING?2:v==VOICE_LISTENING?0:3);
-    const char *button=actions[2];
-    if(!wifi){
-        center(456,"网络未连接",38);center(529,"请通过手机配置 Wi-Fi",24);
+    if(wifi && (v==VOICE_READY || v==VOICE_IDLE || v==VOICE_MISS || v==VOICE_OFFLINE)){
+        wake_face(s->bridge || (options&ASSIST_PRESS));
+        return;
+    }
+    bool active=app_voice_active(v);
+    bool listening=v==VOICE_LISTENING || v==VOICE_FOLLOW;
+    companion(!wifi && !active?FACE_OFF:v==VOICE_ERROR || v==VOICE_QUIET?FACE_FAULT:
+              listening?FACE_HEAR:FACE_WAIT);
+    const char *button=listening?"结束录音":active?"取消":actions[2];
+    if(!wifi && !active){
+        center(535,"Wi-Fi 未连接",36);
         button="前往配网";
     } else if(v==VOICE_BIND) {
         char code[40]={0};voice_answer(code,sizeof code);
-        center(442,"在 xiaozhi.me 添加设备",27);
-        center(515,code,46);center(589,"绑定后按中键确认",24);
+        center(483,"在 xiaozhi.me 添加设备",27);
+        center(556,code,48);center(643,"绑定后按中键确认",24);
         button="检查绑定";
-    } else if(v==VOICE_READY) {
-        center(456,voice_speaker_enabled()?"小智已连接  有声":"小智已连接  静音",32);center(529,start,24);center(586,"绿灯时提问  停顿自动发送",24);
     } else if(v==VOICE_QUIET) {
-        center(456,"声音太轻或太短",32);button="再说一次";
+        center(535,"声音太轻或太短",32);button="再说一次";
     } else if(v==VOICE_DONE) {
         char reply[512]={0};
         voice_answer(reply,sizeof reply);reply[sizeof reply-1]=0;
-        if(reply[0])paragraph(424,reply);
-        else center(468,"回答已播放",36);
+        if(reply[0])paragraph(462,reply);
+        else center(535,"回答已播放",36);
         button="再问一句";
     } else if(v==VOICE_ERROR) {
-        char reason[96]={0};voice_answer(reason,sizeof reason);center(456,"语音连接失败",36);center(529,reason[0]?reason:"请检查网络和音频设备",24);
+        char reason[96]={0};voice_answer(reason,sizeof reason);
+        center(504,"语音连接失败",36);
+        center(579,reason[0]?reason:"请检查网络和音频设备",24);
         button="重试";
     } else {
-        center(456,s->bridge?"小智语音桥":voice_speaker_enabled()?"小智  语音和文字":"小智  文字回答",34);
-        center(529,s->bridge?"按下中键，绿灯亮起后说话":start,24);
-        center(590,s->bridge?"再按发送，蓝灯亮时可中止":(options&(ASSIST_PRESS|ASSIST_LIGHT))?"绿灯时提问  停顿自动发送":"响一声后提问  停顿自动发送",24);
+        center(535,listening?"正在听":v==VOICE_PLAYING?"正在播放":
+               v==VOICE_STARTING?"连接中":"正在思考",36);
     }
-    if(!s->bridge&&wifi&&(v==VOICE_READY||v==VOICE_IDLE||v==VOICE_QUIET))
-        center(638,voice_speaker_enabled()?"向上长拨  关闭播报":"向上长拨  开启播报",24);
-    if(!s->bridge && wifi && (v==VOICE_READY || v==VOICE_IDLE))
-        center(385,voice_options_fault()?"设置异常，请到小智设置重新保存":
-                options&ASSIST_PRIVATE?"本机数据共享已关闭":"可询问本机温湿度和空气质量",24);
-    if(v!=VOICE_DONE)center(684,"向下长拨  语音转文字",24);
     footer(button);
 }
 static void prose_row(int y,const char *line,book_style_t style)
@@ -672,7 +664,7 @@ static void enose(void)
             field_choice(362+i*72,60,i,labels[i],t);
         }
         center(658,"采集会暂停空气监测",24);
-        hints("上下选择  按下确认","长按返回");
+        hints("中键确认","长按返回");
     }else if(s->view==ROOT){
         const odor_view_t *o=&visible_air()->odor;
         const od_panel_t *detection=&visible_air()->study;
@@ -680,9 +672,8 @@ static void enose(void)
             int state=od_notice(detection);
             eyebrow(138,"气味变化","相对背景");
             center(220,od_notice_label(detection),36);
-            center(284,state==OP_CLIMATE?"环境变化中，暂缓判断":
-                state==OP_FAST||state==OP_SLOW||state==OP_SHIFT?"检测到变化，来源未知":
-                state==OP_LEARN||state==OP_WAIT?"等待新的空气样本":"根据温湿度补偿后的气阻判断",22);
+            if(state==OP_CLIMATE)center(284,"温湿度波动",24);
+            else if(state==OP_LEARN || state==OP_WAIT)center(284,"等待样本",24);
             rule(338);
             pair_text(28,452,367,"检测状态",24,"降幅 / 门槛    次数",24,true);
             od_line(415,"快速",detection->fast,detection->fast_events);
@@ -693,11 +684,9 @@ static void enose(void)
         center(238,name,40);
         if(held_reading())strcpy(t,"散热中 · 上次读数");
         else if(o->state==ODOR_LEARN)snprintf(t,sizeof t,"已学习 %u %%",o->learning);
-        else if(o->state==ODOR_WAIT)strcpy(t,"等待新的空气样本");
-        else if(o->state==ODOR_CLIMATE)strcpy(t,"环境变化中，暂缓判断");
-        else if(o->state==ODOR_DROP || o->state==ODOR_UP)strcpy(t,"检测到变化，来源未知");
-        else strcpy(t,"根据温湿度补偿后的气阻判断");
-        center(313,t,24);
+        else if(o->state==ODOR_CLIMATE)strcpy(t,"暂停判断");
+        else *t=0;
+        if(*t)center(313,t,24);
         box(42,407,396,2);
         for(int j=-3;j<=3;j++)box(239+60*j,395,2,j?26:38);
         int d=o->limit?o->delta*92/o->limit:0;
@@ -713,7 +702,7 @@ static void enose(void)
         else strcpy(t,recent?"未判定":s->air_only?"手动扫描":"待扫描");
         pair_text(28,452,558,"硫化氢参考匹配",24,t,28,true);
         if(s->sulfur_auto)strcpy(t,"更新中");
-        else if(!recent)strcpy(t,s->air_only?"中键进入识别":"自动轮测");
+        else if(!recent)strcpy(t,s->air_only?"":"自动轮测");
         else{
             unsigned age=(uint32_t)(s->now-s->sulfur_at)/60000u;
             if(age)snprintf(t,sizeof t,"%u 分钟前",age);
@@ -748,7 +737,6 @@ static void enose(void)
 }
 static const char *wifi_name(void)
 {
-    if(s->direct==DIRECT_ON)return "临时直连";
     if(net_online())return "已联网";
     if(s->net==NET_JOINING)return "连接中";
     if(s->net==NET_ERROR)return "连接失败";
@@ -760,51 +748,41 @@ static const char *wifi_name(void)
 #include "tag_view.inc"
 static void connection(void)
 {
-    static const char *group[]={"连接手机","Wi-Fi 配网","NFC 标签","设备状态","忘记网络"};
     static const char *steps[]={"未开启配对","等待手机连接","核对配对码","手机已授权","正在连接网络","已连接 Wi-Fi","连接失败"};
     char t[64];
-    if(s->view==ROOT){
+    if(s->view==ROOT || s->view==SETTINGS){
         hub();
-    } else if(s->view==SETTINGS){
-        header("管理连接");eyebrow(143,"手机与设备","BLE  /  Wi-Fi");
-        for(unsigned i=0;i<5;i++)choice(230+i*91,i,group[i],i==0?"BLE":i==1?wifi_name():i==2?"NDEF":i==3?"电源与自测":"断开并清除");
-        hints(s->note?s->note:"上下选择  按下确认","长按返回");
     } else if(s->view==FORGET || s->view==FORGET_RESULT){
         header("忘记网络");
         if(s->view==FORGET) {
             center(211,"清除保存的 Wi-Fi？",32);
             center(302,"断开后需要重新配网",24);
-            if(s->home_ready)center(365,"同时移除 Wi-Fi 上报配对",24);
             choice(448,0,"保留网络","返回");
             choice(546,1,"确认忘记","清除");
-            hints("上下选择  按下确认","长按返回");
+            hints("中键确认","长按取消");
         } else {
             center(349,s->forgot==2?"已忘记网络":s->forgot==3?"设置保存失败":"正在断开",36);
             if(s->forgot==3)center(442,"重启后可能连接原网络",24);
             hints("按下返回列表","长按返回");
         }
     } else if(s->view==PAIR){
-        header("手机配网");
+        header("Wi-Fi 配网");
         center(170,steps[s->net],36);
         if(s->net==NET_CONFIRM) {
             snprintf(t,sizeof t,"%06u",s->code);
             number(42,307,t,103);rule(427);
-            center(496,"请核对手机与设备上的数字",24);
-            center(558,"完全一致时按下中键授权",24);
-            center(620,"不一致请长按退出",24);
-            hints("按下确认","长按拒绝");
+            center(510,"两端数字一致再确认",24);
+            hints("中键配对","长按拒绝");
         } else {
             center(309,"InkCard",56);rule(421);
             bool linked=net_app_linked();
-            center(493,linked?"本次授权仅在连接期间有效":"请在手机页面选择 InkCard",24);
-            center(559,linked?"在手机查看数据或提交网络":"按提示核对双方的六位码",24);
-            center(633,wifi_name(),24);
-            hints(linked?"按下断开":net_pair_active()?"等待手机操作":"按下重新配对","长按返回");
+            center(521,wifi_name(),26);
+            hints(linked?"中键断开":net_pair_active()?"":"重新配对","长按返回");
         }
     } else if(s->view==TAG || s->view==TAG_DETAIL || s->view==TAG_WRITE || s->view==TAG_RESULT){
         tag_show();
     } else if(s->view==DEVICE){
-        header("设备状态");
+        header("设备信息");
         uint8_t mac[6];
         if(net_mac(mac))snprintf(t,sizeof t,"%02X:%02X:%02X:%02X:%02X:%02X",mac[0],mac[1],mac[2],mac[3],mac[4],mac[5]);
         else strcpy(t,"未读取");
@@ -814,8 +792,8 @@ static void connection(void)
         row(357,"3.3 V 电源",s->status&4?"正常":"未就绪");
         row(433,"TF 卡",!(s->status&8)?"未插卡":card_no_reply()?"卡未响应":s->tf==0?"日志正常":s->tf<0?"待写入":"写入异常");
         row(509,"小智助手",s->bridge?"语音桥":"官网直连");
-        row(585,s->player_ip[0]?"点歌地址":"无线网络",s->player_ip[0]?s->player_ip:wifi_name());
-        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.31",24,true);
+        row(585,s->player_ip[0]?"IP 地址":"Wi-Fi",s->player_ip[0]?s->player_ip:wifi_name());
+        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.1.3",24,true);
         hints("按下查看六轴","下拨测麦克风");
     } else if(s->view==MIC_CHECK){
         const mic_meter_t *m=&s->meter;
@@ -846,7 +824,6 @@ static void connection(void)
         hints("按下重测","长按返回");
     }
 }
-#include "speed_dialog.inc"
 #include "module_view.inc"
 #include "boot.inc"
 #include "pc_view.inc"
@@ -856,19 +833,12 @@ static void connection(void)
  * therefore never leaves menu text behind the book artwork. */
 static void gray_chooser(void)
 {
-    static const char *const names[]={"16 灰快显","16 灰打底","平滑四灰","纯四灰","柔和黑白","纯黑白"};
-    bool once=s->focus<GOPT_SMOOTH;
+    static const char *const names[]={"16 灰快显","16 灰打底"};
     bool book=s->page==BOOK_PAGE;
-    header(book?"封面显示":"实验灰阶");
-    if(once){
-        center(100,"16 灰非原厂波形，可能残影或伤屏",24);
-        center(130,s->note?s->note:s->focus==GOPT_BASE?
-               "先显示黑白底图，常温接 USB":"常温短时试用，保持 USB 连接",22);
-    }else{
-        static const char *const hints4[]={"保留细节，有少量网点","不加网点，层次较少",
-                                           "照片与插画","线条和文字"};
-        eyebrow(113,"封面留白",s->focus<GOPT_COUNT?hints4[s->focus-GOPT_SMOOTH]:"");
-    }
+    header("实验灰阶");
+    center(100,"非原厂波形，可能残影或伤屏",24);
+    center(130,s->note?s->note:s->focus==GOPT_BASE?
+           "黑白打底，常温接 USB":"常温短时试用，保持 USB 连接",22);
     /* The chooser itself is the last exposure before the still. Avoid
      * leaving a second, high-contrast halftone of the same artwork.
      * Reserve the entire 384x400 / 282x260 destination for paper white. */
@@ -879,12 +849,8 @@ static void gray_chooser(void)
     }else if(book){
         corners(86,151,308,272,10);
     }
-    if(book){
-        const char *const mark[]={"封","面","留","白"};
-        for(int i=0;i<4;i++)put(s->gc16_shelf?448:425,(s->gc16_shelf?302:236)+i*34,mark[i],22,1,true);
-    }
     int first=s->gc16_shelf?590:book?485:277;
-    unsigned n=s->gc16_shelf?GOPT_COUNT:GOPT_SMOOTH;
+    unsigned n=GOPT_COUNT;
     for(unsigned j=0;j<n;j++){
         int x=26+220*(int)(j%2),y=first+53*(int)(j/2);
         if(j==s->focus){
@@ -893,12 +859,7 @@ static void gray_chooser(void)
         }
         put(x+30,y,names[j],28,0,true);
     }
-    if(!s->gc16_shelf){
-        rule(book?532:326);
-        center(book?585:399,s->focus==GOPT_BASE?"先显示同一张图的黑白版":"直接显示，不单独清屏",24);
-        center(book?646:455,"只显示一次，不改变日常设置",24);
-    }
-    hints(s->note?"上下选择":once?"中键 同意试一次":"中键 确认","长按取消");
+    hints(s->note?"":"中键试一次","长按取消");
 }
 void ui_render(uint8_t *frame,const model_t *m)
 {
@@ -909,7 +870,7 @@ void ui_render(uint8_t *frame,const model_t *m)
         header("麦克风频谱");
         signal_badge(238,2);
         center(434,"正在检测 MIC1",32);
-        paragraph(520,"请在网页查看实时频谱\n\n只传输频段强度和电平\n不保存录音");
+        center(530,"只传频谱和电平，不保存录音",24);
         hints("按任意键停止","USB 已连接");
         return;
     }
@@ -918,17 +879,16 @@ void ui_render(uint8_t *frame,const model_t *m)
         signal_badge(238,s->music==1?2:0);
         center(440,s->music==1?"正在缓冲":"正在播放",32);
         paragraph(516,s->now_playing);
-        hints("按任意键停止","网页可调音量");
+        hints("按任意键停止","");
         return;
     }
     if(s->view==TRIM_LIST || s->view==TRIM_EDIT || s->view==TRIM_COMPARE || s->view==TRIM_CONFIRM){trim_view();return;}
     if(s->view==ALT_VIEW || s->view==ALT_MENU || s->view==ALT_EDIT){height_view();return;}
     if(s->view==PC_VIEW){pc_view();return;}
-    if(s->view==REMOTE_CONFIRM){launcher();return;}
+    if(s->view==REMOTE_CONFIRM || s->view==OWNER_REQUEST || s->view==FORGET_CLIENTS){launcher();return;}
     if(s->view==DIRECTORY){directory();return;}
     if(s->view==ASSIST_PREFS){assistant_options();return;}
-    if(s->view==DISPLAY_OPTIONS || s->view==KEY_GUIDE || s->view==PURGE_PROMPT){display_options();return;}
-    if(s->view==SPEED_PROMPT){speed_dialog();return;}
+    if(s->view==DISPLAY_OPTIONS || s->view==KEY_OPTIONS || s->view==PURGE_PROMPT){display_options();return;}
     if(s->view==GRAY_PROMPT){gray_chooser();return;}
     switch(s->page){
     case HUB_PAGE: launcher();break;

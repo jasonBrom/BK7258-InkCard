@@ -30,7 +30,7 @@ final class Session implements AutoCloseable {
     }
     String begin() throws Exception {
         check();
-        if(Reading.phase(port.read(1))!=1)throw new IOException("请重新打开卡片的连接手机页面。");
+        if(Reading.phase(port.read(1))!=1)throw new IOException("请重新打开卡片的「Wi-Fi 配网」页面。");
         write(1,pairing.point());
         int phase=1;
         for(int i=0;i<50&&phase==1;i++){

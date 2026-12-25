@@ -125,7 +125,7 @@ static void book_contents_view(void)
         book_section(s->focus-1u,line);
         box(24,656,432,1);
         text_box(28,688,line,24,0,true,424);
-    }else center(685,book_partial_index()?"目录未收全，可直接定位页码":"上下选择章节，长拨跨六项",24);
+    }else if(book_partial_index())center(685,"目录不全，可按页码定位",24);
     hints("长拨跨六项  按下定位","长按返回");
 }
 static void book_seek_view(void)
@@ -204,7 +204,6 @@ static void book_style_view(void)
     snprintf(t,sizeof t,"%u px",st.size);field_choice(391,62,0,"字号",t);
     snprintf(t,sizeof t,"%u px",st.space);field_choice(480,62,1,"行间留白",t);
     snprintf(t,sizeof t,"%u px",st.margin);field_choice(569,62,2,"左右边距",t);
-    center(673,s->focus==2?"按下应用，按书保存":"上下调整，按下进入下一项",24);
     hints(s->focus==2?"中键应用":"中键下一项","长按取消");
 }
 static void book_info_view(void)
@@ -222,15 +221,7 @@ static void book_info_view(void)
     if(book_parts()>1)snprintf(t,sizeof t,"%u / %u",book_part(),book_parts());
     else snprintf(t,sizeof t,"%u KiB",(b->bytes+1023u)/1024u);
     pair_text(28,452,680,book_parts()>1?"文件分段":"文件大小",24,t,24,true);
-    if(b->tone){
-        static const char *const states[]={"上下切换 · 柔和","上下切换 · 纯黑白",
-                                           "上下切换 · 纯四灰","上下切换 · 平滑四灰"};
-        hints(s->gray_fault?"灰阶暂不可用":
-              (s->gc16_request || s->cover_mode>=COVER_PURE) && (!gray_target || !gray_target->painted)?
-              "本次黑白显示":s->gc16_request?(s->gc16_base?"16 灰 · 黑白打底":"16 灰快显"):states[s->cover_mode],
-              s->gray_fault || s->gc16_request?"中键阅读":"下长拨试 16 灰");
-    }
-    else hints("按下继续阅读","长按返回");
+    hints("继续阅读","长按返回");
 }
 static void book_links_view(void)
 {
@@ -258,7 +249,7 @@ static void book_options_view(const char *pages)
     char info[60];unsigned i=0;
     header("阅读工具");
     eyebrow(114,book_name(),pages);
-    unsigned count=7u+!!book_sections()+!!book_links();
+    unsigned count=6u+!!book_sections()+!!book_links();
     int step=500/(int)count;
 #define OPTION(name,detail) do {field_choice(162+(int)i*step,step-6,i,name,detail);++i;}while(0)
     snprintf(info,sizeof info,"%u px",book_style().size);
@@ -274,7 +265,6 @@ static void book_options_view(const char *pages)
         OPTION(book_parts()>1?"本段目录":"章节目录",info);
     }
     OPTION(book_parts()>1?"分段与页码":"指定页码","定位");
-    OPTION(s->quick_pages?"恢复标准刷新":"短时速刷",s->quick_pages?"关闭":"需确认");
     OPTION("返回书架","退出");
     OPTION("书籍信息",book_list_kind(book_choice()));
 #undef OPTION
@@ -282,7 +272,5 @@ static void book_options_view(const char *pages)
     else if(book_parts()>1){
         snprintf(info,sizeof info,"分段 %u / %u",book_part(),book_parts());
         center(676,info,24);
-    }else if(book_links())center(676,book_from_publisher()?"阅读时长拨跨原书章节":"阅读时长拨跳到分页处",24);
-    else center(676,book_sections()?"阅读时长拨可跨章节":"阅读时长拨可翻十页",24);
-    hints("上下选择  按下确认","长按返回");
+    }
 }

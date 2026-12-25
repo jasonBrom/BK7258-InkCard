@@ -129,19 +129,13 @@ static void pc_wait(bool offline)
     for(int j=0;j<2;j++){box(246+j*59,234,12,4);}
     pc_bluetooth(282,236);
     center(429,offline?"连接已中断":"等待电脑连接",36);
-    center(493,offline?"请重新运行电脑端程序":"请保持本页开启",24);
-    rule(563);
-    put(28,607,"01",24,0,true);left(88,607,"首次使用请在设备管理中配对");
-    put(28,663,"02",24,0,true);left(88,663,"电脑运行 InkMeter.exe");
+    center(508,"InkMeter.exe",28);
 }
 static void pc_view(void)
 {
     const pc_panel_t *p=&s->pc;
     header("电脑副屏");
-    if(!p->live && direct_running(s->direct)){
-        center(356,"请先退出临时直连",32);
-        center(425,"再打开电脑副屏",24);
-    }else if(!p->live)pc_wait(p->disconnected);
+    if(!p->live)pc_wait(p->disconnected);
     else{
         const uint16_t *g=p->data.gauge;
         pc_dial(128,"CPU",g[PC_CPU],g[PC_CPU_TEMP]);

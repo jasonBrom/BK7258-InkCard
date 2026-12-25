@@ -207,7 +207,7 @@ public final class TapActivity extends Activity {
     private String value(){return kind==TagFlow.TEXT?memo:kind==TagFlow.URL?url:TagFlow.CONNECT;}
     private void editor(){
         add("制作标签",25,FG,18);
-        tabs(new String[]{"文字","HTTPS","伴侣入口"},kind-1,i->{kind=i+1;notice="";overwrite=false;home();},12);
+        tabs(new String[]{"文字","HTTPS","碰一碰"},kind-1,i->{kind=i+1;notice="";overwrite=false;home();},12);
         EditText edit=new EditText(this);quiet(edit);
         if(kind!=TagFlow.LINK){
             edit.setTypeface(face);edit.setTextSize(17);edit.setTextColor(FG);edit.setHintTextColor(DIM);
@@ -221,7 +221,7 @@ public final class TapActivity extends Activity {
             edit.setBackground(fill(WHITE,GRAY));edit.setGravity(Gravity.TOP|Gravity.START);
             edit.setPadding(dp(14),dp(14),dp(14),dp(14));edit.setMinLines(3);edit.setMaxLines(6);
             insert(body,edit,12);
-        }else panel("打开 InkCard 安卓伴侣",TagFlow.CONNECT);
+        }else panel("打开山岚",TagFlow.CONNECT);
         TextView bytes=add("",13,DIM,9);
         TextView help=add("",14,DIM,9);
         TextView export=ghost("导出 NFC.TXT",this::save);
@@ -238,7 +238,7 @@ public final class TapActivity extends Activity {
             try{
                 TagFlow.Draft d=TagFlow.draft(kind,value());
                 bytes.setText(String.format(Locale.ROOT,"内容 %d B    /    NDEF %d B",d.bytes,d.message.length));
-                help.setText(kind==TagFlow.LINK?"仅打开已安装的 InkCard 安卓伴侣。配对仍需在卡片上确认。":
+                help.setText(kind==TagFlow.LINK?"打开山岚，首次配对需在卡片上确认。":
                     d.tf?"可导出至 TF 卡根目录，再在山岚卡片上确认写入。":"此内容仅支持手机直接写入，需检查标签容量。");
                 help.setTextColor(DIM);enabled(export,d.tf && !saving);
                 enabled(probe,owner && (demo || radio.available()) && !saving);
@@ -268,7 +268,7 @@ public final class TapActivity extends Activity {
         section("01","写入自己的标签","在写卡页编辑内容。第一次贴近只检查原内容和容量。移开手机，核对两份内容，确认后在 30 秒内再次贴近同一标签。");
         section("02","让卡片显示内容","手机写入山岚卡片后，移开手机。在卡片上进入「功能 → NFC 标签」，选择「重读并查看」。");
         section("03","不用手机感应也能制作文件","在写卡页导出 NFC.TXT，放入 TF 卡根目录。卡片进入「NFC 标签」后选择「写入 NFC.TXT」，按屏幕提示操作。");
-        section("04","识别范围","山岚是双接口标签。读写其他标签需要手机。本工具支持单条文字、HTTPS 网址和伴侣入口，不格式化、不锁卡。");
+        section("04","支持的内容","一条文字、HTTPS 网址或碰一碰入口。写入会替换原内容。");
         section("05","数据留在本机","读写标签在本地进行。两次感应时临时比对标识和内容，不保存卡号或操作历史。导出的文件会保存在你选定的位置。");
         section("06","关于","山岚随行 4.0    /    NFC 标签工具");
     }
@@ -329,7 +329,7 @@ public final class TapActivity extends Activity {
         panel(head,shown.text);
         add((snapshot.writable?"标签可写":"只读标签")+"    ·    容量 "+snapshot.room+" B",14,DIM,13);
         if(shown.kind==TagFlow.LINK)
-            add("该入口用于已安装的 InkCard 伴侣。配网仍需设备端确认。",14,DIM,10);
+            add("用山岚打开连接页，首次配对需在卡片上确认。",14,DIM,10);
         else if(shown.kind==TagFlow.TEXT && shown.text.contains("°C") && shown.text.contains("IAQ "))
             add("这是标签中保存的快照，不能反映当前读数。",14,DIM,10);
         if(!written && (shown.kind==TagFlow.TEXT || shown.kind==TagFlow.LINK ||

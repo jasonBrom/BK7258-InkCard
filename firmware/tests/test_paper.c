@@ -21,11 +21,11 @@ int bk_spi_write_bytes_async(spi_id_t id,const void *v,uint32_t n)
     if(dry_run){
         if(++operations==fail_at)return -1;
         if(!dc && data[0]==0x20){
-            assert(mode==0xf7 && steps<3 && !x0 && !y0 && x1==799 && y1==479);
+            assert(mode==0xf7 && steps<7 && !x0 && !y0 && x1==799 && y1==479);
             assert(ram_x==0 && ram_y==0 && ready_axes==3);
-            if(steps<2){
+            if(steps<6){
                 for(unsigned j=0;j<sizeof ram;j++)
-                    assert(((uint8_t *)ram)[j]==(steps?255:0));
+                    assert(((uint8_t *)ram)[j]==((steps&1)?255:0));
             }
             steps++;
         }
@@ -34,38 +34,74 @@ int bk_spi_write_bytes_async(spi_id_t id,const void *v,uint32_t n)
 }
 #include "display.c"
 
+#include "panel_cycle.h"
+static unsigned first_cost;
 static bool scrub(unsigned stop)
 {
     unsigned before=activations;
+    static uint8_t target[sizeof fb];
+    memcpy(target,fb,sizeof fb);
     operations=steps=0;fail_at=stop;dry_run=true;
-    bool ok=epd_present_poll(fb,EPD_PURGE|EPD_CLEAN,poll_watch);
+    bool ok=true;
+    paper_cycle_t run={0};
+    paper_begin(&run,usb);
+    for(unsigned n=0;n<6;n++){
+        paper_step_t current=paper_step(&run,tick,true,!board_level(PIN_USB_PRESENT_N));
+        if(current==PAPER_ABORT){ok=false;break;}
+        assert(current==PAPER_DRAW && paper_color(&run)==((n&1)?255:0));
+        memset(fb,paper_color(&run),sizeof fb);
+        if(!epd_present_poll(fb,EPD_CLEAN,poll_watch)){ok=false;break;}
+        if(!n && !stop)first_cost=operations;
+        assert(epd_last_full() && !epd_last_rapid());
+        compare();
+        paper_ended(&run,tick);
+        /* Hold each new image starting after BUSY, including final white. */
+        assert(paper_wait(&run,tick)==3000u);
+        tick+=2999;
+        assert(paper_step(&run,tick,true,usb)==PAPER_WAIT && paper_wait(&run,tick)==1);
+        tick++;
+    }
+    memcpy(fb,target,sizeof fb);
+    if(ok){
+        assert(paper_step(&run,tick,true,usb)==PAPER_DONE && !run.active);
+        assert(paper_step(&run,tick,true,usb)==PAPER_OFF);
+        ok=epd_present_poll(fb,EPD_CLEAN,poll_watch);
+    }
     dry_run=false;
     assert(!wait_hook && !repair.armed && !power && !active && !base_pending);
     assert(!busy_bytes && !wrong_origin && !no_arm && activations==before+steps);
     if(ok){
-        assert(steps==3 && epd_last_full() && !epd_last_rapid());
+        assert(steps==7 && epd_last_full() && !epd_last_rapid());
         compare();
-    }else assert(!synced && !epd_last_full());
+    }
     return ok;
 }
 static void clean_tests(void)
 {
     no_cache=false;simulate_busy=33;
     for(unsigned i=0;i<sizeof fb;i++)fb[i]=(uint8_t)(i*39u+i/71u);
-    assert(!epd_present(fb,EPD_PURGE));
-    assert(!epd_present(fb,EPD_PURGE|EPD_RAPID|EPD_CLEAN));
-    assert(!epd_present(fb,EPD_PURGE|EPD_PHOTO_FULL|EPD_CLEAN));
-    assert(!activations);
+    paper_cycle_t c={0};
+    assert(paper_step(&c,tick,true,true)==PAPER_OFF);
+    for(unsigned i=0;i<6;i++){
+        paper_begin(&c,true);
+        c.shown=i;paper_ended(&c,UINT32_MAX-1980u);
+        assert(paper_step(&c,1018u,true,true)==PAPER_WAIT);
+        c.cancel=true;
+        assert(paper_step(&c,1019u,true,true)==PAPER_ABORT && !c.active);
+        paper_begin(&c,false);assert(paper_step(&c,0,false,false)==PAPER_ABORT);
+    }
     for(unsigned n=0;n<4;n++){
         usb=!!(n&1);swap=delayed=!!(n&2);
         assert(scrub(0));
         unsigned prev=activations;
-        assert(epd_present(fb,EPD_DWELL) && activations==prev);
+        assert(epd_present(fb,EPD_USER_FULL) && activations==prev);
+        fb[310]^=0x04;assert(epd_present(fb,EPD_USER_FULL) && epd_last_full());
+        assert(activations==prev+1);compare();
         fb[313]^=0x04;check(0xff);
     }
     usb=true;swap=delayed=false;
     assert(scrub(0));
-    unsigned count=operations-2; /* last two are sleep after display */
+    unsigned count=first_cost-2;
     for(unsigned j=1;j<=count;j++){
         assert(!scrub(j) && operations==j);
         if(j==1 || j%29==0 || j==count)check(0xf7);
@@ -75,12 +111,11 @@ static void clean_tests(void)
     skip_busy=false;simulate_busy=31;check(0xf7);
     disconnect_after=1;
     assert(!scrub(0) && steps==1);
-    disconnect_after=0;check(0xf7);
-    /* No scratch plane is required, even without a retention buffer. */
+    disconnect_after=0;
     no_cache=true;shown=NULL;synced=false;
     assert(scrub(0) && !synced);
     no_cache=false;check(0xf7);
-    printf("PASS confirmed factory black, white, restore; %u failing SPI positions, USB loss and no cache\n",count);
+    printf("PASS three factory black/white pairs, 6 holds x 3000 ms, restore, %u SPI faults, USB loss, no cache and full-on-change\n",count);
 }
 
 static void expectation(bool full,unsigned extra)

@@ -1,5 +1,8 @@
 package dev.inkcard.link;
 
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
 import android.text.InputType;
 import android.widget.*;
 import java.io.IOException;
@@ -17,8 +20,17 @@ final class Laboratory {
     final String[] states={"尚未运行","识别中","已识别","没有可用模型","文件格式不符","模型配置错误","加热曲线不匹配",
         "传感器异常","有效数据不足","未知气味","电量不足","已取消","采集完成"};
     Laboratory(ManagerActivity activity){a=activity;}
+    private void guides(){
+        final String base="https://www.bosch-sensortec.com/software/bme/docs/";
+        final String[] urls={"https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/lab.md",
+            base+"overview/getting-started.html",base+"process-steps/record-data.html"};
+        a.choices("采集与训练",new String[]{"山岚训练教程","博世咖啡实验","博世采集指南"},i->{
+            try{a.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(urls[i])));}
+            catch(ActivityNotFoundException | SecurityException e){a.alert("请用浏览器打开",urls[i]);}
+        });
+    }
     void show(){
-        a.headingPage("气体实验","LAB  /  04");
+        a.headingPage("气体实验室","LAB  /  04");
         LinearLayout state=a.panel(14);a.title(state,"采集任务","BME690");
         TextView current=a.label(state,"",11);
         TextView stop=a.action("停止任务",WHITE,RUST,this::stop);state.addView(stop,a.fill(10));
@@ -34,9 +46,10 @@ final class Laboratory {
         a.row(form,"重复次数",repeat+" 次",()->integer("重复次数",repeat,48,n->repeat=n));
         int batches=repeat*(profile==3?2:1);
         a.label(form,batches+" 批    /    "+(goal==200?(30*batches)+" 分钟":goal*batches+" 个有效周期")+"，另计恢复和补采时间。",8);
-        TextView start=a.btn(form,"下发至卡片",true,this::start);
+        TextView start=a.btn(form,"交给卡片采集",true,this::start);
+        a.row(form,"采集与训练","山岚 / 博世",this::guides);
         LinearLayout fetch=a.panel(12);a.title(fetch,"导出采集数据","CSV");
-        a.label(fetch,"输入任务号和批次。适用于已结束的批次，数据可导入电脑端实验室。",10);
+        a.label(fetch,"按任务号下载，导出的 CSV 可在电脑端训练。",10);
         EditText id=a.field(fetch,"任务号，如 J0000001",a.job==null||a.job.id==0?"":Capture.id(a.job.id),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS,8);
         EditText batch=a.field(fetch,"批次，从 1 开始","1",InputType.TYPE_CLASS_NUMBER,2);
         a.btn(fetch,"下载并校验批次",false,()->download(id.getText().toString(),batch.getText().toString()));
@@ -47,17 +60,17 @@ final class Laboratory {
             a.confirm("开始气体识别","将暂停空气采样，完成后需要散热。此轮不用于训练。","开始",()->a.command(17,0));
         });
         a.both(inference,"导出 TF 模型",()->a.library.download(MODEL,0,false),"导入模型",()->a.library.chooseRaw(MODEL,0));
-        a.label(inference,"使用 ICM3 或 ICL1 模型包。训练和打包可在电脑端完成。仅有内置模型时，TF 中可能没有可导出的文件。",12);
+        a.label(inference,"支持 ICM3 和 ICL1。更换前先导出 TF 卡上的模型。",12);
         a.refresh(()->{
             Capture.State s=a.job;
-            current.setText(a.simulated?"尚未连接设备。可先设置采集参数。":a.stale?"连接中断，请重连核对任务":s==null?"正在读取任务…":s.info()
+            current.setText(a.simulated?"连接前可先选采集参数。":a.stale?"连接中断，请重连核对任务":s==null?"正在读取任务…":s.info()
                 +(s.tf?"":"\n未检测到 TF 卡")+(s.reason==0&&s.ready&&!s.running()?"\n就绪":""));
             stop.setVisibility(s!=null&&s.running()?android.view.View.VISIBLE:android.view.View.GONE);
             a.enable(start,!a.stale&&(s==null||!s.running()));
             if(!id.hasFocus()&&id.getText().length()==0&&s!=null&&s.id>0)id.setText(Capture.id(s.id));
             byte[] b=a.state.raw;
             int k=u(b,132);String label=string(b,144,32);
-            outcome.setText(a.simulated?"连接后可查看卡片最近一次识别结果。":
+            outcome.setText(a.simulated?"等待连接":
                 (k<states.length?states[k]:"状态未知")+(k==2&&!label.isEmpty()?"    "+label:"")
                 +(get(b,136)==0?"":fmt("\n模型 %08X    记录 %d 轮",get(b,136),u(b,176)))+(a.stale?"    已离线":""));
         });

@@ -61,7 +61,7 @@ export function useStorage(){
       try{
         for(const {t,i=0,bytes} of data){
           const overwrite=overwriteNames.includes(fileName(t,i))
-          check(overwrite===occupied(list,t,i),'目标槽位已变化')
+          check(overwrite===occupied(list,t,i),'保存位置有变化')
           await dev.transfer(t,i,bytes,x=>p(ok+x,total),s,overwrite)
           ok+=bytes.length
         }

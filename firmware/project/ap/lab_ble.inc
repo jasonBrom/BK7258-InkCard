@@ -77,8 +77,8 @@ bool net_lab_window(void){
 bool net_lab_open(void){
     if(!ready)return false;
     rtos_lock_mutex(&guard);
-    if(!state.phase && state.conn==NONE){
-        close_session();state.phase=NET_LAB;state.error=0;
+    if((!state.phase || state.phase==NET_LAB) && state.conn==NONE){
+        if(!state.phase){close_session();state.phase=NET_LAB;state.error=0;}
         state.deadline=rtos_get_time()+PAIR_MS;
     }
     bool ok=state.phase==NET_LAB;

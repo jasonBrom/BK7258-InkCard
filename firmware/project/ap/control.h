@@ -14,6 +14,8 @@ void control_spool_drop(const char *tmp,uint32_t epoch);
 void control_init(void);
 void control_request(uint8_t data[192],unsigned peer,bool wired);
 bool control_tick(model_t *m,bool idle,bool *redraw);
+bool control_legacy_allowed(void);
+bool panel_store(model_t *m);
 bool control_peer(unsigned index,uint8_t public_key[65]);
 bool control_pairing(void);
 void control_register(uint8_t data[192],const uint8_t public_key[65],uint32_t code);

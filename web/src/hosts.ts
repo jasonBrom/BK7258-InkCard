@@ -1,14 +1,14 @@
 import type { HostInfo } from './desktop'
 import type { Air } from './protocol'
 
-export const directIP='192.168.58.1'
+const retiredAddress='192.168.58.1'
 type Cache=Pick<Storage,'getItem'|'setItem'>
 type History={last:Pick<HostInfo,'method'|'slot'>|null,lan:string}
 
 // Match the Windows dialer's private IPv4 policy. A hotspot address must
 // never become the default on the user's next visit to their home network.
 function routerIP(value:unknown):string {
-  if(typeof value!=='string'||value.length>15||value===directIP)return ''
+  if(typeof value!=='string'||value.length>15||value===retiredAddress)return ''
   const parts=value.split('.')
   if(parts.length!==4||parts.some(s=>!/^(0|[1-9]\d{0,2})$/.test(s)||Number(s)>255))return ''
   const [a,b]=parts.map(Number)

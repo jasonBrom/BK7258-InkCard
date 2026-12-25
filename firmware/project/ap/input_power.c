@@ -67,11 +67,20 @@ static void gpio_irq(gpio_id_t pin)
     rtos_set_semaphore(&wake);
 }
 
+/* Change the physical wheel only. Navigation requested over the wire
+ * and a two-second centre hold always keep their original meaning. */
+static uint32_t wheel_config=800u;
+void controls_profile(bool reverse,unsigned hold_ms)
+{
+    __atomic_store_n(&wheel_config,hold_ms | (reverse?0x10000u:0u),__ATOMIC_RELEASE);
+}
 static button_t wheel_action(unsigned pin,uint32_t duration)
 {
-    if(pin==PIN_RIGHT)return duration>=800 ? KEY_SOUND : KEY_PREV; /* up */
-    if(pin==PIN_LEFT)return duration>=800 ? KEY_AUTO : KEY_NEXT;  /* down */
-    return duration>=2000 ? KEY_HOME : duration>=800 ? KEY_BACK : KEY_OK;
+    uint32_t config=__atomic_load_n(&wheel_config,__ATOMIC_ACQUIRE);
+    bool held=duration>=(config&0xffffu);
+    if(pin==PIN_KEY)return duration>=2000 ? KEY_HOME : held ? KEY_BACK : KEY_OK;
+    bool up=(pin==PIN_RIGHT)!=!!(config&0x10000u);
+    return up?(held?KEY_SOUND:KEY_PREV):(held?KEY_AUTO:KEY_NEXT);
 }
 
 static void key_task(void *unused)
@@ -110,13 +119,15 @@ static void key_task(void *unused)
             }
             if(key_pressed(&filters[i],pressed,now)){
                 down[i]=now;
-                early[i]=keys[i]!=PIN_LEFT && __atomic_load_n(&playing,__ATOMIC_ACQUIRE);
+                button_t tap=wheel_action(keys[i],0);
+                early[i]=(tap==KEY_OK || tap==KEY_PREV) &&
+                    __atomic_load_n(&playing,__ATOMIC_ACQUIRE);
                 if(early[i])enqueue(KEY_HOP,epoch);
             }
             if (held && !filters[i].stable) {
                 uint32_t duration=now-down[i];
-                if(!early[i] || (keys[i]==PIN_KEY && duration>=800))
-                    enqueue(wheel_action(keys[i],duration),epoch);
+                button_t action=wheel_action(keys[i],duration);
+                if(!early[i] || (keys[i]==PIN_KEY && action!=KEY_OK))enqueue(action,epoch);
                 early[i]=false;
             }
             if(keys[i]==PIN_KEY && !pressed && !filters[i].stable){

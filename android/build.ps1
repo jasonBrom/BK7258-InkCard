@@ -34,7 +34,11 @@ try {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../firmware/licenses/$name") -Destination $assets
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../LICENSE") -Destination "$assets/InkCard-LICENSE.txt"
-    foreach($name in 'air_ready','02photo','03voice','book_absent','05nose','06link','game_empty','hub_functions','alt_calibrated','07history',
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../web/src/id62r.webp") -Destination $assets
+    foreach($name in 'directory','settings','refresh_options','guide','ha_wifi_setup','ha_wifi','link',
+                    'forget_clients','pc_wait','purge_confirm','voice_settings','alt_menu','17settings','tag_menu','21status',
+                    'air_ready','02photo','03voice','book_absent','05nose','06link','game_empty','hub_functions','alt_calibrated','07history',
+                    'hub_settings','10offline','wake_button','chat_silent','wake_key_silent',
                     'gallery_orbit','08album','orbit_matte','orbit_print','orbit_reverse','frame_matte','frame_print','frame_reverse',
                     'lighthouse','lighthouse_list','lighthouse_first','lighthouse_next','lighthouse_end'){
         Copy-Item -LiteralPath (Join-Path $frames "$name.png") -Destination $assets

@@ -74,6 +74,8 @@ static model_t app;
 #include "height_service.inc"
 #include "profile_store.inc"
 #include "energy_store.inc"
+#include "panel_store.inc"
+#include "panel_cycle.h"
 #include "aux_test.inc"
 
 /* After the final SPI completion and a confirmed BUSY edge the panel
@@ -373,7 +375,6 @@ static void cancel_auto(void)
 
 #include "display_mode.inc"
 #include "home_return.h"
-#include "direct_panel.inc"
 
 static void task(void *arg)
 {
@@ -386,8 +387,9 @@ static void task(void *arg)
     /* Silent boot. Status LEDs are driven only by explicit operations. */
     if (!controls_start()) {BK_LOGE("ink","GPIO/input failed\r\n"); return;}
     sensors_start();
-    BK_LOGI("ink","INKCARD-BK7258 4.0.31 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
+    BK_LOGI("ink","INKCARD-BK7258 4.1.3 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
     energy_load(&app);
+    panel_load(&app);
     if(BADGE_EPD_ENABLE)home_push_load(&app);
     energy_policy_t power={.used_at=rtos_get_time()};
     bool paper_idle=false;
@@ -418,13 +420,16 @@ static void task(void *arg)
     unsigned battery_paints=0,battery_blocked=0;
     uint32_t sulfur_due=sample_at+REFERENCE_START;
     uint32_t last_control=sample_at-20000u;
+    uint32_t rest_since=sample_at;
+    unsigned rest_scene=UINT32_MAX;
+    paper_cycle_t cycle={0};
     observation_t obs={0};
     uint32_t earliest=sample_at, code_shown=1000000;
     bool trim_visible=false,tag_visible=false,assist_visible=false;
     bool forget_visible=false, pending=true, cooling=false, interactive=false, first=true, was_online=false;
     bool air_dirty=false;
     home_return_t returning={0};
-    bool direct_visible=false,splash=BADGE_EPD_ENABLE,link_visible=false,beacon_visible=false,remote_visible=false;
+    bool splash=BADGE_EPD_ENABLE,link_visible=false,beacon_visible=false,remote_visible=false;
     unsigned owner_shown=0,primed_revision=0;
 
     for (;;) {
@@ -521,6 +526,7 @@ static void task(void *arg)
         bool pressed=false;
         while ((k=controls_read())!=KEY_NONE) {
             cancel_auto();
+            if(cycle.active){cycle.cancel=true;pressed=true;continue;}
             if(job_busy()){
                 if(k==KEY_AUTO)net_lab_open();
                 if(k==KEY_OK || k==KEY_HOME || k==KEY_BACK)job_cancel();
@@ -532,8 +538,8 @@ static void task(void *arg)
             remote_visible=false;
             if(app.view==HA_OPTIONS || app.view==ENERGY_OPTIONS)confirm=beacon_visible;
             if(app.view==OWNER_REQUEST)confirm=link_visible && owner_shown==app.owner_code;
-            if(app.view==DIRECT_OPTIONS)confirm=direct_visible;
-            direct_visible=link_visible=beacon_visible=false;
+            if(app.view==FORGET_CLIENTS)confirm=forget_visible;
+            link_visible=beacon_visible=false;
             if(app.view==FORGET) confirm=forget_visible;
             if(app.view==MIC_CHECK)confirm=mic_shown;
             last_control=app.now;
@@ -549,9 +555,8 @@ static void task(void *arg)
                 app.view==BOOK_LIST || app.view==BOOK_LINKS || app.view==BOOK_SEEK ||
                 (app.view==BOOK_STYLE && app.focus==2)) && scan_power_ok(app.status&1u,app.mv))
                 render_clock(true);
-            if(k==KEY_AUTO && app.page==STATUS_PAGE && app.view==ROOT &&
-               scan_power_ok(app.status&1,app.mv) && !app.quick_pages && net_lab_open()) k=KEY_HOME;
             app_input(&app,k,confirm);
+            if(app.panel_change)(void)panel_store(&app);
             pressed=true;
             mic_shown=false;
             forget_visible=false;
@@ -573,22 +578,18 @@ static void task(void *arg)
         }
         if(BADGE_EPD_ENABLE){
             bool changed=false;
-            bool available=!pressed && !app.music && !reserved && !usb_scan && !aux.running &&
+            bool available=!cycle.active && !app.purge_request && !pressed && !app.music && !reserved && !usb_scan && !aux.running &&
                 !app.sensor_owned && !app.sulfur_auto && !app_voice_active(voice_state()) &&
                 !net_pair_active() && !mic_active(&app.meter) && !obs.active;
-            if(direct_panel(&app,!reserved && !usb_scan && !app.music && !aux.running &&
-                !app.sensor_owned && !app.sulfur_auto && !app_voice_active(voice_state()) &&
-                !net_pair_active() && !app.quick_pages))changed=true;
             (void)control_tick(&app,available,&changed);
             if(app.view==PC_VIEW){
-                if(!net_lab_window() && !net_pair_active() && !direct_running(app.direct))
+                if(!net_lab_window() && !net_pair_active())
                     pc_opened=net_lab_open();
                 if(pc_expire(&app.pc,app.now))changed=true;
             }else if(pc_opened){
                 if(net_lab_window())net_cancel();
                 pc_opened=false;
             }
-            if(direct_paint(&app))changed=true;
             if(changed)pending=interactive=true;
         }
         bool idle_home=BADGE_EPD_ENABLE && !app.sulfur_auto && app.page==ENV_PAGE && app.view==ROOT &&
@@ -681,8 +682,8 @@ static void task(void *arg)
         }
         bool hp=inference_active();
         bool scanning=nose_state()==NOSE_RUNNING;
-        music_allow(!job_busy() && app.view!=MODULE_PLAY && app.view!=SPEED_PROMPT && app.view!=GRAY_PROMPT && app.view!=PURGE_PROMPT && !hp && !app.hp_pending && !scanning && !metering && !net_pair_active() && app.view!=PAIR &&
-                    app.view!=FORGET && app.view!=FORGET_RESULT && app.view!=TRIM_CONFIRM && app.view!=ASSIST_PREFS && app.view!=TAG_WRITE && app.view!=MIC_CHECK);
+        music_allow(!cycle.active && !app.purge_request && !job_busy() && app.view!=MODULE_PLAY && app.view!=SPEED_PROMPT && app.view!=GRAY_PROMPT && app.view!=PURGE_PROMPT && !hp && !app.hp_pending && !scanning && !metering && !net_pair_active() && app.view!=PAIR &&
+                    app.view!=FORGET_CLIENTS && app.view!=FORGET && app.view!=FORGET_RESULT && app.view!=TRIM_CONFIRM && app.view!=ASSIST_PREFS && app.view!=TAG_WRITE && app.view!=MIC_CHECK);
 
         if (scanning) {
             nose_step();
@@ -726,8 +727,8 @@ static void task(void *arg)
         bool cable_now=(app.status&1u)!=0;
         bool serving=net_wifi_serving();
         bool request_wifi=app.page==VOICE_PAGE || app.page==STATUS_PAGE ||
-            app.view==OWNER_REQUEST || app.view==REMOTE_CONFIRM || app.view==DIRECT_OPTIONS ||
-            direct_running(app.direct) || net_pair_active() || serving || app.music || talking;
+            app.view==OWNER_REQUEST || app.view==REMOTE_CONFIRM || app.view==FORGET_CLIENTS ||
+            net_pair_active() || serving || app.music || talking;
         power.reserve=app.demand.reserve;
         app.now=rtos_get_time();
         bool wifi=energy_wifi(&power,app.now,app.energy,cable_now,request_wifi,pressed);
@@ -968,11 +969,65 @@ static void task(void *arg)
                 defer=true;
             }
         }
-        /* Take the request out of the model this iteration, even if power
-         * is lost or another task took the display before the paint. */
-        bool purge=app.purge_request && app.view==DISPLAY_OPTIONS && app.focus==DISPLAY_PURGE &&
-            !app.music && !transition && !settling && !scanning && !job_busy() && !app.quick_pages;
-        app.purge_request=false;
+        unsigned scene=((unsigned)app.page<<16)|(unsigned)app.view;
+        if(pressed || scene!=rest_scene || transition){
+            rest_scene=scene;rest_since=app.now;
+        }
+        bool clean_ok=BADGE_EPD_ENABLE && powered && !defer && !transition && !settling &&
+            !app.music && !scanning && !hp && !job_busy() && !app.quick_pages &&
+            !metering && !app.sensor_owned && !app.sulfur_auto && !talking && !app.hp_pending &&
+            !aux.running && !app.demand.reserve && !net_pair_active() && !usb_scan &&
+            ((app.status&1u)!=0)==cable_now && scan_power_ok(cable_now,app.mv);
+        if(app.purge_request){
+            if(clean_ok && app.view==DISPLAY_OPTIONS && app.focus==DISPLAY_PURGE)
+                paper_begin(&cycle,cable_now);
+            else app.note="暂时无法清屏";
+            app.purge_request=false;
+        }
+        /* Take no locks across a hold. Sensor deadlines, HA delivery and
+         * cancellation are all handled by this same loop during the wait. */
+        paper_step_t step=paper_step(&cycle,rtos_get_time(),
+            clean_ok && app.view==DISPLAY_OPTIONS && app.focus==DISPLAY_PURGE,cable_now);
+        if(step==PAPER_DRAW && !waiting){
+            bool cable=!board_level(PIN_USB_PRESENT_N);
+            memset(frame,paper_color(&cycle),BADGE_FB_SIZE);
+            render_clock(true);
+            render_wait.tried=false;
+            bool sent=cable==cycle.usb && !controls_pending() &&
+                epd_present_poll(frame,EPD_CLEAN,panel_idle) && epd_last_full();
+            render_clock(false);
+            uint32_t end=rtos_get_time();
+            if(sent){
+                paper_ended(&cycle,end);
+                BK_LOGI("ink","EPPURGE=%u,%u\r\n",(unsigned)end,(unsigned)cycle.shown);
+            }else{
+                epd_service(end,true);
+                cycle.active=false;step=PAPER_ABORT;
+                cooling=true;earliest=end+BADGE_MIN_REFRESH_MS;waiting=true;
+            }
+        }
+        if(cycle.active){
+            pending=false;interactive=false;
+        }else if(step==PAPER_DONE || step==PAPER_ABORT){
+            if(app.view==DISPLAY_OPTIONS)app.note=step==PAPER_DONE?"清屏完成":"已停止清屏";
+            pending=app.clean_request=true;
+            rest_since=rtos_get_time();controls_flush();
+        }
+        /* An idle setting concerns the page that stayed on screen. Live
+         * air readings do not move the deadline. Key events and successful
+         * full paints do. Never replay a one-shot 16-level session. */
+        unsigned rest_minutes=panel_idle_minutes(app.prefs.idle);
+        bool rest_ok=rest_minutes && clean_ok && !cycle.active && !pressed &&
+            !interactive && !app.auto_photo && !app.gc16_shown && !app.gc16_request &&
+            !approval_screen() && app.view!=MODULE_PLAY && app.page!=GAME_PAGE &&
+            app.view!=PC_VIEW && app.view!=TRIM_EDIT && app.view!=ALT_EDIT &&
+            app.view!=TRANSCRIBE && !controls_pending() && !card_meter_active() &&
+            !app.height.fix.kind && !app.clean_request;
+        if(rest_ok && !waiting && !panel_rest_wait(app.now,rest_since,rest_minutes)){
+            pending=app.clean_request=true;
+            rest_since=app.now;
+            BK_LOGI("ink","EPIDLE=%u,%u\r\n",(unsigned)app.now,rest_minutes);
+        }
         if (pending && !defer && (!BADGE_EPD_ENABLE || (powered && !waiting))) {
             air_dirty=false;
             uint32_t started=rtos_get_time();
@@ -1009,6 +1064,7 @@ static void task(void *arg)
                 }
                 if(!cable && (mode&EPD_BURST))mode|=awake_mode(online);
                 mode|=photo_role();
+                if(app.prefs.full)mode|=EPD_USER_FULL;
                 if(app.page==BOOK_PAGE && app.view==READING && !app.music &&
                    !(mode&(EPD_CLEAN|EPD_RAPID)))mode|=EPD_PROSE;
                 if(app.page==ENV_PAGE && app.view==ROOT && !(mode&EPD_RAPID))
@@ -1022,15 +1078,7 @@ static void task(void *arg)
                 if(early)mode|=EPD_RETURN;
                 else if(base_ok && ((app.status&1u)!=0)==cable)mode|=EPD_BASE_PASS;
                 if(scan_power_ok(cable,app.mv) && ((app.status&1u)!=0)==cable && !low){
-                    if(purge){
-                        /* The acknowledgement belongs to the restore frame
-                         * itself. The regular menu never reports a skipped
-                         * purge, and there is no follow-up refresh. */
-                        mode=EPD_CLEAN|EPD_PURGE;
-                        app.purge_request=true;
-                        ui_render(frame,&app);
-                        app.purge_request=false;
-                    }else if((interactive || maintenance_slot) && !app.music && !scanning &&
+                    if((interactive || maintenance_slot) && !app.music && !scanning &&
                             !(mode&(EPD_RAPID|EPD_PLAY|EPD_PHOTO_INDEX|EPD_PHOTO_FULL)) &&
                             !app.quick_pages && !job_busy() && !app.sensor_owned && !app.hp_pending &&
                             !app.sulfur_auto && app.page!=GAME_PAGE)mode|=EPD_DWELL;
@@ -1041,7 +1089,7 @@ static void task(void *arg)
                     (extra?epd_present_gc16_poll(frame,low,extra,app.gc16_base,panel_idle):
                      low?epd_present_gray_poll(frame,low,app.clean_request,panel_idle):
                          epd_present_poll(frame,mode,panel_idle));
-                if(mode&EPD_PURGE)controls_flush();
+                if(ok && epd_last_full())rest_since=rtos_get_time();
                 mode&=~EPD_DWELL;
                 if(low && !ok && !epd_gray_available()){
                     app.gray_fault=true;
@@ -1098,15 +1146,15 @@ static void task(void *arg)
             }
             ui_release_plane(low);
             if(ok)chat_commit(&chat,revision,started);
-            forget_visible=BADGE_EPD_ENABLE && ok && app.view==FORGET && app.focus==1;
+            forget_visible=BADGE_EPD_ENABLE && ok &&
+                (app.view==FORGET || app.view==FORGET_CLIENTS) && app.focus==1;
             mic_shown=BADGE_EPD_ENABLE && ok && app.view==MIC_CHECK;
             trial_shown=BADGE_EPD_ENABLE && ok && (app.view==SPEED_PROMPT || app.view==GRAY_PROMPT || app.view==PURGE_PROMPT);
             trim_visible=BADGE_EPD_ENABLE && ok && app.view==TRIM_CONFIRM;
             tag_visible=BADGE_EPD_ENABLE && ok && app.view==TAG_WRITE;
-            assist_visible=BADGE_EPD_ENABLE && ok && app.view==ASSIST_PREFS && app.focus==PREF_SAVE;
+            assist_visible=BADGE_EPD_ENABLE && ok && app.view==ASSIST_PREFS;
             remote_visible=BADGE_EPD_ENABLE && ok && app.view==REMOTE_CONFIRM;
             beacon_visible=BADGE_EPD_ENABLE && ok && (app.view==HA_OPTIONS || app.view==ENERGY_OPTIONS);
-            direct_visible=BADGE_EPD_ENABLE && ok && app.view==DIRECT_OPTIONS;
             link_visible=BADGE_EPD_ENABLE && ok && app.view==OWNER_REQUEST;
             owner_shown=link_visible?app.owner_code:0;
             if(remote_visible || link_visible || beacon_visible || forget_visible || mic_shown || trial_shown || trim_visible || tag_visible || assist_visible)controls_flush();
@@ -1176,8 +1224,8 @@ static void task(void *arg)
             }
         }
         uint32_t now=rtos_get_time();
-        bool radio=direct_running(app.direct) || app.view==DIRECT_OPTIONS || app.view==REMOTE_CONFIRM || app.view==OWNER_REQUEST || serving || net_lab_window() || job_busy() || net_pair_active() || b==NET_JOINING || online || app.page==STATUS_PAGE || app.page==VOICE_PAGE;
-        ink_update_poll((online || app.direct==DIRECT_ON || net_lab_window()) && idle_home && !pressed && !pending && !transition && !settling &&
+        bool radio=app.view==FORGET_CLIENTS || app.view==REMOTE_CONFIRM || app.view==OWNER_REQUEST || serving || net_lab_window() || job_busy() || net_pair_active() || b==NET_JOINING || online || app.page==STATUS_PAGE || app.page==VOICE_PAGE;
+        ink_update_poll((online || net_lab_window()) && idle_home && !pressed && !pending && !transition && !settling &&
             !hp && !scanning && !metering && !talking && !app.hp_pending && !app.sensor_owned &&
             !usb_scan && !app.quick_pages && !aux.running && !job_busy() &&
             app.page==ENV_PAGE && app.view==ROOT && !app.music);
@@ -1196,6 +1244,10 @@ static void task(void *arg)
         if(BADGE_EPD_ENABLE && monitor_enabled() && !app.air_only && !badge_due(now,sulfur_due))
             timeout=soonest(timeout,remaining_ms(now,sulfur_due));
         if(merging)timeout=soonest(timeout,remaining_ms(now,merge_until));
+        if(!waiting){
+            if(cycle.active)timeout=soonest(timeout,paper_wait(&cycle,now));
+            else if(rest_ok)timeout=soonest(timeout,panel_rest_wait(now,rest_since,rest_minutes));
+        }
         if(report_due)timeout=soonest(timeout,remaining_ms(now,report_at));
         if (radio || app.music || app.view==PC_VIEW) timeout=soonest(timeout,150);
         if(aux.running)timeout=soonest(timeout,remaining_ms(now,aux.next));

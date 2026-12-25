@@ -31,7 +31,8 @@ static void profile_load(model_t *m,uint32_t now)
             profile_slot=i;saved_profile=p;
         }
     }
-    m->beacon=m->beacon_target=(uint8_t)saved_profile.broadcast;
+    /* No background advertisements left behind by an older installation. */
+    m->beacon=m->beacon_target=BEACON_OFF;
     elevation_t *z=&m->height;
     z->reference_type=saved_profile.kind;z->reference=saved_profile.reference;
     z->local_pa=saved_profile.pressure;z->local_scale=saved_profile.scale;

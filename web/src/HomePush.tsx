@@ -1,10 +1,11 @@
 import {useEffect,useRef,useState} from 'react'
-import {RefreshCw,Usb,Wifi} from 'lucide-react'
+import {RefreshCw,Usb} from 'lucide-react'
+import {packet,encoder} from './protocol'
 import {Box,InfoLink,Row} from './ui'
 import {useCard} from './session'
 import {homeCommand,homeStatus} from './homeWifi'
 
-export function HomePush(){
+export function HomePush({locked}:{locked:boolean}){
   const {a,dev,busy,run,confirm,previewing}=useCard()
   const [host,address]=useState('')
   const [last,setLast]=useState<{dev:typeof dev,up:number,status:ReturnType<typeof homeStatus>}>()
@@ -33,14 +34,25 @@ export function HomePush(){
     if(a.homeReady)confirm('替换上报配对','旧配对将失效。保存后，需要在卡片上重新开启 Wi-Fi 上报。',()=>send('pair'),'替换配对',true)
     else void send('pair')
   }
+  const [demo,setDemo]=useState(false)
+  function toggle(){
+    if(previewing){setDemo(!demo);return}
+    void run('等待卡片确认',async()=>{
+      const q=packet(2,6,a.homeEnabled?0:1)
+      q[4]=a.homeEnabled?1:0
+      q.set(encoder.encode('IHW1'),8)
+      await dev.send(q)
+      return '请在卡片上核对 Wi-Fi 上报并短按中键'
+    })
+  }
   return <Box heading="Home Assistant" kicker="WI-FI">
-    <div className="beacon">
-      <div className={'dotLogo '+(a.homeEnabled?'enabled':'')}><Wifi/></div>
-      <div><h3>{previewing?'局域网上报':!a.homeWifi?'需要 4.0.31 或更新固件':
-        a.homeEnabled?'Wi-Fi 上报已开启':a.homeReady?'已配对，等待在卡片上开启':'尚未配对'}</h3>
-        <p>USB 供电每分钟一次，电池供电每 10 分钟一次。阅读休眠时暂停。</p></div>
-    </div>
-    <p>安装 InkCard 集成，选择 Wi-Fi 并复制配对码。使用 USB 写入后，在卡片「设置 → Home Assistant」开启上报。之后可断开电脑。</p>
+    <label className="switchLine"><span>Wi-Fi 上报</span>
+      <input type="checkbox" className="toggle" checked={previewing?demo:!!a.homeEnabled}
+        disabled={locked||!previewing&&(!a.panelSettings||!a.homeReady)} onChange={toggle}/>
+    </label>
+    <details><summary>上报配对与状态</summary>
+    {!previewing&&<p>{!a.homeWifi?'需要 4.0.31 或更新固件':a.homeEnabled?'Wi-Fi 上报已开启':
+      a.homeReady?'已配对，等待在卡片上开启':'尚未配对'}</p>}
     {accessible?<div className="homeForm">
       {status?.ready&&<section className="batteryPeriod" aria-label="上报状态">
         <header>InkCard Wi-Fi {status.suffix}<strong>{status.address}</strong></header>
@@ -62,9 +74,9 @@ export function HomePush(){
         <button className="btn btn-primary" disabled={standby||!host.trim()} onClick={pair}><Usb/>{a.homeReady?'替换配对':'写入卡片'}</button>
         <button className="btn" disabled={!!busy} onClick={()=>void send('read')}><RefreshCw/>读取状态</button>
         {a.homeReady&&<button className="btn danger" disabled={standby} onClick={()=>confirm('移除上报配对',
-          '停止上报并移除卡片上的 Home Assistant 配对码。路由器配网和蓝牙广播保持原样。',()=>send('clear'),'移除配对',true)}>移除配对</button>}
+          '移除上报配对并停止发送，保留 Wi-Fi 设置。',()=>send('clear'),'移除配对',true)}>移除配对</button>}
       </div>
     </div>:<div className="soft">仅通过已配对的 USB 连接写入与查看上报状态。</div>}
-    <InfoLink path="/blob/main/docs/home-assistant.md">安装说明与集成下载</InfoLink>
+    <InfoLink path="/blob/main/docs/home-assistant.md">安装说明与集成下载</InfoLink></details>
   </Box>
 }

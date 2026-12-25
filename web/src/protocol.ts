@@ -27,20 +27,20 @@ function bulkHeader(q:Uint8Array,pos:number,n:number){
 }
 function bulkReady(r:Uint8Array){return str(r.subarray(16,20))==='B4K1'}
 export const LIMIT = [0,192016,2*1024*1024,19420,256,48,2141,4*1024*1024,4*1024*1024,0,...suffixes.map(()=>4*1024*1024)]
-export const labels = ['空气质量','我的相框','小智助手','电子书','气体识别','连接状态','游戏','功能与设置']
+export const labels = ['空气质量','我的相框','小智助手','电子书','气体识别','设备信息','游戏','控制中心']
 export const pageFor = (page:number,view:number) =>
-  view===40?'书架':view===25?'海拔计':view===1?'空气趋势':view===36?'Home Assistant':view===37?'设备管理':view===38?'等待确认':view===7?'设置':labels[page]||'未知页面'
+  ({1:'空气趋势',7:'连接设备',10:'设备信息',20:'显示设置',21:'按键设置',25:'海拔计',34:'小智设置',36:'Home Assistant',37:'连接设备',38:'等待确认',39:'忘记配对',40:'书架',42:'电脑副屏',46:'电池与续航',48:'深度清屏'} as Record<number,string>)[view]||labels[page]||'未知页面'
 export const errors = [
   '', '设备正忙，请退出当前操作并回到空气主页', '参数与固件不匹配', '没有检测到 TF 卡',
   '指定文件不存在', '内容、长度或 CRC 校验未通过', 'TF 卡读写失败，请检查卡片连接和文件系统',
-  '卡片或传输已变化，请重新读取文件列表', '供电不足，请接入 USB 并重试',
+  '卡片内容已变，请刷新后重试', '供电不足，请接入 USB 并重试',
   '需要在卡片上确认，或先把小智切换到按键模式', '卡片暂存空间不足', '参数超出范围',
-  '设备操作超时，请先核对结果', '已授权 4 个客户端，请在卡片上管理授权',
+  '设备操作超时，请先核对结果', '配对已满，请在卡片「连接设备」中忘记所有配对设备',
   '当前版本不支持此操作', '文件已经存在，或其他客户端正在传输',
 ]
 export class ShortUsbFrame extends Error {}
 export function canReplay(q:Uint8Array){
-  return q[0]===68&&([0,3,5,8,12,17,18].includes(q[1])||(q[1]===19&&q[2]===0&&q[3]===1))||q[0]===74&&(q[1]===0||q[1]===3)
+  return q[0]===68&&([0,3,5,8,12,17,18,20].includes(q[1])||(q[1]===19&&q[2]===0&&q[3]===1))||q[0]===74&&(q[1]===0||q[1]===3)
 }
 export class DeviceError extends Error {
   constructor(public code:number, text?:string) { super(text??errors[code]??'卡片拒绝操作（'+code+'）') }
@@ -91,7 +91,7 @@ export function parseSnapshot(a:Uint8Array) {
   const v=(bit:number,x:number,divisor=1)=>valid(bit)?s(x)/divisor:null
   check(n(4)>>>16===4 && a[64]<8, '需要山岚 4.x 显示固件')
   return {
-    firmware:version(n(4)),seq:n(8),age:n(12),flags,usb:!!(n(20)&1),charging:(n(20)&3)===3,
+    firmware:version(n(4)),panelSettings:n(4)>=0x40100,seq:n(8),age:n(12),flags,usb:!!(n(20)&1),charging:(n(20)&3)===3,
     mv:n(24),temperature:v(0,28,100),humidity:v(0,32,100),pressure:v(0,36,100),
     gas:v(1,40,1000),iaq:v(2,44,10),tvoc:v(3,48),eco2:v(4,52),height:flags&16384?v(5,140,10):v(5,56),
     uptime:n(60),page:a[64],view:a[65],focus:a[66],accuracy:a[67],beacon:!!a[68],voice:a[69],
@@ -112,6 +112,30 @@ export function parseSnapshot(a:Uint8Array) {
   }
 }
 export type Air=ReturnType<typeof parseSnapshot>
+export const panelFields=[
+  ['刷新方式',['局部刷新','全局刷新']],
+  ['静置清屏',['关闭','5 分钟','15 分钟','30 分钟','60 分钟','120 分钟']],
+  ['默认图片',['柔和黑白','纯黑白','纯四灰','平滑四灰']],
+  ['拨轮方向',['正常','反向']],
+  ['长按时长',['0.8 秒','0.6 秒','1.1 秒']],
+  ['相框样式',['满屏','留白','题签','负片']],
+  ['相框算法',['跟随系统','按文件','柔和黑白','有序网点','柔和颗粒','纯黑白','纯四灰','平滑四灰']],
+] as const
+function validField(i:number,n:number){
+  return Number.isInteger(i)&&i>=0&&i<panelFields.length&&Number.isInteger(n)&&n>=0&&n<panelFields[i][1].length
+}
+export function parsePanel(a:Uint8Array){
+  check(a.length===192&&a[4]===1,'显示设置版本不匹配')
+  const values=Array.from(a.subarray(5,5+panelFields.length))
+  check(values.every((v,i)=>validField(i,v)),'卡片返回了未知的显示或按键选项')
+  return values
+}
+export function panelRequest(i:number,n:number,previous:number){
+  check(validField(i,n)&&validField(i,previous)&&n!==previous,'请重新读取卡片设置')
+  const q=packet(2,5,i)
+  q[4]=n;q[5]=previous;q.set(encoder.encode('ICP1'),8)
+  return q
+}
 // A later D0 may belong to a different still even if it also reports 16 grays.
 function sameSubject(seen:Air,now:Air){
   return now.can16&&now.usb&&now.firmware===seen.firmware&&now.page===seen.page&&
@@ -324,6 +348,7 @@ export class Controller {
       throw Error('未确认 16 灰显示。请检查原图是否保留灰阶，勿连续重试。')
     })
   }
+  async panel(){return parsePanel(await this.send(packet(20)))}
   async idleStats(){return parseIdle(await this.send(packet(17)))}
   async consent(kind:number,values:number[]=[]){
     const q=kind<=4?packet(2,kind,kind<=2?values[0]:0):packet(11,kind-4)
@@ -375,7 +400,7 @@ export class Controller {
   }
   async transfer(t:Type,i:number,src:Uint8Array|'remove'|null,progress:Progress,signal?:AbortSignal,overwrite=false){
     const upload=src instanceof Uint8Array
-    check(Number.isInteger(i) && i>=0 && i<(t===1?100:t===4?16:isOriginal(t)?8:1),'文件槽位无效')
+    check(Number.isInteger(i) && i>=0 && i<(t===1?100:t===4?16:isOriginal(t)?8:1),'无效的文件编号')
     check(!(isOriginal(t)&&overwrite),'原版书只可写入空位')
     check(!src||(t<7||isOriginal(t)) && (src!=='remove'||t!==6),'不能删除模型或修改气体记录')
     const q=packet(upload?4:7,t,i)

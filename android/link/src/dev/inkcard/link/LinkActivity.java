@@ -111,10 +111,10 @@ public final class LinkActivity extends Paper {
     private void home(){
         state=HOME;heading("本机工具");
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        hero("LINK   /   4.0","蓝牙配网","连接卡片，查看环境与供电");
+        hero("LINK   /   4.1","蓝牙配网","选择卡片和路由器");
         if(arrived)put("已从碰一碰入口打开，请确认卡片后手动扫描。",14,FG,16);
         if(!note.isEmpty())put(note,14,note.startsWith("已")?DIM:RUST,16);
-        section("01","蓝牙连接","在卡片上选择「设置 → 无线与设备 → 连接手机」。保持两台设备靠近。");
+        section("01","蓝牙连接","在卡片上选择「设置 → 连接设备 → Wi-Fi 配网」。保持两台设备靠近。");
         button("扫描附近的卡片",true,this::request);
         button("查看离线演示",false,()->{simulated=true;pair("031 607");});
         section("02","NFC 标签","读取公开内容，核对后写卡，或为 TF 卡准备 NFC.TXT。");
@@ -158,7 +158,7 @@ public final class LinkActivity extends Paper {
         state=SCAN;arrived=false;note="";
         Conn c=new Conn();current=c;
         heading("扫描中");hero("BLE   /   01","寻找卡片","只查找广播山岚服务的设备");
-        put("扫描约需 4 秒。请在卡片上保持「连接手机」页面开启。",15,DIM,20);
+        put("扫描约需 4 秒。请在卡片上保持「Wi-Fi 配网」页面开启。",15,DIM,20);
         button("取消扫描",false,()->leave(""));
         task(c,()->{
             List<GattPort.Choice> found=c.port.scan();post(c,()->choose(c,found));
@@ -166,7 +166,7 @@ public final class LinkActivity extends Paper {
     }
     private void choose(Conn c,List<GattPort.Choice> list){
         if(list.isEmpty()){
-            leave(Build.VERSION.SDK_INT<31?"未找到卡片，请检查卡片配对状态和系统位置服务。":"未找到卡片，请在卡片上重新打开连接手机页面。");
+            leave(Build.VERSION.SDK_INT<31?"未找到卡片，请检查卡片配对状态和系统位置服务。":"未找到卡片，请在卡片上重新打开「Wi-Fi 配网」。");
             return;
         }
         state=CHOOSE;heading("等待选择");put("附近的卡片",28,FG,24);

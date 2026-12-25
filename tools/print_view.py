@@ -34,7 +34,7 @@ FRAMES = (
     ("423/lighthouse_info", "423/lighthouse_ink"),
     ("before", "after"),
     ("416/lighthouse_first", "418/lighthouse_first"),
-    ("428/purge_confirm", "429/purge_done"),
+    ("../screens/purge_options", "../screens/purge_confirm"),
     ("429/desk_pos0", "429/desk_fixed"),
     ("427/shelf16_prompt", "428/shelf16_prompt"),
     ("427/info16_prompt", "428/info16_prompt"),

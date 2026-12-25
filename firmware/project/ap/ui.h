@@ -1,6 +1,6 @@
 #pragma once
 #include "input_power.h"
-#include "direct.h"
+#include "panel_prefs.h"
 #include "mic_meter.h"
 #include "module.h"
 #include "monitor.h"
@@ -14,22 +14,24 @@
 
 #define HISTORY_POINTS 288u
 typedef enum { ROOT, TREND, ALBUM, READING, BOOK_MENU, SMELL_MENU, SMELL_RESULT,
-               SETTINGS, PAIR, TAG, DEVICE, AXES, FORGET, FORGET_RESULT, MIC_CHECK, TRANSCRIBE, HP_RESULT, PLAY, SPEED_PROMPT, DIRECTORY, DISPLAY_OPTIONS, KEY_GUIDE, TRIM_LIST, TRIM_EDIT, TRIM_CONFIRM, ALT_VIEW, ALT_MENU, ALT_EDIT, TAG_DETAIL, TAG_WRITE, TAG_RESULT, BOOK_CONTENTS, BOOK_SEEK, TRIM_COMPARE, ASSIST_PREFS, MODULE_PLAY, HA_OPTIONS, OWNER_REQUEST, REMOTE_CONFIRM, DIRECT_OPTIONS, BOOK_LIST, FRAME_OPTIONS, PC_VIEW, BOOK_STYLE, BOOK_LINKS, BOOK_INFO, ENERGY_OPTIONS, GRAY_PROMPT, PURGE_PROMPT } view_t;
-enum { ENV_STRATEGY=TRIM_COUNT, ENV_COMPARE, ENV_SAVE, ENV_RESET, ENV_OPTIONS };
-enum { PREF_WAKE, PREF_LIGHT, PREF_FOLLOW, PREF_VOICE, PREF_DATA, PREF_SAVE, PREF_COUNT };
+               SETTINGS, PAIR, TAG, DEVICE, AXES, FORGET, FORGET_RESULT, MIC_CHECK, TRANSCRIBE, HP_RESULT, PLAY, SPEED_PROMPT, DIRECTORY, DISPLAY_OPTIONS, KEY_OPTIONS, TRIM_LIST, TRIM_EDIT, TRIM_CONFIRM, ALT_VIEW, ALT_MENU, ALT_EDIT, TAG_DETAIL, TAG_WRITE, TAG_RESULT, BOOK_CONTENTS, BOOK_SEEK, TRIM_COMPARE, ASSIST_PREFS, MODULE_PLAY, HA_OPTIONS, OWNER_REQUEST, REMOTE_CONFIRM, FORGET_CLIENTS, BOOK_LIST, FRAME_OPTIONS, PC_VIEW, BOOK_STYLE, BOOK_LINKS, BOOK_INFO, ENERGY_OPTIONS, GRAY_PROMPT, PURGE_PROMPT } view_t;
+enum { ENV_STRATEGY=TRIM_COUNT, ENV_COMPARE, ENV_RESET, ENV_OPTIONS };
+enum { PREF_WAKE, PREF_LIGHT, PREF_FOLLOW, PREF_VOICE, PREF_DATA, PREF_COUNT };
 enum { BOOK_TOC_ROWS=6 };
 enum { QUICK_BALANCED, QUICK_LIGHT, QUICK_DEEP, QUICK_PROFILES };
-enum { DISPLAY_STANDARD, DISPLAY_TRIAL, DISPLAY_CLEAR, DISPLAY_KEYS, DISPLAY_CHAT, DISPLAY_PURGE, DISPLAY_COUNT };
-enum { DIR_NFC=7, DIR_TRIM, DIR_HEIGHT, DIR_DISPLAY, DIR_ASSISTANT, DIR_HA, DIR_OWNER, DIR_DIRECT, DIR_PC, DIR_ENERGY, DIRECTORY_COUNT };
+enum { DISPLAY_REFRESH, DISPLAY_IDLE, DISPLAY_IMAGE, DISPLAY_PURGE, DISPLAY_COUNT };
+enum { LINK_BLE, LINK_WIFI, LINK_FORGET, LINK_RESET_WIFI, LINK_COUNT };
+enum { DIR_NFC=7, DIR_TRIM, DIR_HEIGHT, DIR_DISPLAY, DIR_ASSISTANT, DIR_HA, DIR_INFO, DIR_KEYS, DIR_PC, DIR_ENERGY, DIRECTORY_COUNT };
 static inline bool setting_entry(unsigned id){
-    return id==STATUS_PAGE || id==DIR_TRIM || id==DIR_ENERGY || id==DIR_DISPLAY || (id>=DIR_ASSISTANT && id<=DIR_DIRECT);
+    return id==STATUS_PAGE || id==DIR_TRIM || id==DIR_ENERGY ||
+           (id>=DIR_DISPLAY && id<=DIR_KEYS);
 }
 static inline unsigned menu_entry(bool settings,unsigned k){
-    static const uint8_t functions[]={NOSE_PAGE,DIR_HEIGHT,DIR_PC,DIR_NFC,GAME_PAGE,ENV_PAGE,CARD_PAGE,VOICE_PAGE,BOOK_PAGE};
-    static const uint8_t options[]={STATUS_PAGE,DIR_OWNER,DIR_DIRECT,DIR_DISPLAY,DIR_ASSISTANT,DIR_TRIM,DIR_HA,DIR_ENERGY};
+    static const uint8_t functions[]={NOSE_PAGE,DIR_HEIGHT,DIR_PC,DIR_NFC,GAME_PAGE};
+    static const uint8_t options[]={STATUS_PAGE,DIR_DISPLAY,DIR_KEYS,DIR_TRIM,DIR_ENERGY,DIR_ASSISTANT,DIR_HA,DIR_INFO};
     return settings?options[k%sizeof options]:functions[k%sizeof functions];
 }
-static inline unsigned menu_size(bool settings){return settings?8u:9u;}
+static inline unsigned menu_size(bool settings){return settings?8u:5u;}
 static inline unsigned menu_position(unsigned id){
     bool settings=setting_entry(id);
     for(unsigned n=0;n<menu_size(settings);n++)if(menu_entry(settings,n)==id)return n;
@@ -48,9 +50,9 @@ typedef struct {
     bool home_ready,home_enabled,home_toggle,home_forget;
     bool beacon_change, beacon_error, height_write_failed, restored_height;
     bool manage_open,owner_accept,owner_deny;
-    direct_state_t direct;
-    bool via_direct,direct_begin,direct_end,can_join;
-    direct_label_t hotspot;
+    bool can_join,forget_clients,pair_from_voice;
+    panel_prefs_t prefs;
+    bool panel_change;
     unsigned owner_code,owner_count,remote_action,remote_value;
     bool remote_accept;
     air_trim_t remote_trim;
@@ -78,7 +80,7 @@ typedef struct {
     uint32_t trial_until;
     unsigned quick_pages,quick_profile;
     bool clean_request,purge_request;
-    bool tag_from_index,pair_from_tag,speed_from_options,book_speed_cover;
+    bool tag_from_index;
     unsigned focus, photo, photo_count;
     uint8_t ids[101]; /* 100 TF photos and a volatile projection */
     uint8_t *projection;
@@ -111,16 +113,23 @@ typedef struct {
     mic_meter_t meter;
 } model_t;
 
+static inline void panel_apply(model_t *m)
+{
+    uint8_t photo=panel_photo(m->prefs.image,m->prefs.photo);
+    m->cover_mode=m->prefs.image;
+    m->frame_style=m->prefs.style;
+    m->frame_tone=photo<=PHOTO_INK?photo-1u:PRINT_DIFFUSE;
+    m->frame_gray=photo==PHOTO_PURE?GRAY_PURE:photo==PHOTO_SMOOTH?GRAY_SMOOTH:GRAY_OFF;
+}
+
 #include "air_view.inc"
 
 bool ui_ahead_step(void);
 void ui_reader_measure(uint8_t *frame,uint32_t (*us)(void),uint32_t out[7]);
 void ui_ahead_stop(void);
 void ui_boot(uint8_t *frame,const model_t *m,bool reveal);
-enum { GRAY_OFF, GRAY_PURE, GRAY_SMOOTH, GRAY_COUNT };
 enum { GC16_NONE, GC16_PRINT, GC16_COVER, GC16_ONCE=0x23 };
-enum { GOPT_FAST, GOPT_BASE, GOPT_SMOOTH, GOPT_PURE, GOPT_SOFT, GOPT_INK, GOPT_COUNT };
-enum { COVER_SOFT, COVER_INK, COVER_PURE, COVER_SMOOTH, COVER_COUNT };
+enum { GOPT_FAST, GOPT_BASE, GOPT_COUNT };
 void ui_render(uint8_t *frame,const model_t *m);
 /* Returns NULL for an ordinary complete 1-bit frame. Release a returned
  * low plane on every exit, including power refusal or SPI failure. */

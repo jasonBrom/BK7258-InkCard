@@ -7,6 +7,8 @@ void bk_reboot(void);
 #include "control.c"
 #include "profile_store.inc"
 #include "home_mock.inc"
+#include "panel_store.inc"
+void controls_profile(bool reverse,unsigned ms){(void)reverse;(void)ms;}
 
 static void check_pack(const uint8_t *payload,unsigned n,const uint8_t *original,unsigned size,unsigned stride)
 {
@@ -52,9 +54,9 @@ static bool busy,failed,tf=true,freeze;
 static unsigned rebooted,writes,ads,allocations;
 static int answer;
 static char installed[128];
-static struct {char key[20];uint8_t data[100];int size;} ef[8];
+static struct {char key[20];uint8_t data[100];int size;} ef[20];
 static int env_index(const char *key){
-    for(unsigned i=0;i<8;i++)if(!strcmp(key,ef[i].key) || !ef[i].key[0])return i;
+    for(unsigned i=0;i<20;i++)if(!strcmp(key,ef[i].key) || !ef[i].key[0])return i;
     assert(0);return 0;
 }
 int bk_get_env_enhance(const char *k,void *p,int n){
@@ -144,14 +146,14 @@ static void profile_test(void){
     profile_load(&m,++ms);
     assert(m.height.reference==100321.f && m.height.reference_old && !m.beacon);
     m.beacon_target=BEACON_BASIC;m.beacon_change=true;assert(profile_tick(&m) && m.beacon==BEACON_BASIC && profile_slot==1);
-    profile_load(&m,++ms);assert(m.beacon && m.height.reference_type==HEIGHT_QNH);
+    profile_load(&m,++ms);assert(!m.beacon && m.height.reference_type==HEIGHT_QNH);
     sensor++;profile_load(&m,++ms);assert(!m.beacon && m.height.reference_type==HEIGHT_STANDARD);
-    sensor--;profile_load(&m,++ms);assert(m.beacon==BEACON_BASIC);
+    sensor--;profile_load(&m,++ms);assert(!m.beacon);
     m.beacon_target=BEACON_INKCARD;m.beacon_change=true;
     assert(profile_tick(&m) && m.beacon==BEACON_INKCARD && !m.beacon_error);
-    profile_load(&m,++ms);assert(m.beacon==BEACON_INKCARD && m.height.reference==100321.f);
+    profile_load(&m,++ms);assert(!m.beacon && m.height.reference==100321.f);
     m.beacon_target=3;m.beacon_change=true;
-    assert(profile_tick(&m) && m.beacon_error && m.beacon==BEACON_INKCARD);
+    assert(profile_tick(&m) && m.beacon_error && !m.beacon);
     m.beacon_target=BEACON_BASIC;m.beacon_change=true;
     assert(profile_tick(&m) && m.beacon==BEACON_BASIC && !m.beacon_error);
     uint8_t ad[31]={0};
@@ -306,7 +308,18 @@ static void home_test(void)
     home_push_load(&m);
     assert(m.home_ready && !m.home_enabled);
     assert(!home_push_tick(&m,true,true,&redraw) && !sent);
-    m.view=HA_OPTIONS;m.focus=3;
+    m.page=ENV_PAGE;m.view=ROOT;test_wired=false;
+    start(OPTION,6,1);ask(0,C_INPUT);
+    memcpy(q+8,"IHW1",4);ask(0,C_OK);
+    assert(m.view==REMOTE_CONFIRM && m.remote_action==2 && m.remote_value==1);
+    ms+=45000;pump();assert(last_setting==3 && !m.home_enabled);
+    ask(0,C_OK);m.remote_accept=true;pump();home_push_load(&m);
+    assert(last_setting==2 && m.home_enabled && m.home_ready);ask(0,C_CHANGED);
+    q[3]=0;q[4]=1;ask(0,C_OK);m.remote_accept=true;pump();home_push_load(&m);
+    assert(last_setting==2 && !m.home_enabled && m.home_ready);
+    test_wired=true;
+    puts("PASS D2 Wi-Fi switch requires a fresh paired state and local confirmation");
+    m.view=HA_OPTIONS;m.focus=0;
     app_input(&m,KEY_OK,false);assert(!m.home_toggle);
     app_input(&m,KEY_OK,true);assert(m.home_toggle);
     assert(!home_push_tick(&m,false,true,&redraw) && redraw && m.home_enabled);
@@ -365,6 +378,47 @@ static void home_test(void)
     m=saved;mock_report=original;ms=old_time;
     puts("PASS D19 wired, opt-in, readback, sample freshness, receipt, wrap, budget, backoff, cancellation and forget");
 }
+/* Management credentials and a Home Assistant destination have different
+ * owners. Exercise both wire actions through the real confirmation loop. */
+static void reset_scope_test(void)
+{
+    m=(model_t){.status=1,.page=ENV_PAGE,.view=ROOT,.mv=3930};
+    bool wired=test_wired;
+    test_wired=true;
+    uint8_t client[65]={4,7,1};
+    assert(replace_client(0,client));
+    panel_load(&m);
+    m.prefs=(panel_prefs_t){.full=1,.idle=IDLE_30,.image=COVER_PURE,.reverse=1,
+                           .hold=HOLD_LONG,.style=FRAME_MATTE,.photo=PHOTO_GRAIN};
+    m.panel_change=true;
+    assert(panel_store(&m));
+    const panel_prefs_t before=m.prefs;
+    start(HOME_WIFI,1,1);memcpy(q+44,"ICW1",4);
+    q[4]=10;q[7]=2;adv16(q+8,8123);
+    for(unsigned i=0;i<HOME_KEY_SIZE;i++)q[12+i]=(uint8_t)(i+1);
+    ask(0,C_OK);assert(home_push_enable(&m,true));
+    start(RESET,3,0);ask(0,C_INPUT);
+    memcpy(q+16,"CONFIRM",7);ask(0,C_OK);
+    assert(m.view==REMOTE_CONFIRM && m.remote_action==7);
+    ms+=45000;pump();assert(last_setting==3 && client_count()==1 && m.home_enabled);
+    ask(0,C_OK);m.remote_accept=true;pump();assert(last_setting==2);
+    control_init();panel_load(&m);home_push_load(&m);
+    assert(!client_count() && !control_legacy_allowed() && m.home_ready && m.home_enabled);
+    assert(!memcmp(&m.prefs,&before,sizeof before));
+    assert(replace_client(0,client));
+    assert(voice_options_save(ASSIST_MUTE));
+    m.energy=ENERGY_READER;
+    start(RESET,2,0);memcpy(q+16,"CONFIRM",7);ask(0,C_OK);
+    assert(m.view==REMOTE_CONFIRM && m.remote_action==6);
+    assert(client_count()==1 && m.home_enabled && m.prefs.full);
+    m.remote_accept=true;pump();assert(last_setting==2);
+    control_init();panel_load(&m);home_push_load(&m);
+    assert(client_count()==1 && !m.home_ready && !m.home_enabled);
+    assert(!memcmp(&m.prefs,&(panel_prefs_t){0},sizeof m.prefs));
+    assert(m.energy_target==ENERGY_ECO && m.energy_change && voice_options()==ASSIST_RESTRICTED);
+    test_wired=wired;
+    puts("PASS D11 forget preserves HA and preferences; restore defaults preserves clients");
+}
 int main(void){
     m.mv=3950;m.status=1;m.page=ENV_PAGE;
     _Static_assert(HUB_PAGE==7 && PC_VIEW==42 && PC_SAMPLE==15,"D15 wire compatibility");
@@ -406,11 +460,9 @@ int main(void){
     profile_test();
     start(SNAPSHOT,0,0);ask(0,0);
     assert(le(a+4)==UP_VERSION && (le(a+16)&3)==3 && le(a+28)==(uint32_t)-125);
-    m.direct=DIRECT_ON;strcpy(m.player_ip,INK_DIRECT_IP);
-    strcpy(m.hotspot.password,"TEST2345TEST6789");
-    ask(0,0);assert((le(a+16)&8192u) && !strcmp((char*)a+80,INK_DIRECT_IP));
-    for(unsigned i=0;i+16<=sizeof a;i++)assert(memcmp(a+i,m.hotspot.password,16)!=0);
-    m.direct=DIRECT_OFF;memset(m.player_ip,0,sizeof m.player_ip);memset(&m.hotspot,0,sizeof m.hotspot);
+    strcpy(m.player_ip,"192.0.2.12");
+    ask(0,0);assert(!(le(a+16)&8192u) && !(le(a+16)&256u) && !a[80]);
+    memset(m.player_ip,0,sizeof m.player_ip);
     uint8_t saved_mode=m.beacon;
     start(HOME_PREVIEW,0,0);ask(0,C_UNSUPPORTED);
     test_wired=true;ask(0,0);
@@ -439,6 +491,10 @@ int main(void){
     start(ACT,CARD_PAGE,0);busy=true;ask(0,C_BUSY);busy=false;
     ask(0,0);assert(m.page==CARD_PAGE);
     start(ACT,ENV_PAGE,0);ask(0,0);assert(m.page==ENV_PAGE);
+    m.manage_open=false;
+    start(ACT,STATUS_PAGE,0);ask(0,0);
+    assert(m.page==STATUS_PAGE && m.view==DEVICE && !m.manage_open);
+    start(ACT,ENV_PAGE,0);ask(0,0);
     start(ACT,21,0x12);ask(0,C_INPUT);
     start(ACT,23,2);ask(0,C_INPUT);
     start(ACT,CARD_PAGE,0);ask(0,0);
@@ -486,14 +542,23 @@ int main(void){
     start(ACT,21,0x23);ask(0,0);assert(!m.frame_gray);
     start(ACT,ENV_PAGE,0);ask(0,0);
     test_options=0;start(ACT,VOICE_PAGE,0);ask(0,C_CONSENT);
-    start(OPTION,2,3);ask(0,C_INPUT);
-    start(OPTION,2,BEACON_INKCARD);ask(0,0);
-    assert(m.view==REMOTE_CONFIRM && m.remote_value==BEACON_INKCARD && m.beacon!=BEACON_INKCARD);
-    ms+=45000;pump();assert(last_setting==3 && !m.beacon_change);
-    ask(0,0);m.remote_accept=true;pump();assert(last_setting==2 && m.beacon_change);
-    assert(profile_tick(&m) && m.beacon==BEACON_INKCARD);
+    panel_load(&m);
+    start(PANEL_GET,0,0);ask(0,0);assert(a[4]==1 && !memcmp(a+5,&m.prefs,PANEL_FIELDS));
+    start(OPTION,5,PANEL_FIELDS);memcpy(q+8,"ICP1",4);ask(0,C_INPUT);
+    q[3]=PANEL_IMAGE;q[4]=COVER_COUNT;ask(0,C_RANGE);
+    q[4]=COVER_SMOOTH;q[5]=COVER_INK;ask(0,C_CHANGED);
+    q[5]=COVER_SOFT;ask(0,C_OK);assert(m.view==REMOTE_CONFIRM && m.remote_action==8);
+    ms+=45000;pump();assert(last_setting==3 && !m.prefs.image);
+    ask(0,C_OK);m.remote_accept=true;pump();
+    assert(last_setting==2 && m.prefs.image==COVER_SMOOTH);
+    panel_load(&m);assert(m.frame_gray==GRAY_SMOOTH && m.cover_mode==COVER_SMOOTH);
+    ask(0,C_CHANGED);
+    puts("PASS D20 read, field bounds, stale update, local confirmation, timeout and persisted panel choice");
+    for(unsigned i=0;i<=3;i++){start(OPTION,2,i);ask(0,C_UNSUPPORTED);}
+    assert(!m.beacon_change && m.view==ROOT);
+    profile_load(&m,ms);assert(!m.beacon);
     m.energy=ENERGY_READER;m.energy_quiet=m.paper_idle=true;
-    start(SNAPSHOT,0,0);ask(0,0);assert(a[68]==1 && ((le(a+16)>>17)&63)==59);
+    start(SNAPSHOT,0,0);ask(0,0);assert(!a[68] && ((le(a+16)>>17)&63)==57);
     start(ENERGY_STATS,0,0);ask(0,0);
     assert(a[4]==1 && a[5]==ENERGY_READER && a[6] && a[7]);
     assert(le(a+8)==5 && le(a+12)==1 && le(a+16)==3 && le(a+20)==2890 &&
@@ -514,8 +579,7 @@ int main(void){
     assert(a[47]==2 && le(a+48)==200 && le(a+96)==206 && le(a+104)==75 &&
            le(a+112)==42 && le(a+120)==0xabcd && le(a+124)==1 && le(a+128)==52);
     m.energy=ENERGY_ECO;m.energy_quiet=m.paper_idle=false;
-    start(OPTION,2,BEACON_OFF);ask(0,0);m.remote_accept=true;pump();
-    assert(profile_tick(&m) && !m.beacon);
+    start(OPTION,2,BEACON_OFF);ask(0,C_UNSUPPORTED);
     start(SNAPSHOT,0,0);ask(0,0);assert(!a[68] && ((le(a+16)>>17)&63)==1);
     start(OPTION,3,0);set32(q+4,113000);ask(0,C_RANGE);
     set32(q+4,102100);ask(0,0);assert(m.view==REMOTE_CONFIRM);
@@ -586,7 +650,7 @@ int main(void){
         start(ACT,21,style*16+method);ask(0,0);
         assert(m.view==ALBUM && !m.auto_photo);
         start(SNAPSHOT,0,0);ask(0,0);
-        assert(a[133]==style && a[134]==method && a[135]==3);
+        assert(a[133]==style && a[134]==method && a[135]==(3u|(GRAY_SMOOTH<<4)));
     }
     start(ACT,ENV_PAGE,0);ask(0,0);
     puts("PASS jacket preview D13 bound to TF and catalogue, owner and CRC, no opening; D1/22 and four frame styles");
@@ -624,5 +688,19 @@ int main(void){
     files_anywhere();
     puts("PASS book catalog pages, stale media and scan, guarded open by index");
     puts("PASS Link: enrollment, denial, expiry, stale telemetry, auth scopes, cancellation, byte counters, CRC, card swap, duplicate blocks and retention");
-    puts("PASS BTHome V2 exact advertisement, climate age, battery omission, QNH restore, torn write and changed sensor");
+    puts("PASS BTHome V2 legacy decode, climate age, battery omission, QNH restore, torn write and changed sensor");
+    m=(model_t){.status=1,.view=FORGET_CLIENTS,.focus=1,.home_ready=true,.home_enabled=true};
+    uint8_t mock[65]={4,2,3,4};
+    for(unsigned i=0;i<CONTROL_PEERS;i++){mock[1]=i;assert(replace_client(i,mock));}
+    assert(client_count()==4 && control_legacy_allowed());
+    m.forget_clients=true;busy=true;pump();busy=false;assert(client_count()==4 && m.note);
+    m.forget_clients=true;m.status=0;m.mv=3200;pump();assert(client_count()==4);
+    m.status=1;m.forget_clients=true;m.view=ROOT;pump();assert(client_count()==4);
+    m.view=FORGET_CLIENTS;m.forget_clients=true;failed=true;pump();failed=false;
+    assert(m.note && client_count()==4 && m.view==FORGET_CLIENTS);
+    m.forget_clients=true;pump();assert(!client_count() && !control_legacy_allowed());
+    assert(m.home_enabled && m.home_ready && !m.home_forget && m.view==OWNER_REQUEST);
+    control_init();assert(!client_count() && !control_legacy_allowed());
+    puts("PASS forget all: guarded by local confirmation, errors, power and transfers, HA preserved, reboot and legacy revoke");
+    reset_scope_test();
 }

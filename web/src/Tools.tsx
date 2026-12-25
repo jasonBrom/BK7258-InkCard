@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import {ArrowRight,Bluetooth,CheckCircle,Download,FileCheck2,FolderOpen,LoaderCircle,Nfc,Radio,RotateCw,ShieldCheck,Upload,Wifi} from 'lucide-react'
+import {ArrowRight,Bluetooth,CheckCircle,Download,FileCheck2,FolderOpen,LoaderCircle,Nfc,RotateCw,Upload,Wifi} from 'lucide-react'
 import {Box,Row,Choose,HomeCheck,InfoLink,Popup} from './ui'
 import {useCard,errorText} from './session'
 import {encoder,decoder,check,crc32,fileName,u32,version,parseIdle} from './protocol'
@@ -8,6 +8,7 @@ import {power} from './data'
 import {useStorage,occupied} from './storage'
 import {appJSON,invoke,save,Package} from './desktop'
 import {png} from './panel'
+import {PanelOptions,Feedback} from './DisplayOptions'
 import {HomePush} from './HomePush'
 
 function Switch({label,on,flip,disabled=false}:{label:string,on:boolean,flip:()=>void,disabled?:boolean}){
@@ -15,17 +16,6 @@ function Switch({label,on,flip,disabled=false}:{label:string,on:boolean,flip:()=
 }
 const trimNames=['USB 温度 / °C','电池温度 / °C','相对湿度 / %','气压 / hPa']
 const limits=[10,10,20,15]
-function Feedback(){
-  const {a}=useCard()
-  const [result,set]=useState('')
-  const prev=useRef(a.confirm)
-  useEffect(()=>{
-    if(prev.current===1&&a.confirm>1)set(['','','设备已确认，请核对读数或选项','操作已取消或确认超时','保存失败，请在卡片上检查供电和存储'][a.confirm])
-    if(!a.confirm||a.confirm===1)set('')
-    prev.current=a.confirm
-  },[a.confirm])
-  return result?<div className="soft">{result}</div>:null
-}
 function elapsed(ms:number){
   const sec=Math.floor(ms/1000)
   if(ms<60000)return (ms/1000).toFixed(1)+' 秒'
@@ -81,47 +71,34 @@ function SamplingStats({stats}:{stats:ReturnType<typeof parseIdle>}){
 }
 
 export function Preferences(){
-  const {a,busy,action,consent,confirm,previewing,dev,issue,run}=useCard()
+  const {a,busy,consent,confirm,previewing,dev,issue,run}=useCard()
   const [counters,setCounters]=useState<{device:typeof dev,up:number,values:ReturnType<typeof parseIdle>}>()
   const stats=counters?.device===dev&&counters.up<=a.uptime?counters.values:undefined
-  const [edits,set]=useState<number>(),[pressure,change]=useState<string>(),[adjust,trim]=useState<string[]>()
+  const [pressure,change]=useState<string>(),[adjust,trim]=useState<string[]>()
   const [showMeter,setMeter]=useState(false)
-  const voice=edits??a.voice
+  const voice=a.voice
+  const voiceChange=(value:number)=>{if(value!==voice)void consent(1,[value])}
+  useEffect(()=>{if(a.confirm===2){trim(undefined);change(undefined)}},[a.confirm])
   const baro=pressure??((a.reference===2?a.qnh:101325)/100).toFixed(2)
   const values=adjust??a.trim.map(v=>(v/100).toFixed(2))
   const disabled=!!busy||(!previewing&&(a.confirm===1||a.running||!!a.page||!!a.view))
-  const reset=(k:number,title:string,msg:string)=>confirm(title,msg+' TF 文件和模型保留。还需要在卡片上短按中键确认。',()=>consent(k),'申请操作',true)
+  const reset=(k:number,title:string,msg:string)=>confirm(title,msg+' TF 文件和模型保留。请在卡片上确认。',()=>consent(k),'继续',true)
   return <>
     <HomeCheck title="修改设置前，请先回到空气主页"/>
     <Feedback/>
     <div className="split balance">
       <div className="stack">
-        <Box heading="小智助手" kicker="VOICE">
-          <div className="soft">唤醒只在助手页生效。遥控打开助手页需要使用按键提问。</div>
-          <div className="options">{['助手页语音唤醒','唤醒提示音','连续对话','语音播放回复'].map((label,i)=>
-            <Switch key={i} label={label} on={!(voice&(1<<i))} flip={()=>set(voice^(1<<i))}/>)}</div>
-          <label>回答时可使用的本机数据<select className="select" value={voice&48} onChange={e=>set(voice&15|Number(e.target.value))}>
-            <option value={32}>关闭共享</option><option value={0}>温湿度与 IAQ</option><option value={16}>扩展环境与气体识别结果</option>
+        {a.panelSettings&&<PanelOptions/>}
+        <Box heading="小智设置" kicker="VOICE">
+          <div className="options">{['语音唤醒','唤醒提示音','连续对话','语音播报'].map((label,i)=>
+            <Switch key={i} label={label} disabled={disabled} on={!(voice&(1<<i))} flip={()=>voiceChange(voice^(1<<i))}/>)}</div>
+          <label>允许读取<select className="select" disabled={disabled} value={voice&48} onChange={e=>voiceChange(voice&15|Number(e.target.value))}>
+            <option value={32}>不共享</option><option value={0}>温湿度与 IAQ</option><option value={16}>环境与气体识别结果</option>
           </select></label>
-          <div className="actions"><button className="btn" disabled={edits==null} onClick={()=>set(undefined)}>还原</button>
-            <button className="btn btn-primary" disabled={disabled||voice===a.voice} onClick={()=>consent(1,[voice])}>申请保存</button></div>
         </Box>
-        <HomePush/>
-        <Box heading="蓝牙广播" kicker="BLUETOOTH">
-          <div className="beacon"><div className={'dotLogo '+(a.beacon?'enabled':'')}><Bluetooth/></div><div>
-            <h3>{a.extended?'InkCard 已开启':a.beacon?'BTHome 已开启':'广播已关闭'}</h3>
-            <p>蓝牙适配器或代理接收，无需配网</p></div></div>
-          {a.inkBeacon&&<p>安装 InkCard 集成可以接收 12 项数据，包括 IAQ、气阻、TVOC 与 eCO₂ 估计值、海拔和充电状态。</p>}
-          <p>内置 BTHome 可读取温度、湿度、气压和电池电压。两种广播均未加密，附近设备也可读取。配对、传输或扫描时暂停。</p>
-          <div className="actions">
-            {a.inkBeacon&&!a.extended&&<button className="btn btn-primary" disabled={disabled} onClick={()=>consent(2,[2])}><Radio/>申请启用 InkCard</button>}
-            {(!a.beacon||a.extended)&&<button className="btn" disabled={disabled} onClick={()=>consent(2,[1])}>申请启用 BTHome</button>}
-            {a.beacon&&<button className="btn" disabled={disabled} onClick={()=>consent(2,[0])}>申请关闭广播</button>}
-          </div>
-          <InfoLink path="/blob/main/docs/home-assistant.md">接入说明与下载</InfoLink>
-        </Box>
+        <HomePush locked={disabled}/>
         {a.inkBeacon&&<Box heading="电池与续航" kicker="POWER">
-          <Row name="卡片偏好">{['节能监测','持续联网','长时阅读'][a.powerMode]??'未知'}</Row>
+          <Row name="电池模式">{['节能监测','持续联网','长时阅读'][a.powerMode]??'未知'}</Row>
           <Row name="当前状态">{a.usb?'USB 供电':a.paperIdle?'暂停监测与记录':['常规运行','节能刷新','环境稳定','跟随读数变化','低电量节能'][a.pace]??'未知'}</Row>
           {!previewing&&<button className="btn" disabled={!!busy} onClick={()=>run('读取本次开机统计',async()=>{
             setCounters({device:dev,up:a.uptime,values:await dev.idleStats()})
@@ -130,26 +107,21 @@ export function Preferences(){
             <BatteryPeriod stats={stats}/>
             <SamplingStats stats={stats}/>
           </>}
-          <p>在卡片「设置 → 电池与续航」切换。开启环境广播后，长时阅读仍会保留监测。</p>
         </Box>}
         <Box heading="设备信息">
           <Row name="固件版本">{a.firmware} / DISPLAY</Row>
-          <Row name="卡片 Wi-Fi">{previewing?'预览':issue?'状态未知':a.direct?'临时直连':a.online?'已接入路由器':'离线'}</Row>
-          {!previewing&&(a.online||a.direct)&&!issue&&<>
+          <Row name="卡片 Wi-Fi">{previewing?'预览':issue?'状态未知':a.online?'已连接':'离线'}</Row>
+          {!previewing&&a.online&&!issue&&<>
             <Row name="局域网地址">{a.ip||'等待服务就绪'}</Row>
-            <Row name="无线管理">{dev.link.name.startsWith('Wi-Fi')?'通信正常':a.ip?'可达性未验证':'尚未就绪'}</Row>
           </>}
-          <Row name="客户端授权">{a.owners} / 4</Row>
           <Row name="电源">{power(a)}</Row>
           <Row name="本次运行">{Math.floor(a.uptime/3600000)} 时 {Math.floor(a.uptime/60000)%60} 分</Row>
-          <div className="actions"><button disabled={!!busy} className="btn" onClick={()=>action(5)}>查看卡片状态<ArrowRight/></button></div>
         </Box>
       </div>
       <div className="stack">
         <Box heading="海拔基准" kicker="ALTIMETER">
           {a.checkHeight&&<div className="soft">上次校准需要复核。可在卡片的海拔计页面用已知高度重新校准。</div>}
           <Row name="当前基准">{a.reference===1?'本地校准 · '+a.localHeight.toFixed(1)+' m':a.reference===2?(a.qnh/100).toFixed(2)+' hPa':'标准气压'}</Row>
-          <p>手边有已知海拔时，用卡片「功能 → 海拔计」校准。这里也可以填入当地海平面气压，范围 800～1,100 hPa。</p>
           <label>海平面气压 / hPa<input type="number" step=".01" min="800" max="1100" className="input" value={baro} onChange={e=>change(e.target.value)}/></label>
           <div className="actions">
             <button className="btn" disabled={disabled||a.reference===0} onClick={()=>consent(3,[0])}>恢复标准气压</button>
@@ -162,21 +134,19 @@ export function Preferences(){
             <input className="input" type="number" min={-limits[i]} max={limits[i]} value={values[i]} step=".01" onChange={e=>trim(values.map((x,k)=>i===k?e.target.value:x))}/></label>)}</div>
           <small className="quiet">温度 ±10 °C · 湿度 ±20% RH · 气压 ±15 hPa</small>
           <div className="actions"><button className="btn" onClick={()=>trim(undefined)} disabled={!adjust}>还原</button>
-            <button className="btn btn-primary" disabled={disabled||!adjust||values.some((v,i)=>!v||!Number.isFinite(+v)||Math.abs(+v)>limits[i])} onClick={()=>consent(4,values.map(v=>Math.round(+v*100)))}>申请保存</button></div>
+            <button className="btn btn-primary" disabled={disabled||!adjust||values.some((v,i)=>!v||!Number.isFinite(+v)||Math.abs(+v)>limits[i])} onClick={()=>consent(4,values.map(v=>Math.round(+v*100)))}>应用</button></div>
         </Box>
         <Box heading="屏幕检查" kicker="EPD0426A02">
-          <p>空气页换档后还能看到旧字？用正面照片比较旧笔画和附近底色。照片在本机处理，关掉窗口即清除。</p>
           <div className="actions"><button className="btn" onClick={()=>setMeter(true)}>测量旧字残影<ArrowRight/></button></div>
         </Box>
         {showMeter&&<Popup title="旧字测量" close={()=>setMeter(false)} wide>
           <iframe className="badgeMeter" sandbox="allow-scripts" title="等级标签测量" src="./meter.html" referrerPolicy="no-referrer"/>
         </Popup>}
         <Box heading="重启与重置">
-          <p>每项操作都需要在墨水屏上再次确认。重启前请连接 USB 供电。</p>
           <div className="zone">
             <button className="btn" disabled={disabled||!a.usb} onClick={()=>reset(5,'申请重启','运行中的页面会关闭，空气数据需要重新稳定。')}><RotateCw/>重启卡片</button>
-            <button className="btn" disabled={disabled} onClick={()=>reset(6,'恢复偏好设置','恢复语音、广播、续航、气压基准和环境修正值，清除上报配对，保留路由器配网。')}>恢复偏好设置</button>
-            <button className="btn danger" disabled={disabled} onClick={()=>reset(7,'撤销管理授权','清除 4.x 授权槽位与上报配对。客户端需要重新配对，旧电脑兼容配对不受此项影响。')}>撤销管理授权</button>
+            <button className="btn" disabled={disabled} onClick={()=>reset(6,'恢复默认设置','还原显示、按键、小智、续航和校准，删除 Home Assistant 上报配对。')}>恢复默认设置</button>
+            {a.panelSettings&&<button className="btn danger" disabled={disabled} onClick={()=>reset(7,'忘记所有配对设备','所有手机、电脑和浏览器都要重新配对。保留 Wi-Fi 和 Home Assistant。')}>忘记所有配对设备</button>}
           </div>
         </Box>
       </div>
@@ -240,7 +210,7 @@ export function NFC(){
               <button className="btn btn-sm" onClick={()=>edit('https://jasonbrom.github.io/BK7258-InkCard/')}>项目管理页</button>
               <button className="btn btn-sm" onClick={()=>edit('')}>清空输入</button></div>
             <label>单行文本或 HTTPS 网址<input maxLength={90} className="input" value={text} onChange={e=>edit(e.target.value)} placeholder="标签内容"/></label>
-            <div className="flexline"><small className="quiet">{text===entry?'安卓伴侣入口':url?'HTTPS':'文本'}</small><span className="mono">{bytes.length} / {url?48:38} B</span></div>
+            <div className="flexline"><small className="quiet">{text===entry?'碰一碰入口':url?'HTTPS':'文本'}</small><span className="mono">{bytes.length} / {url?48:38} B</span></div>
             {reason&&<div className="warn">{reason}</div>}
             {s.state||exists&&<div className="stored"><button className="entry" disabled={s.blocked} onClick={()=>run('读取标签模板',async(signal,p)=>{
               const b=await dev.transfer(5,0,null,p,signal)
@@ -260,9 +230,9 @@ export function NFC(){
         </Box>
       </div>
       <Box heading="一碰连接" kicker="ANDROID" className="tagFrame">
-        <img src={png('tag_connect')} alt="卡片上的伴侣入口写入确认界面"/>
-        <p>卡片也能直接选择「写入伴侣入口」。安装安卓客户端后，用手机贴近卡片天线，打开连接页。首次配对仍需核对两端的六位数字。</p>
-        <p>入口没有 Wi-Fi 密码或设备密钥。只对自己的可写 NDEF 标签操作。</p>
+        <img src={png('tag_connect')} alt="卡片上的碰一碰入口写入确认页"/>
+        <p>在卡片「功能 → NFC 标签」中可直接选「写入碰一碰入口」。要连接时打开「设置 → 连接设备」，用安卓手机贴近背面。首次配对请核对两端的六位数字。</p>
+        <p>入口只含连接地址。写入会覆盖原标签，请先核对内容。</p>
       </Box>
     </div>
   </>
@@ -296,11 +266,7 @@ export function Upgrade(){
         const r=isNative?await appJSON<Receipt>('Update',pkg.SHA256,install):await dev.update(image.current!,pkg,install,p)
         if(install){
           if(r.Rebooting && !r.Running && bluetooth){
-            const msg='卡片已回读升级包，蓝牙将在重启时断开。重启后重新进入设备管理，核对运行版本。'
-            set(msg);return msg
-          }
-          if(r.Rebooting && !r.Running && a.direct){
-            const msg='卡片已回读升级包，重启后直连会关闭。请用 USB 或重新连接后核对版本，勿重复安装。'
+            const msg='卡片已回读升级包，蓝牙将在重启时断开。重启后请重新连接并核对版本。'
             set(msg);return msg
           }
           check(r.Running&&r.Version===pkg.Version,'尚未确认新固件，请查看卡片版本，勿重复提交')
@@ -311,7 +277,7 @@ export function Upgrade(){
           set('设备已校验 '+humanSize(r.Bytes)+'，没有写入固件分区')
         }
       }finally{clearInterval(timer)}
-    },{refresh:!install||(!a.direct&&!bluetooth)})
+    },{refresh:!install||!bluetooth})
   }
   return <>
     <HomeCheck/>
@@ -347,7 +313,7 @@ export function Upgrade(){
         <Row name="卡片电源">{previewing?'需实机':power(a)}</Row>
         <Row name="管理通道">{dev.link.name}</Row>
         <Row name="设备状态">{previewing?'未连接':a.running?'采集中':a.paused?'传感器恢复中':a.page||a.view?'请回空气主页':'主页空闲'}</Row>
-        <p>先在设备上校验完整升级包，再安装更高版本。{bluetooth?'设备会逐块回读，再重启。请重新连接核对版本。':a.direct?'重启会关闭临时热点。稍后用 USB 或重新连接，核对新版本。':'卡片会回读暂存分区，重启后客户端重新核对运行版本。'}</p>
+        <p>安装后卡片会重启。{bluetooth?'重新连接可核对版本。':'客户端将重新核对版本。'}</p>
         <p>首次刷写或 3.x 迁移请用有线工具。请勿把 all-app.bin 当作 RBL 使用。</p>
         <InfoLink path="/blob/main/docs/firmware.md">固件构建与升级说明</InfoLink>
       </Box>

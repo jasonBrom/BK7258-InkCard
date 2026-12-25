@@ -148,12 +148,12 @@ bash firmware/build.sh both
 
 ## 3　以后通过蓝牙或局域网更新
 
-1. OTA 适用于已经具备山岚兼容升级器、目标主版本相同且分区匹配的设备。第一次换分区、从其他系统迁入时使用有线流程。卡片停在空气首页，接好 USB 供电，关闭采集、播放、对话和文件传输。
-2. 打开 Windows 或 Android 客户端，使用已授权槽位通过 **蓝牙或 Wi-Fi** 连接。网页管理台可在支持 Web Bluetooth 的浏览器中使用蓝牙。进入「固件升级」，选择 `ota.json`。Windows 客户端会查找同目录的 `app_pack.rbl`，手机和网页按提示选中这两个文件。
-3. 先执行演练。客户端核对目标、长度、SHA-256 和 RBL，设备将完整包收进 PSRAM 并复核。**演练不写 Flash**，同版本可以演练，安装只接受更高版本。
-4. 核对包来源后确认安装。设备按 4 KiB 写入 OTA 分区并回读，最后才写 96 字节包头。保持供电，等重启并重新连接，检查版本号和采样序号。若通过[临时直连](clients.md)安装，重启后热点会关闭，需要重新连接或用 USB 核对版本。收到确认前断连，先读版本，避免重复操作。
+1. 核对升级器、固件主版本和 Flash 分区。第一次换分区或从其他系统迁入，用上面的有线流程。给卡片接好 USB 电源，停止采集、播放、对话和传输。
+2. 在卡片「设置 → 连接设备」里配对。用 Windows 或安卓的蓝牙、局域网连接，也可用支持 Web Bluetooth 的浏览器。连好后让卡片回到空气首页。
+3. 打开「固件升级」，选 `ota.json`。Windows 客户端会查找同目录的 `app_pack.rbl`。手机和网页按提示选中这两个文件。先选演练，客户端核对目标、长度、SHA-256 和 RBL，卡片在 PSRAM 内复核。**演练不写 Flash**，同版本也可以做。
+4. 来源和版本都确认后再安装。安装只接受更高版本。卡片按 4 KiB 写入 OTA 分区并回读，最后才写 96 字节包头。重启后重新连接，查看固件版本和采样序号。
 
-**蓝牙需要当前固件已经支持接收升级包。** 4.0.2 能通过蓝牙管理设备，第一次更新要走有线或可用的 Wi-Fi。4.0.3 开始支持蓝牙 OTA。在「设置 → 设备管理」打开蓝牙窗口，配对后回到空气页，确认客户端的连接方式显示为蓝牙。USB 线只负责供电即可。传输全程保持两台设备靠近，电脑不要休眠，手机和网页保持前台。蓝牙和直连热点都可能在重启时断开。重启后重新打开设备管理，读取运行版本。
+蓝牙 OTA 从 4.0.3 起可用。传输时两台设备放近些，保持电脑唤醒、手机或网页在前台。传到 100% 后还要等回读和重启。中途断开，先核对运行版本。
 
 从 4.0.6 升到 4.0.7 时，带本机模型的 2,726,576 字节升级包试传用了 185.4 秒，确认安装后再传一遍用了 185.3 秒。写入和重启另计。实际时间随适配器和信号变化。不同设备协商的分片长度不一样，最小路径可用 20 字节。单次连接中的丢包能从已接收的块内偏移补发，跨连接需要重新试传。详情见[实测](validation.md)和[传输协议](../protocol/README.md)。
 
@@ -216,8 +216,11 @@ node tools/badge-delta.mjs "$INK_FRAMES" "$INK_FRAMES/badge.png"
 | [相框和原图](frame.md) | [gallery.inc](../firmware/project/ap/gallery.inc) · [photo_raster.h](../firmware/project/ap/photo_raster.h) · [originals.inc](../firmware/project/ap/originals.inc) |
 | [书架与封面](reader.md) | [book_jackets.inc](../firmware/project/ap/book_jackets.inc) · [book_card.inc](../firmware/project/ap/book_card.inc) · [jacket_pack.h](../firmware/project/ap/jacket_pack.h) |
 | 已知海拔、气压和参考值保存 | [elevation.c](../firmware/project/ap/elevation.c) · [profile_store.inc](../firmware/project/ap/profile_store.inc) |
+| 显示和按键偏好 | [field_menu.inc](../firmware/project/ap/field_menu.inc) · [panel_prefs.h](../firmware/project/ap/panel_prefs.h) · [panel_store.inc](../firmware/project/ap/panel_store.inc) |
+| 清屏计时、按键中断 | [panel_cycle.h](../firmware/project/ap/panel_cycle.h) · [badge_app.c](../firmware/project/ap/badge_app.c) |
+| 连接设备、配对和 Wi-Fi | [connectivity.c](../firmware/project/ap/connectivity.c) · [station_link.inc](../firmware/project/ap/station_link.inc) |
 | TF、采样和设备管理 | [media.c](../firmware/project/ap/media.c) · [offline.c](../firmware/project/ap/offline.c) · [control.c](../firmware/project/ap/control.c) |
 
-相框普通入口沿用原厂差分。冷启动、失去前一帧或从错误恢复时，固件仍可重建画面。实验速刷需要手动启用，有残影、对比度下降和面板损伤风险。游戏日常玩法不依赖实验波形。
+相框默认用原厂黑白差分。选全局刷新、冷启动、上一帧丢失或故障恢复时，卡片会全刷。四灰用屏厂参数。16 灰是单次实验，可能残影或损伤面板，日常操作和游戏都用不到。
 
 公开构建默认不预置个人配对、采集数据或训练模型。品牌字体、厂商 SDK、传感器工具及第三方组件保留各自许可，见[第三方说明](../firmware/THIRD_PARTY.txt)。

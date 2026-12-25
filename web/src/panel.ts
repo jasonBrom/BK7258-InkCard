@@ -3,13 +3,25 @@ import {band,reading,flash} from './data'
 const raw=import.meta.glob<string>(['../../docs/assets/screens/*.png','!../../docs/assets/screens/tone_*.png'],{query:'?url',import:'default',eager:true})
 export function png(name:string){return raw['../../docs/assets/screens/'+name+'.png']}
 export function screen(a:Air,demo=false){
+  if(a.view===0&&a.page===7&&a.focus===1)return 'hub_settings'
+  if(a.view===0&&a.page===2){
+    if(!demo&&!(a.flags&256))return '10offline'
+    if(a.voice&1)return a.voice&8?'wake_key_silent':'wake_button'
+    if(a.voice&8)return 'chat_silent'
+  }
   if(a.page===3&&demo)return a.view===40?'lighthouse_list':a.view===3?'lighthouse_first':'lighthouse'
   if(a.page===1&&a.view===2&&a.photo<=1){
     const group=a.photo?['08album','frame_matte','frame_print','frame_reverse']:['gallery_orbit','orbit_matte','orbit_print','orbit_reverse']
     return group[a.canPrint?a.frameStyle:0]||group[0]
   }
   if(a.page===1&&a.photo===1)return 'gallery_relay'
-  const special:Record<number,string>={1:'07history',7:'settings',10:'link',16:'hp_card',19:'directory',25:'alt_calibrated',35:'game_play',36:a.inkBeacon?(a.focus===1?'bthome':a.focus===2?'beacon_off':'home_assistant'):'bthome',37:'link',46:a.focus===1?'energy_lan':a.focus===2?'energy_read':'energy'}
+  const special:Record<number,string>={
+    1:'07history',7:'17settings',9:'tag_menu',10:'21status',16:'hp_card',
+    19:[5,8,10,11,12,13,14,16].includes(a.focus)?'settings':'directory',
+    20:'refresh_options',21:'guide',25:'alt_calibrated',26:'alt_menu',34:'voice_settings',35:'game_play',
+    36:a.homeReady&&a.homeEnabled?'ha_wifi':'ha_wifi_setup',37:'link',39:'forget_clients',
+    42:'pc_wait',46:a.focus===1?'energy_lan':a.focus===2?'energy_read':'energy',48:'purge_confirm',
+  }
   return special[a.view]||['air_ready','02photo','03voice','book_absent','05nose','06link','game_empty','hub_functions'][a.page]||'boot_right'
 }
 // A projection, not a screen capture. Do not request private books,
