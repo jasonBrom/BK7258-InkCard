@@ -103,11 +103,14 @@ void storage_read_end(void){}
 static const char *nfc_text,*book_text;
 static const uint8_t *test_cover;
 static unsigned test_cover_len;
-static const uint8_t *game_test_blob;
+static const uint8_t *game_test_blob,*summit_test_blob;
 int storage_head(const char *name,void *dst,unsigned cap){
     if(fixture_tf_timeout)return -2;
     if(game_test_blob && !strcmp(name,"G00.IGP") && cap>=IGP_BYTES){
         memcpy(dst,game_test_blob,IGP_BYTES);return IGP_BYTES;
+    }
+    if(summit_test_blob && !strcmp(name,"G01.IGP") && cap>=IGP_BYTES){
+        memcpy(dst,summit_test_blob,IGP_BYTES);return IGP_BYTES;
     }
     if(!book_text || strcmp(name,"BOOK.TXT"))return -1;
     unsigned n=strlen(book_text);memcpy(dst,book_text,n<cap?n:cap);return (int)n;

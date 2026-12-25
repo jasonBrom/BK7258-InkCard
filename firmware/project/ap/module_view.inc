@@ -1,3 +1,4 @@
+#include "ridge_view.inc"
 static void games(void)
 {
     const game_library_t *g=&s->games;
@@ -6,7 +7,7 @@ static void games(void)
     if(s->view!=MODULE_PLAY){
         header("游戏");
         snprintf(info,sizeof info,"%u / %u",g->count,IGP_SLOTS);
-        eyebrow(125,"TF  /  IGP1",info);
+        eyebrow(125,"TF  /  IGP",info);
         if(!g->count){
             corners(40,213,398,332,16);
             for(int i=0;i<9;i++){
@@ -26,6 +27,7 @@ static void games(void)
         hints(g->count?"上下选择  中键开始":"中键重新读取","长按返回");return;
     }
     header(g->name[s->focus]);
+    if(v->image[3]=='2'){ridge_view(v);return;}
     int w=v->image[8],h=v->image[9];
     if(w<2 || h<2 || w>5 || h>5)return;
     snprintf(info,sizeof info,"第 %u / %u 关",v->level+1,v->image[10]);

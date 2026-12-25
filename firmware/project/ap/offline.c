@@ -112,7 +112,7 @@ static unsigned create_plan(void){
     set32(data+16,badge_crc32(data,16));
     bool ok=append_checked(name,data,sizeof data,0);
     snprintf(name,sizeof name,"1:/J%07lX/TASK.TXT",(unsigned long)p.id);
-    int n=snprintf((char*)line,sizeof line,"InkCard 4.1.3\r\njob=J%07lX\r\nutc=%lu\r\nprofile=%s\r\ntarget=%u%s\r\nrepeat=%u\r\ntag=%u\r\n",
+    int n=snprintf((char*)line,sizeof line,"InkCard 4.1.4\r\njob=J%07lX\r\nutc=%lu\r\nprofile=%s\r\ntarget=%u%s\r\nrepeat=%u\r\ntag=%u\r\n",
         (unsigned long)p.id,(unsigned long)p.start,p.hp==1?"HP-354":p.hp==2?"HP-501":"HP-354,HP-501",
         p.goal==AI_HALF_HOUR?30u:p.goal,p.goal==AI_HALF_HOUR?" min":" cycles",p.repeat,p.tag);
     ok=ok && n>0 && n<J_BYTES && append_checked(name,line,(unsigned)n,0);

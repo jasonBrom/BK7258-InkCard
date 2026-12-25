@@ -1,11 +1,12 @@
-/* The only game address space is one 5x5 binary board and a cursor.
- * IGP1 packages are data. No machine code, open-ended loops or file APIs. */
+/* IGP1 runs short binary cell rules. IGP2 selects a bounded numeric engine.
+ * Both formats describe data, never a native executable. */
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
 #include "badge_core.h"
 
+#include "ridge.h"
 enum { IGP_BYTES=256, IGP_SLOTS=16, IGP_LEVELS=8, IGP_RULES=16, IGP_NAME=30 };
 enum { CELL_FLIP=1, CELL_LIGHT, CELL_CLEAR, CELL_SKIP_DARK, CELL_SKIP_LIT, CELL_SWAP };
 typedef struct {
@@ -13,6 +14,8 @@ typedef struct {
     uint32_t cells;
     unsigned cursor, level, moves;
     bool solved;
+    ridge_board_t ridge,previous;
+    bool undo;
 } game_vm_t;
 
 typedef struct {
@@ -44,10 +47,12 @@ static inline bool igp_name_ok(const uint8_t *p,unsigned len)
 }
 static inline bool igp_check(const uint8_t *p,unsigned n)
 {
-    if(!p || n!=IGP_BYTES || memcmp(p,"IGP1",4) || badge_crc32(p+8,IGP_BYTES-8)!=igp_get(p+4))return false;
+    if(!p || n!=IGP_BYTES || memcmp(p,"IGP",3) || (p[3]!='1' && p[3]!='2') ||
+       badge_crc32(p+8,IGP_BYTES-8)!=igp_get(p+4))return false;
     unsigned w=p[8],h=p[9];
     if(w<2 || h<2 || w>5 || h>5 || !p[10] || p[10]>IGP_LEVELS ||
        !p[11] || p[11]>IGP_RULES || !igp_name_ok(p+16,p[12]) || p[13] || p[14] || p[15])return false;
+    if(p[3]=='2')return ridge_valid(p);
     uint32_t limit=1u<<(w*h);
     for(unsigned i=0;i<p[10];i++){
         const uint8_t *q=p+48+i*12;
@@ -67,6 +72,11 @@ static inline bool igp_check(const uint8_t *p,unsigned n)
 static inline void igp_level(game_vm_t *v,unsigned k)
 {
     v->level=k%v->image[10];
+    if(v->image[3]=='2'){
+        ridge_init(&v->ridge,v->image+48+v->level*20,413);
+        v->ridge.state=RIDGE_PICK;v->undo=false;
+        return;
+    }
     const uint8_t *p=v->image+48+v->level*12;
     v->cells=igp_get(p);v->cursor=p[8];v->moves=0;v->solved=false;
 }
@@ -80,6 +90,7 @@ static inline bool igp_load(game_vm_t *v,const uint8_t *image,unsigned n)
 static inline void igp_press(game_vm_t *v,int dir)
 {
     const uint8_t *p=v->image;
+    if(p[3]!='1')return;
     int w=p[8],h=p[9],size=w*h;
     if(!size)return;
     if(v->solved){if(!dir)igp_level(v,v->level+1);return;}

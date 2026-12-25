@@ -22,6 +22,8 @@ final class Library {
     private int first;
     private Index displayed;
     private List<Entry> rows=Collections.emptyList();
+    private final Ridge[] summits=new Ridge[2],undo=new Ridge[2];
+    private int summitMode;
     Library(ManagerActivity app){a=app;}
     void clear(){book=null;cover=null;title=author="";page=0;displayed=null;rows=Collections.emptyList();first=0;}
     static String size(int n){return n<1024?n+" B":n<1048576?fmt("%.1f KiB",n/1024.0):fmt("%.2f MiB",n/1048576.0);}
@@ -109,9 +111,19 @@ final class Library {
             bookPage();
         }
         else if(page==2){
-            LinearLayout games=a.panel(12);a.title(games,"游戏模块","IGP1");
-            a.label(games,"每个模块 256 字节，最多存 16 个。",10);
-            a.both(games,"检查模块",()->chooseRaw(GAME,-1),"设备游戏页",()->a.command(6,0));
+            LinearLayout games=a.panel(12);a.title(games,"叠峰 1024","IGP2");
+            try{
+                byte[] bundled=Proof.asset(a,"G01.IGP");
+                Media.validate(GAME,bundled);
+                new SummitGame(a,bundled,summits,undo,summitMode,i->summitMode=i).show(games);
+                if(!a.simulated&&!a.state.withoutCard()){
+                    if(a.state.firmware>=0x40104)
+                        a.btn(games,"安装到卡片",true,()->upload(GAME,-1,bundled,null));
+                    else a.label(games,"手机可以直接玩。安装到卡片需要固件 4.1.4。",10);
+                }
+            }catch(IOException e){a.label(games,"无法读取示例游戏",8);}
+            a.row(games,"导入游戏文件","IGP",()->chooseRaw(GAME,-1));
+            if(!a.simulated)a.row(games,"打开卡片游戏页","功能",()->a.command(6,0));
         }else{
             LinearLayout p=a.panel(12);a.title(p,"标签与记录","DATA");
             a.row(p,"NFC 标签工具","手机读写",a::openTag);
@@ -345,6 +357,9 @@ final class Library {
     }
     void upload(int t,int slot,byte[] data,byte[] jacket){
         if(!a.requireFiles())return;
+        if(t==GAME&&data.length>=4&&data[3]=='2'&&a.state.firmware<0x40104){
+            a.alert("需要卡片 4.1.4","当前固件仅支持 IGP1 游戏。");return;
+        }
         if(t==PHOTO&&a.state.withoutCard()){project(data);return;}
         if(t==PHOTO&&data.length==Halftone.PACKED&&!a.state.canPrint()){
             a.alert("需要卡片 4.0.5","更新固件，或选择固定黑白格式再写入。");return;

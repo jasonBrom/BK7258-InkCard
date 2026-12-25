@@ -1,4 +1,4 @@
-InkCard · Desktop / 山岚设备管理 4.1.3
+InkCard · Desktop / 山岚设备管理 4.1.4
 Go 1.27.x https://go.dev/
 Copyright 2009 The Go Authors.
 

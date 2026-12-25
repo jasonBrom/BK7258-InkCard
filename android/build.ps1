@@ -43,6 +43,7 @@ try {
                     'lighthouse','lighthouse_list','lighthouse_first','lighthouse_next','lighthouse_end'){
         Copy-Item -LiteralPath (Join-Path $frames "$name.png") -Destination $assets
     }
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../examples/summit/G01.IGP") -Destination $assets
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../examples/frame/ridgeline.png") -Destination $assets
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../examples/reader/lighthouse.epub") -Destination $assets
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../web/src/folio.png") -Destination $assets

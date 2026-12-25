@@ -10,8 +10,10 @@ import {makePrint,readPrint,reprint,raster,methods,papers,styles,grayModes,proof
 import {drawBits,humanSize,picture,makeJacket,makePhoto,validate} from './media'
 import {occupied,useStorage,firstFree,Storage} from './storage'
 import {png} from './panel'
-import {apply,Game,readGame} from './game'
-import {save} from './desktop'
+import {apply,Game,readGame,type Lights} from './game'
+import {RidgePad} from './RidgePad'
+import summitURL from '../../examples/summit/G01.IGP?url'
+import {native,save} from './desktop'
 import sampleURL from '../../examples/frame/ridgeline.png'
 import gameURL from '../../examples/lights/G00.IGP?url'
 type Bitmap=Awaited<ReturnType<typeof picture>>
@@ -21,7 +23,7 @@ function Slot({t,ids,value,onSelect}:{t:1|4,ids:number[],value:number,onSelect:(
     {Array.from({length:t===1?100:16},(_,i)=><option key={i} value={i}>{fileName(t,i)}{ids.includes(i)?' · 将替换':' · 空闲'}</option>)}
   </select></label>
 }
-function GamePad({game:g}:{game:Game}){
+function GamePad({game:g}:{game:Lights}){
   const [level,choose]=useState(0)
   const target=g.levels[level]
   const [state,move]=useState({cells:target.initial,cursor:target.cursor,n:0})
@@ -341,31 +343,47 @@ function Reader({store:s}:{store:Storage}){
   </>
 }
 function Games({store:s}:{store:Storage}){
-  const {dev,previewing,busy,run,action}=useCard()
+  const {a,dev,previewing,busy,run,action}=useCard()
   const [raw,choose]=useState<Uint8Array>(),[slot,select]=useState<number>()
   const [game,load]=useState<Game>()
   const ids=s.files?.games||[],i=slot??firstFree(ids,16)
-  function test(b:Uint8Array){const g=readGame(b);choose(b);load(g)}
+  const [revision,reset]=useState(0)
+  const upgrade=game?.engine==='ridge'&&!a.canRidge&&!previewing
+  function test(b:Uint8Array){
+    const g=readGame(b)
+    choose(b);load(g);reset(r=>r+1)
+  }
+  function example(url:string){
+    run('读取示例',async()=>{
+      const r=await fetch(url)
+      check(r.ok,'未能加载游戏模块')
+      test(new Uint8Array(await r.arrayBuffer()))
+      select(undefined)
+    },{refresh:false})
+  }
   return <>
-    <Box heading="游戏工作台" kicker="IGP1" className="games">
-      <p>游戏随 TF 卡安装，每个模块只有 256 字节。拨动选格，按中键落子，停下来思考时屏幕不用刷新。</p>
+    <Box heading="游戏" kicker={game?.engine==='ridge'?'IGP2':game?'IGP1':'IGP'} className="games">
       <div className="editor">
-        {game?<GamePad key={game.title+raw![4]} game={game}/>:<div className="empty"><Gamepad2/>载入一个模块试试</div>}
+        {game?.engine==='ridge'?<RidgePad key={revision} game={game}/>:game?<GamePad key={revision} game={game}/>:
+          <div className="empty ridgeIntro"><Gamepad2/><span>选一个游戏，先在这里玩</span></div>}
         <div className="stack">
+          <button className="btn btn-neutral" disabled={!!busy} onClick={()=>example(summitURL)}>试玩「叠峰 1024」</button>
+          <button className="btn" disabled={!!busy} onClick={()=>example(gameURL)}>试玩「熄灯时刻」</button>
+          {game?.engine==='ridge'&&<p>滑动棋盘或按方向键，Z 撤一步。<br/>在卡片上，短拨上下，长拨左右。</p>}
+          {!native()&&<a className="link" href="./1024.html" target="_blank" rel="noreferrer">单独打开《叠峰 1024》 ↗</a>}
           <Choose accept=".igp" pick={f=>run('校验模块',async()=>{
             check(f.size===256,'请选择 256 字节的 IGP 文件');test(new Uint8Array(await f.arrayBuffer()))
+            select(undefined)
           },{refresh:false})} disabled={!!busy}>导入 .IGP</Choose>
-          <button className="btn" disabled={!!busy} onClick={()=>run('读取示例',async()=>{
-            const r=await fetch(gameURL);check(r.ok,'未能加载游戏模块');test(new Uint8Array(await r.arrayBuffer()))
-          },{refresh:false})}>试玩「熄灯时刻」</button>
           <Slot t={4} ids={ids} value={i} onSelect={select}/>
           <InfoLink path="/blob/main/docs/games.md">模块开发指南</InfoLink>
           <InfoLink path="/blob/main/docs/game-prompt.md">给 AI 的开发提示词</InfoLink>
         </div>
       </div>
+      {upgrade&&<p role="status">本地可以试玩。安装数字游戏需要卡片固件 4.1.4 或更新版本。</p>}
       <div className="actions">
         <button className="btn" disabled={!raw||!!busy} onClick={()=>run('导出游戏模块',async()=>save(fileName(4,i),raw!),{refresh:false})}>保存 IGP</button>
-        <button className="btn btn-primary" disabled={!raw||s.blocked||!s.writable} onClick={()=>s.putFiles(async()=>[{t:4,i,bytes:raw!}],ids.includes(i)?[fileName(4,i)]:[],()=>select(undefined))}>
+        <button className="btn btn-primary" disabled={!raw||upgrade||s.blocked||!s.writable} onClick={()=>s.putFiles(async()=>[{t:4,i,bytes:raw!}],ids.includes(i)?[fileName(4,i)]:[],()=>select(undefined))}>
           <Upload/>{previewing?'预览安装':'安装到卡片'}</button>
       </div>
     </Box>
@@ -375,7 +393,7 @@ function Games({store:s}:{store:Storage}){
           test(await dev.transfer(4,k,null,p,signal));select(k)
         })}><Eye/>{fileName(4,k)}</button>{s.tools(4,k)}
       </div>))}
-      <p>卡片上从「功能 → 游戏」进入。游戏不会出现在主页的翻页序列里。</p>
+      <p>装好后，在卡片上打开「功能 → 游戏」。</p>
       {!previewing&&<div className="actions"><button className="btn btn-neutral" disabled={!!busy} onClick={()=>action(6)}>打开游戏库<ArrowRight/></button></div>}
     </Box>
   </>

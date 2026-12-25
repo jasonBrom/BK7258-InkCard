@@ -72,6 +72,7 @@ test('IAQ bands match displayed integer on card. Stale and missing values stay b
 })
 test('IGP1 host and card implement the same finite operations. All six levels have solutions',()=>{
   const b=lights(),g=readGame(b)
+  assert.ok(g.engine==='lights')
   assert.equal(g.levels.length,6)
   for(const {initial,goal} of g.levels){
     let found=false

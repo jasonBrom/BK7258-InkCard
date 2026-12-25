@@ -176,7 +176,7 @@ InkCard 使用 AD 类型 `0x21`，128 位服务 UUID `ccf62254-4b46-4193-9159-9d
 | 1 | `BADGE.BIN`、`IMG001.BIN`～`IMG099.BIN` | 480 × 800，BKG1 固定图 48,012 字节或 BKG4 可调图 192,016 字节 |
 | 2 | `BOOK.TXT` | 非空 UTF-8，至多 2 MiB |
 | 3 | `BOOK.ICV` | ICV1，封面图限制在 384 × 400 内并保留比例 |
-| 4 | `G00.IGP`～`G15.IGP` | [IGP1](../docs/games.md)，每个 256 字节 |
+| 4 | `G00.IGP`～`G15.IGP` | [IGP1 和 IGP2](../docs/games.md)，每个 256 字节。IGP2 需要显示固件 4.1.4 及以上 |
 | 5 | `NFC.TXT` | 单行文本至多 38 字节，HTTPS 网址至多 48 字节，另支持伴侣入口 |
 | 6 | `GASMODEL.BIN` | ICM3 为 2,141 字节，ICL1 为 356 字节 |
 | 7、8 | `AIR2.CSV`、`BADGE.CSV` | 只读，管理协议每份最多 4 MiB |

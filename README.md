@@ -7,7 +7,7 @@
 BK7258 · BME690 · 4.26 英寸墨水屏
 
 [![Pages](https://github.com/jasonBrom/BK7258-InkCard/actions/workflows/pages.yml/badge.svg)](https://github.com/jasonBrom/BK7258-InkCard/actions/workflows/pages.yml)
-[![固件](https://img.shields.io/badge/固件-4.1.3-25282d)](docs/firmware.md)
+[![固件](https://img.shields.io/badge/固件-4.1.4-25282d)](docs/firmware.md)
 [![License](https://img.shields.io/badge/License-MIT-e3c500)](LICENSE)
 
 [硬件](#硬件) · [编译烧录](docs/firmware.md) · [第一次使用](docs/start.md) · [在线体验](https://jasonbrom.github.io/BK7258-InkCard/) · [气味训练](docs/lab.md) · [博世采集教程](https://www.bosch-sensortec.com/software/bme/docs/process-steps/record-data.html)
@@ -44,6 +44,7 @@ BK7258 · BME690 · 4.26 英寸墨水屏
 
 - **看读数**　短按中键看趋势。海拔跟着气压变化，可以用[已知海拔校准](docs/altitude.md)。
 - **翻页**　上下拨切换相框、小智、电子书和控制中心。把无加密的 EPUB、MOBI 或 AZW3 放进 TF 卡的 `BOOKS` 目录，卡片直接读原书。
+- **玩一局**　[叠峰 1024](https://jasonbrom.github.io/BK7258-InkCard/1024.html) 可以直接在浏览器里玩。要用侧边拨轮，把[游戏文件](examples/summit/G01.IGP)放进 TF 卡根目录，再进「功能 → 游戏」。
 - **改设置**　在空气页长按中键约一秒再松开。显示设置管刷新、静置清屏和图片，按键设置管方向和长按时长。改完即存。
 
 [第一次开机](docs/start.md) · [相框](docs/frame.md) · [电子书](docs/reader.md) · [显示设置](docs/display.md) · [电池与续航](docs/power.md)

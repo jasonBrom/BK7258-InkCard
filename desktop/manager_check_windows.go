@@ -41,13 +41,22 @@ x.dataset.test="checking"
    if(document.querySelector('iframe.badgeMeter'))throw Error('测量结束后窗口未清除')
   }
   if(i===3){
-   const load=[...document.querySelectorAll('button')].find(b=>b.textContent.includes('试玩'))
+   const load=[...document.querySelectorAll('button')].find(b=>b.textContent.includes('熄灯时刻'))
    load.click()
    for(let j=0;j<20&&!document.querySelector('.gameGrid');j++)await pause()
    const step=document.querySelector('.gameGrid button')
    if(!step)throw Error('无法加载 IGP1 · '+(document.querySelector('.msg')?.textContent||''))
    step.click();await pause()
    if(!document.querySelector('.playArea').textContent.includes('1 步'))throw Error('落子失败')
+   const byText=name=>[...document.querySelectorAll('button')].find(b=>b.textContent.includes(name))
+   byText('叠峰 1024').click()
+   for(let j=0;j<20&&!document.querySelector('.ridgeGrid');j++)await pause()
+   if(!document.querySelector('.ridgeGrid'))throw Error('无法加载 IGP2')
+   byText('3 步挑战').click();await pause()
+   for(const dir of ['向左','向上','向上']){
+    document.querySelector('.ridgePad button[aria-label="'+dir+'"]').click();await pause()
+   }
+   if(!document.querySelector('.ridgeInfo').textContent.includes('1792 分'))throw Error('1024 挑战未完成')
   }
  }
  if(document.querySelectorAll('nav a').length!==8)throw Error('菜单数量有误')

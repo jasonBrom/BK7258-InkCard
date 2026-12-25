@@ -73,6 +73,33 @@ public final class CardTest {
         require(Media.validate(GAME,Files.readAllBytes(path)).contains("6 关"),"game module");
         byte[] game=Files.readAllBytes(path);game[147]=7;put(game,4,crc(game,8,248));
         block(()->Media.validate(GAME,game));
+        byte[] summit=Files.readAllBytes(path.resolveSibling("../summit/G01.IGP"));
+        require(Media.validate(GAME,summit).contains("2 种开局"),"IGP2 package");
+        for(int pos:new int[]{8,9,10,11,12,13,16,47,48,63,64,67,79,86,88,255}){
+            byte[] copy=summit.clone();
+            copy[pos]=(byte)255;put(copy,4,crc(copy,8,248));
+            block(()->Media.validate(GAME,copy));
+        }
+        for(int seed:new int[]{0,1,413,-1,Integer.MAX_VALUE,Integer.MIN_VALUE}){
+            Ridge route=new Ridge(summit,1,seed);
+            assert route.seed==413&&route.slide(5)==route;
+            Ridge first=route.slide(3);
+            assert first.score==256&&first.seed==2022313431&&first.spawn==3;
+            Ridge win=first.slide(0).slide(0);
+            assert win.state==Ridge.WON&&win.moves==3&&win.score==1792&&win.cells[0]==10&&win.spawn==-1;
+            assert win.slide(2)==win&&route.moves==0;
+            Ridge free=new Ridge(summit,0,seed);
+            assert free.slide(1).score==4&&Arrays.equals(free.slide(1).cells,free.slide(1).cells);
+        }
+        Ridge climb=new Ridge(summit,0,1);
+        String route=Files.readString(path.resolveSibling("../summit/replay.txt")).trim();
+        for(int i=0;i<route.length();i++){
+            Ridge after=climb.slide("URDL".indexOf(route.charAt(i)));
+            assert after!=climb;
+            climb=after;
+        }
+        assert climb.state==Ridge.WON && climb.score==9192 && climb.moves==456 && climb.cells[3]==10;
+        System.out.println("PASS IGP2, 456-move climb, repeatable summit challenge and invalid layouts");
         byte[] p=Media.bits(new int[]{0xff000000,0xffffffff,0xff000000},3,1,true);
         assert p.length==1&&u(p,0)==0x5f;
         assert Arrays.equals(Halftone.luma(new int[]{0,0xff000000,0xffff0000},100),new byte[]{-1,0,54});

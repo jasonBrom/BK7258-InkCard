@@ -19,14 +19,37 @@ def integer(x, lo, hi):
     check(type(x) is int and lo <= x <= hi, f"expected integer {lo}..{hi}, got {x!r}")
     return x
 
-
 def compile_module(game):
-    check(type(game) is dict and set(game)=={"title","size","levels","press"}, "expected title, size, levels, press")
+    check(type(game) is dict, "expected a game object")
+    ridge = game.get("engine") == "ridge"
+    expected = {"title", "engine", "levels"} if ridge else {"title", "size", "levels", "press"}
+    check(set(game) == expected, "unexpected or missing fields")
     name = game["title"]
     check(type(name) is str, "expected a text title")
     encoded = name.encode("utf-8")
     check(name == name.strip(" ") and 1 <= len(encoded) <= 30 and
           all(" " <= c <= "~" or "\u4e00" <= c <= "\u9fff" for c in name), "title")
+    if ridge:
+        levels = game["levels"]
+        check(type(levels) is list, "expected an array of starting boards")
+        # IGP2 engine 1. Each board has 16 exponents and an optional par.
+        data = bytearray(256)
+        data[:4] = b"IGP2"
+        data[8:13] = bytes([4, 4, integer(len(levels), 1, 8), 1, len(encoded)])
+        data[16:16 + len(encoded)] = encoded
+        for k, level in enumerate(levels):
+            check(type(level) is dict and {"tiles"} <= set(level) <= {"tiles", "par"}, "tiles, optional par")
+            rows = level["tiles"]
+            check(type(rows) is list and len(rows) == 4 and
+                  all(type(row) is list and len(row) == 4 for row in rows), "expected 4 by 4")
+            tiles = [integer(v, 0, 512) for row in rows for v in row]
+            check(0 in tiles and any(tiles), "need a tile and a gap")
+            check(all(v != 1 and (v & (v - 1)) == 0 for v in tiles), "use zero or powers of two from 2 to 512")
+            offset = 48 + 20 * k
+            data[offset:offset + 16] = bytes(max(v.bit_length() - 1, 0) for v in tiles)
+            data[offset + 16] = integer(level.get("par", 0), 0, 99)
+        struct.pack_into("<I", data, 4, zlib.crc32(data[8:]))
+        return bytes(data)
     check(type(game["size"]) is list and len(game["size"]) == 2, "expected size [width, height]")
     w, h = (integer(v, 2, 5) for v in game["size"])
     levels = game["levels"]
@@ -102,6 +125,8 @@ def solve(b, k):
 
 def verify(game):
     blob = compile_module(game)
+    if blob[:4] == b"IGP2":
+        return blob, [f"par {x['par']}" if x.get("par") else "open climb" for x in game["levels"]]
     paths = []
     for k, level in enumerate(game["levels"]):
         board, goal = struct.unpack_from("<II", blob, 48 + 12*k)

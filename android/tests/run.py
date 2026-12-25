@@ -14,7 +14,7 @@ def tool(name):
     return str(jdk/name) if jdk else name
 
 with tempfile.TemporaryDirectory() as tmp:
-    main=[src/(n+'.java') for n in 'Card Capture Media Altimeter Halftone Trend Channel BleWire Upgrade Pairing Reading Session'.split()]
+    main=[src/(n+'.java') for n in 'Card Capture Media Ridge Altimeter Halftone Trend Channel BleWire Upgrade Pairing Reading Session'.split()]
     run([tool('javac'),'-encoding','UTF-8','-d',tmp,*main,tap/'TagFlow.java',*here.glob('*Test.java')],check=True)
     java=[tool('java'),'-ea','-cp',tmp]
     run([*java,'dev.inkcard.link.CardTest',repo/'examples/lights/G00.IGP'],check=True)

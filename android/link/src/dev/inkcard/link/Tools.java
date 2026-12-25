@@ -122,7 +122,7 @@ final class Tools {
         });
         a.row(reset,"恢复默认设置","保留 TF",()->a.setting(6,"恢复设备默认设置"));
         if(a.state.firmware>=0x40100)a.row(reset,"忘记所有配对设备","",()->a.setting(7,"忘记所有配对设备"));
-        a.put("山岚随行   /   4.1.3    ·    BK7258 InkCard\n本软件使用 MiSans 字体。",12,DIM,18);
+        a.put("山岚随行   /   4.1.4    ·    BK7258 InkCard\n本软件使用 MiSans 字体。",12,DIM,18);
         a.refresh(()->{
             Air s=a.state;byte[] b=s.raw;
             info.setText(a.simulated?"模拟预览":"固件 "+ver(s.firmware)+"    /    "+s.supply()+"\n"+

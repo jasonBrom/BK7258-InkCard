@@ -43,12 +43,28 @@ final class Media {
                 return strict(b,28,title)+" "+strict(b,28+title,author);
             }
             case GAME:{
-                require(n==256&&tag.equals("IGP1")&&crc(b,8,248)==get(b,4),"游戏格式或 CRC 不匹配");
+                boolean ridge=tag.equals("IGP2");
+                require(n==256&&(ridge||tag.equals("IGP1"))&&crc(b,8,248)==get(b,4),"游戏格式或 CRC 不匹配");
                 int w=u(b,8),h=u(b,9),levels=u(b,10),ops=u(b,11),len=u(b,12);
                 require(w>=2&&w<=5&&h>=2&&h<=5&&levels>0&&levels<=8&&ops>0&&ops<=16&&len>0&&len<=30&&
                     (b[13]|b[14]|b[15])==0,"游戏规格超出限制");
                 String name=strict(b,16,len);
                 require(name.trim().equals(name)&&name.matches("[ -~一-鿿]+"),"游戏名称无效");
+                if(ridge){
+                    require(w==4&&h==4&&ops==1,"需要 4 × 4 数字棋盘");
+                    for(int i=16+len;i<48;i++)require(b[i]==0,"名称后多余数据");
+                    for(int k=0;k<levels;k++){
+                        int at=48+k*20,count=0;
+                        for(int i=0;i<16;i++){
+                            int rank=u(b,at+i);
+                            require(rank<=9,"方块数字无效");
+                            if(rank>0)count++;
+                        }
+                        require(count>0&&count<16&&u(b,at+16)<=99&&(b[at+17]|b[at+18]|b[at+19])==0,"开局或挑战步数无效");
+                    }
+                    for(int i=48+20*levels;i<n;i++)require(b[i]==0,"关卡后多余数据");
+                    return name+"    "+levels+" 种开局";
+                }
                 for(int i=0;i<levels;i++){
                     int p=48+12*i,a=get(b,p),z=get(b,p+4);
                     require(a!=z&&a>=0&&z>=0&&a<(1<<(w*h))&&z<(1<<(w*h))&&u(b,p+8)<w*h&&

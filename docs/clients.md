@@ -4,6 +4,8 @@
 
 ![管理台概览和 ID62R 预览](assets/console.png)
 
+想先玩一局，可以直接开[叠峰 1024](https://jasonbrom.github.io/BK7258-InkCard/1024.html)。在 Windows 和网页上也能从「游戏模块」载入，安卓手机打开「文件 → 游戏」就能滑动棋盘。试玩无需连接设备，写入卡片时再选空闲位置。详见[玩法和文件格式](games.md)。
+
 ## 选哪个客户端
 
 | 要做的事 | [Windows x64](#windows) | [原生 Android](#原生-android) | 网页 |

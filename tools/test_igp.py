@@ -25,6 +25,36 @@ class Modules(unittest.TestCase):
         self.assertEqual(zlib.crc32(b[8:]), struct.unpack_from("<I", b, 4)[0])
         self.assertEqual([len(p) for p in paths], [1, 2, 3, 3, 4, 5])
 
+    def test_ridge(self):
+        directory = ROOT / "examples/summit"
+        source = json.loads((directory / "summit.json").read_text("utf-8"))
+        data, names = verify(source)
+        self.assertEqual(data, (directory / "G01.IGP").read_bytes())
+        self.assertEqual(names, ["open climb", "par 3"])
+        self.assertEqual(len(data), 256)
+        self.assertEqual(data[:4], b"IGP2")
+        self.assertEqual(data[8:12], bytes([4, 4, 2, 1]))
+        self.assertEqual(zlib.crc32(data[8:]), struct.unpack_from("<I", data, 4)[0])
+        self.assertEqual(data[84], 3)
+        self.assertFalse(any(data[85:]))
+        for k, room in enumerate(source["levels"]):
+            ranks = data[48 + k * 20:64 + k * 20]
+            self.assertEqual([1 << v if v else 0 for v in ranks], sum(room["tiles"], []))
+        for value in [-1, True, 1, 3, 4.0, 501, 1024]:
+            bad = copy.deepcopy(source)
+            bad["levels"][0]["tiles"][0][0] = value
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                verify(bad)
+        for board in ([], [[0]*4]*4, [[2]*4]*4, [[2]*4]*3, [[2]*3]*4):
+            with self.assertRaises(ValueError):
+                verify({**source, "levels": [{"tiles": board}]})
+        for value in [-1, True, 1.5, 100]:
+            with self.assertRaises(ValueError):
+                verify({**source, "levels": [{**source["levels"][0], "par": value}]})
+        for bad in ({"engine": "other"}, {"size": [2, 2]}, {"levels": []}, {"levels": source["levels"] * 5}):
+            with self.assertRaises(ValueError):
+                verify({**source, **bad})
+
     def test_docs(self):
         f = (ROOT / "docs/games.md").read_text("utf-8")
         data = json.loads(f.split(chr(96)*3 + "json\n")[1].split(chr(96)*3)[0])

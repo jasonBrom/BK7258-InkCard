@@ -102,7 +102,14 @@ static void back(model_t *m)
     switch (m->view) {
     case PC_VIEW:m->pc=(pc_panel_t){0};m->view=DIRECTORY;m->focus=DIR_PC;break;
     case FRAME_OPTIONS:m->view=ALBUM;m->focus=0;break;
-    case MODULE_PLAY:m->view=ROOT;game_list(m);break;
+    case MODULE_PLAY:{
+        /* A rescan can change row numbers. Return to the same TF file. */
+        game_library_t *g=&m->games;
+        unsigned slot=m->focus<g->count?g->slot[m->focus]:IGP_SLOTS;
+        m->view=ROOT;game_list(m);
+        for(unsigned i=0;i<g->count;i++)if(g->slot[i]==slot){m->focus=i;break;}
+        break;
+    }
     case ENERGY_OPTIONS:m->page=HUB_PAGE;m->view=DIRECTORY;m->focus=DIR_ENERGY;break;
     case HA_OPTIONS:m->page=HUB_PAGE;m->view=DIRECTORY;m->focus=DIR_HA;break;
     case FORGET_CLIENTS:

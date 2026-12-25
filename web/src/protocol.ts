@@ -91,7 +91,7 @@ export function parseSnapshot(a:Uint8Array) {
   const v=(bit:number,x:number,divisor=1)=>valid(bit)?s(x)/divisor:null
   check(n(4)>>>16===4 && a[64]<8, '需要山岚 4.x 显示固件')
   return {
-    firmware:version(n(4)),panelSettings:n(4)>=0x40100,seq:n(8),age:n(12),flags,usb:!!(n(20)&1),charging:(n(20)&3)===3,
+    firmware:version(n(4)),canRidge:n(4)>=0x40104,panelSettings:n(4)>=0x40100,seq:n(8),age:n(12),flags,usb:!!(n(20)&1),charging:(n(20)&3)===3,
     mv:n(24),temperature:v(0,28,100),humidity:v(0,32,100),pressure:v(0,36,100),
     gas:v(1,40,1000),iaq:v(2,44,10),tvoc:v(3,48),eco2:v(4,52),height:flags&16384?v(5,140,10):v(5,56),
     uptime:n(60),page:a[64],view:a[65],focus:a[66],accuracy:a[67],beacon:!!a[68],voice:a[69],

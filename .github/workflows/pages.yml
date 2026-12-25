@@ -6,6 +6,7 @@ on:
       - 'web/**'
       - 'docs/assets/screens/**'
       - 'examples/lights/**'
+      - 'examples/summit/**'
       - 'examples/reader/folio.py'
       - 'examples/reader/north.png'
       - 'firmware/licenses/MiSans*'
@@ -58,6 +59,7 @@ jobs:
           npm test
           npm run build
           test -s dist/index.html
+          test -s dist/1024.html
           test -s dist/WEB_LICENSES.txt
           test -s dist/MiSans-Agreement.pdf
       - name: Check the firmware wire format and package the Home Assistant integration
