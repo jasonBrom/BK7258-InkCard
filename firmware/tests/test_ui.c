@@ -675,6 +675,14 @@ int main(void)
         m.status=1;key(KEY_AUTO);assert(m.view==GRAY_PROMPT && !m.note);
         key(KEY_OK);assert(m.view==GRAY_PROMPT && !m.gc16_request);
         snap("gray16_prompt");
+        /* The local camera check may use the lettering on the chooser
+         * even with a binary undercoat between that page and the ramp. */
+        uint8_t strip[53*60];
+        memcpy(strip,memory+1+442*60,sizeof strip);
+        key(KEY_NEXT);assert(m.view==GRAY_PROMPT && m.focus==GOPT_BASE);
+        snap("gray16_base");
+        assert(!memcmp(strip,memory+1+442*60,sizeof strip));
+        key(KEY_PREV);assert(m.view==GRAY_PROMPT && m.focus==GOPT_FAST);
         app_input(&m,KEY_OK,true);assert(m.view==ALBUM && m.gc16_request && m.frame_gray==GRAY_PURE);
         planes("gray16",true);
         key(KEY_SOUND);assert(!m.gc16_request && m.view==FRAME_OPTIONS);

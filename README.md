@@ -18,7 +18,7 @@
 
 打开[网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)，试试拖动卡片、切换相框、[打开书架](https://jasonbrom.github.io/BK7258-InkCard/#reader)或[玩一局熄灯时刻](https://jasonbrom.github.io/BK7258-InkCard/#games)。模拟预览使用示例读数。不登录账号、不接硬件也能用这些功能。
 
-**4.0.29**　桌上常开空气页，数字一直变，分隔线可能几个小时都在原处。新版借已有的全刷，把整页往旁边挪一两个像素。[切换五个位置看重叠](https://jasonbrom.github.io/BK7258-InkCard/compare.html#dwell)。[深度清屏](docs/display.md#深度清屏)保留在设置里，完成后有提示。
+**4.0.30**　修正 16 灰把[屏幕最外沿](docs/display.md#16-灰外圈变黑)刷黑的设置。封面日常仍用柔和黑白。空气页常开时，借已有的全刷把整页挪一两个像素。[切换五个位置看重叠](https://jasonbrom.github.io/BK7258-InkCard/compare.html#dwell)。[深度清屏](docs/display.md#深度清屏)保留在设置里，完成后有提示。
 
 **书封上的旧字**　默认柔和黑白如果清楚，可以一直用。试验用的「16 灰打底」用封面本身的黑白轮廓覆盖旧画面，再显示灰阶。「16 灰快显」省去打底。两项都可能残影或损伤屏幕，只在常温、USB 供电下单次试用。[看菜单](docs/reader.md#看封面时卡片做了什么) · [看打底和完成时的图](https://jasonbrom.github.io/BK7258-InkCard/compare.html#target16) · [实测记录](docs/validation.md)
 

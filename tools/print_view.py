@@ -67,6 +67,7 @@ def main() -> None:
         'pairs': [[names.index(p) for p in pair] for pair in FRAMES],
         'target': base64.b64encode(make_card()).decode('ascii'),
         'positions': [image(f'429/desk_pos{i}') for i in range(1, 5)],
+        'underlayChooser': image('430/gray16_base'),
         'choosers': [image('429/'+name) for name in
                      ('shelf16_prompt', 'info16_prompt', 'gray16_prompt')],
     }

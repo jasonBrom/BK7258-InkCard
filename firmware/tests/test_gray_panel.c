@@ -12,6 +12,7 @@
 static bool four,deep,unplugged,undercoat,base_sent,rails_up,binary,drop_after_base;
 static unsigned stops,starts,bank,drop_at,pair_bytes[5];
 static unsigned pairs;
+static unsigned vbd=0xc0; /* power-on Hi-Z, independent of pixel RAM */
 static ink_gc16_t shade;
 bool board_level(unsigned pin)
 {
@@ -33,6 +34,8 @@ static void check_bits(void)
         unsigned pix=(level_bit(fb,x,y)?2u:0u)+level_bit(low_plane,x,y);
         unsigned raw=((ram[1][y][x/8]&bit)?2u:0u)+!!(ram[0][y][x/8]&bit);
         assert(pix+raw==3);
+        /* In the OSPTEK waveform, paper (11) selects GS0. */
+        if(pix==3)assert(vbd==raw);
         seen|=1u<<pix;
     }
     assert(seen==15);
@@ -49,6 +52,9 @@ static void check_digit(unsigned pass)
                       2*level_bit(shade.fine[0],x,y)+level_bit(shade.fine[1],x,y);
         unsigned raw=2*!!(ram[1][y][x/8]&bit)+!!(ram[0][y][x/8]&bit);
         assert(raw==((ink16_exposure[code]>>bits[pass])&3u));
+        /* Every pass must give the border the same waveform as a
+         * paper pixel, even when the host only reloads picture RAM. */
+        if(code==15)assert(vbd==raw);
         seen|=1u<<code;
     }
     assert(binary?seen==0x8001u:seen==65535u);
@@ -101,6 +107,13 @@ static void check_wave(const uint8_t *w,unsigned pass)
 int bk_spi_write_bytes_async(spi_id_t id,const void *v,uint32_t n)
 {
     const uint8_t *d=v;
+    if(!four || (undercoat && !base_sent)){
+        if(dc && cmd==0x3c){assert(n==1);vbd=d[0];}
+        if(!dc && d[0]==0x20){
+            if(mode==0xf7)assert(vbd==1);
+            if(mode==0xff)assert(vbd==0x80);
+        }
+    }
     if(!four)return bw_write(id,v,n);
     assert(power && selected && active && !in_flight && !delayed && !credit);
     assert(!driving || badge_due(tick,busy_release));
@@ -164,7 +177,7 @@ int bk_spi_write_bytes_async(spi_id_t id,const void *v,uint32_t n)
         if(cmd==0x26){assert(stage==4 && !bytes24);bytes26+=n;}
         if(cmd==0x24){assert(stage==4 && bytes26);bytes24+=n;}
         if(cmd==0x21){assert(stage==(pairs?4u:5u) && n==2 && !d[0] && !d[1]);stage=6;}
-        if(cmd==0x3c)assert(n==1 && !d[0]);
+        if(cmd==0x3c){assert(stage==0 && n==1);vbd=d[0];}
         /* A retained B/W controller is put to sleep before cold start. */
         if(cmd==0x10 && stage){assert(!rails_up && stage==7 && n==1 && d[0]==3);stage=8;}
         return bw_write(id,v,n);
@@ -179,6 +192,7 @@ static bool draw(unsigned drop,bool force)
     assert(!four);
     four=true;stage=bytes26=bytes24=events=0;fault=drop;
     pairs=stops=starts=0;
+    vbd=0xc0;
     base_sent=rails_up=false;
     bool ok=deep?epd_present_gc16_poll(fb,low_plane,&shade,undercoat,poll_watch):
                   epd_present_gray_poll(fb,low_plane,force,poll_watch);
@@ -315,5 +329,6 @@ int main(void)
     check(0xf7);
     printf("PASS 4-level SPI, both planes, %u fail points, BUSY and B/W recovery\n",all-2);
     temporal();
+    puts("PASS SSD1677 border follows paper across 4G, GC16, F7 and FF");
     return 0;
 }

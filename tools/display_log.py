@@ -21,9 +21,12 @@ DRAW = re.compile(
     rb'\bpaint (local|fast|full) windows=(\d+) bytes=(\d+) '
     rb'drive=(\d+) total=(\d+) ok=([01])\b'
 )
-EVENT = re.compile(rb'\b(EPMIR|EPBASE|EPWEAR|EPSTAT|EPSEL|EPX|EPSW|EPUNC|TF_log)=([^\s\x1b]*)')
+EVENT = re.compile(rb'\b(EPMIR|EPBASE|EPWEAR|EPSTAT|EPSEL|EPX|EPSW|EPUNC|EPHOLD|EPSHIFT|TF_log)=([^\s\x1b]*)')
 FIELDS = {b'EPMIR': 6, b'EPBASE': 5, b'EPWEAR': 5, b'TF_log': 1,
-          b'EPSTAT': 6, b'EPSEL': 6, b'EPX': 8, b'EPSW': 4, b'EPUNC': 5}
+          b'EPSTAT': 6, b'EPSEL': 6, b'EPX': 8, b'EPSW': 4, b'EPUNC': 5,
+          b'EPHOLD': 4, b'EPSHIFT': 4}
+HOME_OFFSETS = ((0, 0), (-1, 2), (2, 1), (1, -2), (-2, -1))
+HOLD_SECONDS = 1800
 
 
 def timings(values):
@@ -78,6 +81,10 @@ def report(lines, samples, require_bus=False):
     reset_ms, uncertain_ms = [], []
     reset_reasons = Counter()
     last_kind = None
+    # EPHOLD and EPSHIFT precede EPWEAR, EPSTAT, paint, then EPX.
+    # Only credit events paired with a successful full, dual-plane draw.
+    pending_paper = paper_wear = last_shift = None
+    positions, shift_intervals, held_seconds = [], [], []
     last_full = None
     # EPWEAR belongs to the current draw. A zeroed counter dump follows
     # a full drive. Keep the last non-reset values for context only.
@@ -121,7 +128,7 @@ def report(lines, samples, require_bus=False):
         if b'AQD=' in line:
             m = re.search(rb'\bAQD=(\d+),\d+,[01],[01],(\d+),1(?![\w,])', line)
             confirmed = bool(m and tuple(map(int, m.groups())) == preview)
-        if re.search(rb'\b(?:EPQ|EPSEL|EPSTAT|EPX|EPMIR|EPWEAR|EPSW|EPUNC)=', line):
+        if re.search(rb'\b(?:EPQ|EPSEL|EPSTAT|EPX|EPMIR|EPWEAR|EPSW|EPUNC|EPHOLD|EPSHIFT)=', line):
             drew = True
         if b'paint ' in line:
             drew = True
@@ -134,6 +141,13 @@ def report(lines, samples, require_bus=False):
                             (reason == 2) != bool(selected and selected[5])):
                         flags['reset_mismatch'] += 1
                     pending_reset = None
+                paper = pending_paper
+                if paper is not None:
+                    if (paper[1][0] != last_status or mode != b'full' or ok != b'1'
+                            or (windows, size) != (b'1', b'48000') or paper_wear != 0xF7):
+                        flags['paper_mismatch'] += 1
+                        paper = None
+                    pending_paper = paper_wear = None
                 if ok == b'1':
                     name = mode.decode('ascii')
                     if not (1 <= int(windows) <= 18 and 1 <= int(size) <= 48000
@@ -142,7 +156,9 @@ def report(lines, samples, require_bus=False):
                     times[name].append(int(total))
                     drives[name].append(int(drive))
                     overhead[name].append(int(total) - int(drive))
-                    pending = name, int(size), int(drive), last_status, last_kind == b'full'
+                    if pending is not None and pending[-1] is not None:
+                        flags['unpaired_paper'] += 1
+                    pending = name, int(size), int(drive), last_status, last_kind == b'full', paper
                     last_status = None
                     if last_kind == b'full':
                         counts['following'] += 1
@@ -178,6 +194,22 @@ def report(lines, samples, require_bus=False):
                 status[v[0]] += 1
                 if v[0] != 0:
                     flags['tf_failure'] += 1
+            elif name in (b'EPSHIFT', b'EPHOLD'):
+                if not 0 <= v[0] <= U32:
+                    raise ValueError('invalid paper clock')
+                if name == b'EPSHIFT':
+                    _, index, x, y = v
+                    if not 0 <= index < len(HOME_OFFSETS) or (x, y) != HOME_OFFSETS[index]:
+                        raise ValueError('invalid home position')
+                else:
+                    _, age, erased, flips = v
+                    if (not HOLD_SECONDS <= age <= 65535 + U32 // 1000
+                            or not 0 <= erased <= flips <= 480 * 800
+                            or (erased < 512 and flips < 1536)):
+                        raise ValueError('invalid stationary change')
+                if pending_paper is not None or last_status is not None:
+                    flags['unpaired_paper'] += 1
+                pending_paper, paper_wear = (name, v), None
             elif name == b'EPSW':
                 tick, reason, configured, duration = v
                 if (not 0 <= tick <= U32 or reason not in (1, 2, 3)
@@ -228,13 +260,29 @@ def report(lines, samples, require_bus=False):
                 if pending is None:
                     flags['unpaired_plane_transfer'] += 1
                     continue
-                kind, size, expected_drive, stamp, follows_full = pending
+                kind, size, expected_drive, stamp, follows_full, paper = pending
                 pending = None
                 if ((stamp is not None and stamp != tick) or full != (kind == 'full')
                         or rapid or sent < size or drive != expected_drive
                         or (kind == 'local' and not warm) or (full and warm)
                         or (not warm and sent != 96000)):
                     flags['plane_transfer_mismatch'] += 1
+                elif paper is not None:
+                    if paper[0] == b'EPHOLD':
+                        held_seconds.append(paper[1][1])
+                    else:
+                        index = paper[1][1]
+                        # A recording may start mid-session. Never infer
+                        # the start of a dwell from the first UART sample.
+                        if last_shift is not None:
+                            spacing = (tick - last_shift) & U32
+                            shift_intervals.append(spacing)
+                            if spacing < HOLD_SECONDS * 1000:
+                                flags['early_shift'] += 1
+                            if index != (positions[-1] + 1) % len(HOME_OFFSETS):
+                                flags['position_sequence'] += 1
+                        positions.append(index)
+                        last_shift = tick
                 payload[kind].append(sent)
                 if follows_full:
                     # A 48 kB target can be a warm differential. Measure
@@ -284,6 +332,10 @@ def report(lines, samples, require_bus=False):
             elif name == b'EPWEAR':
                 counts['wear'] += 1
                 tick, passes, flips, peak, mode = v
+                if pending_paper is not None:
+                    if paper_wear is not None:
+                        flags['unpaired_paper'] += 1
+                    paper_wear = mode
                 if mode == 0xF7:
                     if last_full is not None:
                         full_spacing.append((tick - last_full) & U32)
@@ -294,6 +346,8 @@ def report(lines, samples, require_bus=False):
                     previous_wear = {'passes': passes, 'flips': flips, 'peak': peak}
     if len(intervals) != samples - 1:
         raise ValueError(f'only {len(intervals) + int(prev is not None)} of {samples} samples')
+    if pending_paper is not None or (pending is not None and pending[-1] is not None):
+        flags['unpaired_paper'] += 1
     paints = sum(map(len, times.values()))
     if selected is not None:
         flags['unpaired_plan'] += 1
@@ -359,6 +413,8 @@ def report(lines, samples, require_bus=False):
         },
         'mirror_ms': timings(mirrors),
         'after_full': counts['after_full'],
+        'stationary': {'positions': positions, 'shift_interval_ms': timings(shift_intervals),
+                       'changed_tile_age_s': timings(held_seconds)},
         'full_spacing_ms': timings(full_spacing),
         'last_counters_before_full': at_full,
         'tf_status': dict(status),
@@ -373,12 +429,17 @@ def main():
                         help='number of AQ2 records, including both endpoints')
     parser.add_argument('--require-bus', action='store_true',
                         help='expect 4.0.7+ EPSTAT, EPX and EPSEL diagnostics for applicable draws')
+    parser.add_argument('--require-shift', action='store_true',
+                        help='require at least one confirmed 4.0.29+ home position change')
     args = parser.parse_args()
     results = []
     for i, path in enumerate(args.files, 1):
         try:
             with path.open('rb') as stream:
-                results.append(report(stream, args.samples, args.require_bus))
+                result = report(stream, args.samples, args.require_bus)
+                if args.require_shift and not result['stationary']['positions']:
+                    result['warnings']['no_home_shift'] = 1
+                results.append(result)
         except OSError:
             parser.error(f'input {i} could not be read')
         except ValueError as err:

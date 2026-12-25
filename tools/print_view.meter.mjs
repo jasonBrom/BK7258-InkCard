@@ -316,8 +316,9 @@ function plot(svg, entries) {
   }
 }
 
-// In 4.0.27 both frame confirmations put exactly the same sentence on
-// the future chart ramp. Estimate the part of a photo that follows its
+// Both frame modes put the same sentence on the future chart ramp.
+// The 4.0.29+ optional underlay is flat on each side of x=240 here.
+// Compare the earlier confirmation, not the underlay, against its
 // actual glyphs. A column/row-only change has zero projection. No search
 // for a best match: bright or dark JPEG speckles shouldn't pick an offset.
 export function oldInk(image, previous, corners=anchors) {

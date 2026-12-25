@@ -357,6 +357,37 @@ test('the single factory baseline is exactly bit 3 of every 16-level destination
   assert.equal(oldInk(frame('levels16'),frame('gray16_prompt','429')).direction,0)
 })
 
+test('the 4.0.30 underlay cannot imprint the lettering in the test ramp', t => {
+  const chooser=frame('gray16_base','430')
+  const band=im=>im.data.subarray(442*480*4,495*480*4)
+  assert.deepEqual(band(chooser),band(frame('gray16_prompt','429')))
+  assert.notDeepEqual(chooser.data,frame('gray16_prompt','429').data)
+  const card=frame('levels16')
+  // This is the region sampled by oldInk, including its displaced controls.
+  // No glyph can be present on the intermediate black/white frame here.
+  for(let y=442;y<=494;++y)for(let x=57;x<=422;++x)
+    assert.equal(card.data[(y*480+x)*4]>=128,x>=240)
+  function residual(delta, offset=0, half=false) {
+    const a=frame('levels16')
+    for(let y=442;y<=494;++y)for(let x=57;x<=422;++x) {
+      const i=4*(y*480+x)
+      const glyph=!chooser.data[i-4*offset]&&(!half||x<240)
+      // A visible step left behind by the underlay and row/column shading.
+      const v=card.data[i]+(x<240?-4:4)+(x%5)-(y%4)-(glyph?delta:0)
+      a.data.fill(v,i,i+3)
+    }
+    return oldInk(a,chooser)
+  }
+  for(const delta of [0,-8,8]) {
+    const z=residual(delta)
+    assert.equal(z.direction,Math.sign(delta))
+    for(const side of [z.left,z.right])assert.ok(Math.abs(side.shift-delta)<.2)
+    t.diagnostic('Underlay, inserted '+delta+', measured '+z.left.shift.toFixed(2)+' / '+z.right.shift.toFixed(2))
+  }
+  assert.equal(residual(8,8).direction,0)
+  assert.equal(residual(8,0,true).direction,0)
+})
+
 test('five positions keep every black pixel and the overlap uses their intersection', () => {
   const all=frame('desk_fixed','429'), base=frame('desk_pos0','429')
   const overlap=new Uint8Array(480*800)

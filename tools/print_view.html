@@ -91,6 +91,9 @@ details[open]>summary{padding-bottom:6px}
 .primer .caution{border-left:4px solid var(--sulfur);padding-left:12px;margin:0}
 .primer img,.history img{width:174px;height:auto;flex:none;border:1px solid var(--rule)}
 .history img{width:115px}
+#historyMode{font:inherit;font-weight:600;color:var(--ink);background:#fafbf8;border:1px solid var(--ink);border-radius:0;padding:7px;max-width:100%}
+#historyMode:focus-visible{outline:3px solid #3a70ea;outline-offset:2px}
+#historyLabel{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}
 #target #inspect{padding:7px 13px;background:var(--sulfur);border:0}
 #target #inkResult{font-size:15px;font-weight:650;color:var(--ink);margin-top:12px}
 #inkNumbers{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
@@ -161,7 +164,7 @@ th:first-child,td:first-child{text-align:left}
 <header><div class="wrap"><span class="brand" aria-hidden="true"></span><b>山岚</b><span class="word mono">INKCARD / DISPLAY</span><span class="mono right">480 × 800　1 / 2 / 4 BIT</span></div></header>
 <main>
 <div class="intro">
- <div><div class="mono kicker">DISPLAY STUDY　/　4.0.29</div><h1>墨水屏显示对照</h1></div>
+ <div><div class="mono kicker">DISPLAY STUDY　/　4.0.30</div><h1>墨水屏显示对照</h1></div>
  <div class="toolbar">
   <div id="side" class="controls" role="group" aria-label="选择左右样张"><button>并排</button><button>左图</button><button>右图</button></div>
   <div id="zoom" class="controls" role="group" aria-label="缩放"><button>适应</button><button>1×</button><button>2×</button><button>4×</button></div>
@@ -182,13 +185,14 @@ th:first-child,td:first-child{text-align:left}
  <output id="fixedReadout"></output>
 </div>
 <details id="guide" hidden>
- <summary><span id="where">大封面怎么选</span><span class="mono">4.0.29</span></summary>
+ <summary><span id="where">大封面怎么选</span><span class="mono">4.0.30</span></summary>
  <div class="primer">
   <img id="chooser" width="480" height="800" alt="卡片上的灰阶确认页">
   <div>
    <p id="route"></p>
    <p><strong>16 灰快显</strong>　4.0.27 在这块卡片上显示一张书封，驱动用时 2.47 秒。满屏照片能省的传输时间较少。</p>
-   <p><strong>16 灰打底</strong>　先刷一次目标图的黑白轮廓，再显示同一张图的灰阶。<a href="#target16">查看两帧</a>。是否减轻旧影还要看实物。日常书封可保留「柔和黑白」。</p>
+   <p><strong>16 灰打底</strong>　先刷一次目标图的黑白轮廓，再显示同一张图的灰阶。<a href="#target16">查看两帧</a>。这台样机驱动用时约 4.14 秒，封面内仍有旧影。日常书封建议保留「柔和黑白」。</p>
+   <p><strong>屏幕边缘</strong>　4.0.30 让外边框跟随纸白，实测黑圈已消失。边框在画布外，预览只展示送到屏幕的像素。</p>
    <p class="caution">两项都是非原厂实验波形，可能残影或损伤屏幕。保持 USB 供电，常温下单次试用。上下短拨选择，中键确认，长按中键取消。</p>
   </div>
  </div>
@@ -219,11 +223,18 @@ th:first-child,td:first-child{text-align:left}
      <p id="comment"></p>
      <details id="ghost">
       <summary>检查相框确认页的旧字残影</summary>
-      <p>适用于 4.0.27 至 4.0.29 的「16 灰快显」。选「打底」时中间插入了另一帧，不能用这张确认页判断。请在卡片相框里选满屏、原构图、100% 对比度，上一屏应是下图。按中键试显本张测试卡，停稳后拍一张。管理端直接试显、封面照片和其他构图不适用。</p>
+      <p>只适用于相框满屏、原构图、100% 对比度的测试卡实拍图。请用已有照片。普通书封、直接推送的测试卡和其他构图不适用。</p>
+      <label id="historyLabel">当时的模式
+       <select id="historyMode">
+        <option value="fast">16 灰快显 · 4.0.27–30</option>
+        <option value="base">16 灰打底 · 4.0.29–30</option>
+       </select>
+      </label>
       <div class="history">
        <img id="previous" width="480" height="800" alt="相框确认页，检查旧字只显示一次，不改变日常设置">
        <div>
-        <p>只检查渐变带上原来写着「只显示一次，不改变日常设置」的位置。16 灰属于非原厂波形，可能残影或伤屏，常温接 USB 单次试用。无需反复刷屏。</p>
+        <p id="historyNote" aria-live="polite"></p>
+        <p>只查「只显示一次，不改变日常设置」这一行。实验波形有残影和伤屏风险，无需再刷。</p>
         <button id="inspect" type="button">核对旧笔画</button>
        </div>
       </div>
@@ -255,7 +266,19 @@ const files = data.pairs.map(pair=>pair.map(key=>data.frames[key]))
 document.getElementById('book').href='data:application/epub+zip;base64,'+data.book
 document.getElementById('bin').href='data:application/octet-stream;base64,'+data.target
 document.getElementById('meter').sampleFrames=files[3]
-document.getElementById('previous').src=data.choosers[2]
+const historyMode=document.getElementById('historyMode')
+function showHistory(){
+  const underlay=historyMode.value==='base'
+  const ref=document.getElementById('previous')
+  ref.src=underlay?data.underlayChooser:data.choosers[2]
+  ref.alt=underlay?'16 灰打底确认页':'16 灰快显确认页'
+  document.getElementById('historyNote').textContent=underlay?
+    '确认页与测试卡之间隔了一张黑白底图。这里检查确认页的旧字，无法判断底图是否留影。':
+    '快显从确认页直接切到测试卡。这里检查上一帧留下的字。'
+  document.getElementById('inkResult').textContent=document.getElementById('inkNumbers').textContent=''
+}
+historyMode.addEventListener('change',showHistory)
+showHistory()
 const routes=[
  ['大封面怎么选','书架大封面加载完后向下长拨，打开「封面显示」。新版在确认页特意给封面留白，免得先画出一层黑白网点。选好后看封面右下角确认模式。'],
  ['小封面怎么选','阅读时按中键，进入「书籍信息」。看到小封面后向下长拨，进入实验灰阶确认页。'],
@@ -291,7 +314,7 @@ const options = [
  ['blank','书架留白','大封面 / 确认页','上一版先在封面位置画了一张黑白预览。现在让 384 × 400 像素的区域留白。这张样书提前写入的黑点从 77,511 个降至 0 个。','4.0.27 · 黑白预览','4.0.28 · 封面留白'],
  ['blankmini','小图留白','书籍信息 / 确认页','小封面的 282 × 260 像素区域也留白了。这张图少写了 32,307 个预览黑点。上下拨动只选择模式，按中键后再显示封面。','4.0.27 · 黑白预览','4.0.28 · 封面留白'],
  ['deep','打底书封','单次实验 / USB','日常可保留「柔和黑白」。常温接好 USB，在大封面向下长拨，再向下短拨选「16 灰打底」，按中键确认。先显示同一张图的黑白轮廓，再显示灰阶。实验波形可能造成残影或损伤屏幕，请勿反复试刷。','确认前 · 区域留白','完成后 · 看页脚'],
- ['target16','对照底图','雾线以北','4.0.29 的「16 灰打底」让目标图自己做底图。左图把 0 至 7 级归黑、8 至 15 级归白，右图保留 16 级。看月亮、山脊和反白书名。屏幕能否消掉上一页的旧字，仍需看实物。','第一步 · 黑白轮廓','第二步 · 16 灰']
+ ['target16','对照底图','雾线以北','4.0.29 的「16 灰打底」让目标图自己做底图。左图把 0 至 7 级归黑、8 至 15 级归白，右图保留 16 级。看月亮、山脊和反白书名。实机仍见旧影。边框颜色由屏幕另行控制，预览里看不到。','第一步 · 黑白轮廓','第二步 · 16 灰']
 ]
 const $ = id=>document.getElementById(id)
 const figures=[$('left'),$('right')]

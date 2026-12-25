@@ -210,6 +210,47 @@ class TestDisplayLog(unittest.TestCase):
             self.assertIn('incomplete_driver_pairs', result['warnings'])
             self.assertEqual(result['home_ok_without_drive'], 0)
 
+    @staticmethod
+    def stationary_draw(tick, event):
+        return [event.replace(b'@', str(tick).encode()),
+                f'EPWEAR={(tick+1710) % 2**32},0,0,0,247'.encode(),
+                f'EPSTAT={tick},6500000,175100,862,0,0'.encode(), FULL[1],
+                f'EPX={tick},521,0,1,0,96000,1499,1741'.encode(), *FULL[2:]]
+
+    def test_paper_wrap_and_privacy(self):
+        start = 2**32 - 1000000
+        rows = [packet(5, start - 1),
+                *self.stationary_draw(start, b'EPSHIFT=@,4,-2,-1'),
+                *self.stationary_draw(810000, b'EPSHIFT=@,0,0,0'),
+                *self.stationary_draw(820000, b'EPHOLD=@,1800,512,512'),
+                *self.stationary_draw(830000, b'EPHOLD=@,1820,0,1536'),
+                packet(6, 840000)]
+        got = report(rows, 2, True)
+        self.assertFalse(got['warnings'])
+        self.assertEqual(got['stationary']['positions'], [4, 0])
+        self.assertEqual(got['stationary']['shift_interval_ms']['median'], 1810000)
+        self.assertEqual(got['stationary']['changed_tile_age_s']['median'], 1810)
+        self.assertNotIn(str(start), json.dumps(got))
+
+    def test_unconfirmed_paper(self):
+        frame = self.stationary_draw(123, b'EPSHIFT=@,1,-1,2')
+        for data in [frame[:1], frame[:4], [frame[0], *LOCAL],
+                     [frame[0], *frame[2:]], [b'EPSHIFT=11,1,-1,2', *frame[1:]],
+                     [*frame[:4], frame[4].replace(b'96000', b'48000'), *frame[5:]]]:
+            r = report([packet(1, 0), *data, packet(2, 3000)], 2)
+            self.assertTrue(r['warnings'])
+            self.assertFalse(r['stationary']['positions'])
+        r = report([packet(1, 0), *frame, *self.stationary_draw(2000, frame[0].replace(b'123', b'@')),
+                    packet(2, 4000)], 2, True)
+        self.assertEqual(r['warnings'], dict(early_shift=1, position_sequence=1))
+
+    def test_invalid_paper(self):
+        for bad in (b'EPSHIFT=10,1,0,0', b'EPSHIFT=10,5,1,-1', b'EPSHIFT=-1,0,0,0',
+                    b'EPHOLD=100,1799,512,512', b'EPHOLD=10,1800,511,1535',
+                    b'EPHOLD=10,1900,513,512', b'EPHOLD=1,1', b'EPHOLD=1,1800,0,384001'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                report([packet(1, 0), bad, packet(2, 3000)], 2)
+
     def test_percentiles(self):
         self.assertEqual(timings([]), dict(n=0))
         self.assertEqual(timings(range(100)), dict(n=100, median=49.5, p95=94, max=99))

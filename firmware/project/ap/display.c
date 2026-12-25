@@ -989,7 +989,12 @@ static bool gray_session(const uint8_t *high,const uint8_t *low,ink_gc16_t *extr
     bool ok=startup();
     if(ok && baseline)ok=gray_baseline(high);
     uint32_t prepared=rtos_get_time();
-    if(ok)ok=reg(0x3C,0);
+    /* SSD1677 Rev 1.0 p.33: VBD selects a waveform row independently
+     * of display RAM. OSPTEK 4G inverts both planes (paper = LUT0).
+     * GC16 sends 63 = 333 in base four, so paper selects LUT3 in
+     * every pass. Reusing LUT0 there turns the physical border black. */
+    const uint8_t paper_row=extra?3u:0u;
+    if(ok)ok=reg(0x3C,paper_row);
     bool rails=false;
     unsigned completed=0,total=extra?GC16_N:1u;
     for(unsigned pass=0;pass<total && ok;pass++){
