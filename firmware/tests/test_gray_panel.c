@@ -9,12 +9,13 @@
 #undef board_level
 #undef bk_spi_write_bytes_async
 #include "ink_gc16.h"
-static bool four,deep,unplugged,clean,white,rails_up,binary;
-static unsigned stops,starts,bank,drop_at,pair_bytes[5],clears;
+static bool four,deep,unplugged,undercoat,base_sent,rails_up,binary,drop_after_base;
+static unsigned stops,starts,bank,drop_at,pair_bytes[5];
 static unsigned pairs;
 static ink_gc16_t shade;
 bool board_level(unsigned pin)
 {
+    if(pin==PIN_USB_PRESENT_N && drop_after_base && base_sent)return true;
     if(pin==PIN_USB_PRESENT_N && drop_at && pairs>=drop_at)return true;
     return pin==PIN_USB_PRESENT_N?unplugged:ordinary_level(pin);
 }
@@ -104,14 +105,19 @@ int bk_spi_write_bytes_async(spi_id_t id,const void *v,uint32_t n)
     assert(power && selected && active && !in_flight && !delayed && !credit);
     assert(!driving || badge_due(tick,busy_release));
     if(++events==fault)return -1;
-    if(clean && !white){
+    if(undercoat && !base_sent){
         assert(stage==0);
         if(!dc && d[0]==0x20){
             assert(mode==0xf7 && ready_axes==3 && !ram_x && !ram_y);
             assert(!x0 && !y0 && x1==799 && y1==479);
-            assert(clears<2);
-            for(unsigned k=0;k<sizeof ram;k++)assert(((uint8_t *)ram)[k]==(clears?255:0));
-            white=(++clears==2);
+            assert(!memcmp(ram[0],ram[1],sizeof ram[0]));
+            /* Check every native bit against the destination MSB. Use the
+             * source, not the driver's rotated buffer, as the oracle. */
+            if(!fault){
+                for(unsigned y=0;y<480;y++)for(unsigned x=0;x<800;x++)
+                    assert(!!(ram[0][y][x/8]&(128u>>(x&7)))==level_bit(fb,x,y));
+            }
+            base_sent=true;
         }
         return bw_write(id,v,n);
     }
@@ -173,11 +179,11 @@ static bool draw(unsigned drop,bool force)
     assert(!four);
     four=true;stage=bytes26=bytes24=events=0;fault=drop;
     pairs=stops=starts=0;
-    white=rails_up=false;clears=0;
-    bool ok=deep?epd_present_gc16_poll(fb,low_plane,&shade,clean,poll_watch):
+    base_sent=rails_up=false;
+    bool ok=deep?epd_present_gc16_poll(fb,low_plane,&shade,undercoat,poll_watch):
                   epd_present_gray_poll(fb,low_plane,force,poll_watch);
     assert(!gray_more);
-    if(ok && events && deep)assert(starts==1 && stops==1 && !rails_up && white==clean);
+    if(ok && events && deep)assert(starts==1 && stops==1 && !rails_up && base_sent==undercoat);
     four=false;
     assert(!power && !active && !wait_hook && !base_pending && !repair.armed);
     assert(!synced && !epd_last_rapid() && !epd_motion_pending());
@@ -193,7 +199,7 @@ static void temporal(void)
     }
     uint32_t initial=badge_crc32(shade.fine,sizeof shade.fine);
     unplugged=true;
-    assert(!epd_present_gc16_poll(fb,low_plane,&shade,clean,poll_watch));
+    assert(!epd_present_gc16_poll(fb,low_plane,&shade,undercoat,poll_watch));
     unplugged=false;
     assert(!epd_present_gc16_poll(fb,low_plane,NULL,false,poll_watch));
     assert(epd_gray_available());
@@ -234,26 +240,31 @@ static void temporal(void)
         if(x&4)low_plane[j]^=mask;
     }
     shade.fine[0][0]^=128;shade.fine[1][47999]^=1;
-    for(bank=0;bank<4;bank++){
-        clean=bank>=2;
+    for(bank=0;bank<4;bank++)for(unsigned prep=0;prep<2;prep++){
+        undercoat=prep!=0;
         assert(draw(0,true) && pairs==5 && stage==8);
         assert(pair_bytes[0]==96000 && pair_bytes[1]>27000 && pair_bytes[1]<34000);
         for(unsigned i=2;i<5;i++)assert(pair_bytes[i]==pair_bytes[1]);
     }
     bank=0;
     unsigned whole=events;
-    printf("PASS GC16 shelf %u bytes instead of 480000, both polarities and 4 RAM histories\n",96000+pair_bytes[1]*4);
+    printf("PASS GC16 shelf %u bytes instead of 480000, both preparations, both polarities and 4 RAM histories\n",96000+pair_bytes[1]*4);
     for(unsigned i=1;i<=whole-2;i++){
         gray_fault=false;
         assert(!draw(i,true) && events==i && !epd_gray_available());
         assert(!draw(0,true) && !events);
     }
-    printf("PASS GC16 black then white, %u failure positions\n",whole-2);
-    /* Losing the purge handshake must prevent all five steps. */
+    printf("PASS GC16 single target MSB baseline, %u failure positions\n",whole-2);
+    /* USB loss immediately after the baseline must prevent all five steps. */
+    gray_fault=false;drop_after_base=true;
+    assert(!draw(0,true) && base_sent && !epd_gray_available() && !pairs && !starts);
+    drop_after_base=false;
+    gray_fault=false;check(0xf7);
+    /* Losing the baseline handshake must prevent all five steps. */
     gray_fault=false;simulate_busy=0;skip_busy=true;
     assert(!draw(0,true) && !epd_gray_available() && !pairs && !starts);
     skip_busy=false;simulate_busy=25;check(0xf7);
-    clean=false;
+    undercoat=false;
     gray_fault=false;
     simulate_busy=0;skip_busy=true;
     assert(!draw(0,true) && !epd_gray_available() && pairs==1);

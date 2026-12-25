@@ -814,7 +814,7 @@ static void connection(void)
         row(433,"TF 卡",!(s->status&8)?"未插卡":card_no_reply()?"卡未响应":s->tf==0?"日志正常":s->tf<0?"待写入":"写入异常");
         row(509,"小智助手",s->bridge?"语音桥":"官网直连");
         row(585,s->player_ip[0]?"点歌地址":"无线网络",s->player_ip[0]?s->player_ip:wifi_name());
-        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.28",24,true);
+        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.29",24,true);
         hints("按下查看六轴","下拨测麦克风");
     } else if(s->view==MIC_CHECK){
         const mic_meter_t *m=&s->meter;
@@ -855,14 +855,14 @@ static void connection(void)
  * therefore never leaves menu text behind the book artwork. */
 static void gray_chooser(void)
 {
-    static const char *const names[]={"16 灰快显","16 灰深清","平滑四灰","纯四灰","柔和黑白","纯黑白"};
+    static const char *const names[]={"16 灰快显","16 灰打底","平滑四灰","纯四灰","柔和黑白","纯黑白"};
     bool once=s->focus<GOPT_SMOOTH;
     bool book=s->page==BOOK_PAGE;
     header(book?"封面显示":"实验灰阶");
     if(once){
         center(100,"16 灰非原厂波形，可能残影或伤屏",24);
-        center(130,s->note?s->note:s->focus==GOPT_CLEAN?
-               "先全黑再全白，常温接 USB":"常温短时试用，保持 USB 连接",22);
+        center(130,s->note?s->note:s->focus==GOPT_BASE?
+               "先显示黑白底图，常温接 USB":"常温短时试用，保持 USB 连接",22);
     }else{
         static const char *const hints4[]={"保留细节，有少量网点","不加网点，层次较少",
                                            "照片与插画","线条和文字"};
@@ -894,7 +894,7 @@ static void gray_chooser(void)
     }
     if(!s->gc16_shelf){
         rule(book?532:326);
-        center(book?585:399,s->focus==GOPT_CLEAN?"黑白各全刷一次，约需 6 秒":"直接显示，不单独清屏",24);
+        center(book?585:399,s->focus==GOPT_BASE?"先显示同一张图的黑白版":"直接显示，不单独清屏",24);
         center(book?646:455,"只显示一次，不改变日常设置",24);
     }
     hints(s->note?"上下选择":once?"中键 同意试一次":"中键 确认","长按取消");

@@ -95,7 +95,7 @@ bool epd_last_continuation(void){return false;}
 bool epd_motion_pending(void){return false;}
 uint32_t epd_clean_wait(uint32_t now){(void)now;return UINT32_MAX;}
 bool epd_present(const uint8_t *p,unsigned mode){(void)mode;return epd_update(p);}
-bool epd_present_poll(const uint8_t *p,unsigned mode,epd_idle_fn fn){
+bool epd_present_poll(uint8_t *p,unsigned mode,epd_idle_fn fn){
     if(fn && !(mode&EPD_RAPID)){
         assert(clock_held);
         fn(ticks,false);assert(clock_held);

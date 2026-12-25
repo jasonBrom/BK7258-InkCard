@@ -71,3 +71,59 @@ static inline void ink_record(ink_dwell_t *h,uint32_t at,const ink_check_t *p)
         }
     }
 }
+
+/* Spread stationary home labels over five small, whole-pixel offsets.
+ * Advance only on an existing unattended factory pass. No extra timer,
+ * refresh or buffer. Coordinates are absolute offsets from a fresh drawing.
+ * No two locations share a row or column, even on the wrap back to centre. */
+enum { HOME_PLACES=5, HOME_MARGIN=2, HOME_ROW=BADGE_W/8 };
+typedef struct {
+    uint32_t since;
+    uint8_t place;
+    bool active;
+} ink_home_t;
+static const int8_t home_dx[HOME_PLACES]={0,-1,2,1,-2};
+static const int8_t home_dy[HOME_PLACES]={0,2,1,-2,-1};
+
+/* Never crop ink if a later layout fills the margin. White is one. */
+static inline bool ink_inset(const uint8_t *p)
+{
+    _Static_assert(BADGE_W%8==0 && HOME_MARGIN==2,"two-dot border");
+    for(unsigned j=0;j<HOME_MARGIN*HOME_ROW;j++)
+        if((p[j]&p[BADGE_FB_SIZE-1-j])!=255u)return false;
+    for(unsigned j=0;j<BADGE_FB_SIZE;j+=HOME_ROW)
+        if((p[j]&0xc0u)!=0xc0u || (p[j+HOME_ROW-1]&3u)!=3u)return false;
+    return true;
+}
+/* Move between two positions of the same inset picture. Horizontal
+ * bit carries stop at each line, including at the two white margins. */
+static inline void ink_place(uint8_t *p,unsigned from,unsigned to)
+{
+    const int dx=home_dx[to]-home_dx[from],dy=home_dy[to]-home_dy[from];
+    if(dy>0){
+        const unsigned n=dy*HOME_ROW;
+        memmove(p+n,p,BADGE_FB_SIZE-n);
+        memset(p,255,n);
+    }else if(dy<0){
+        const unsigned n=-dy*HOME_ROW;
+        memmove(p,p+n,BADGE_FB_SIZE-n);
+        memset(p+BADGE_FB_SIZE-n,255,n);
+    }
+    if(!dx)return;
+    for(unsigned y=0;y<BADGE_H;y++,p+=HOME_ROW){
+        unsigned carry=255;
+        if(dx>0){
+            for(unsigned i=0;i<HOME_ROW;i++){
+                unsigned value=p[i];
+                p[i]=(uint8_t)((value>>dx)|(carry<<(8-dx)));
+                carry=value;
+            }
+        }else{
+            for(unsigned i=HOME_ROW;i>0;i--){
+                unsigned value=p[i-1];
+                p[i-1]=(uint8_t)((value<<-dx)|(carry>>(8+dx)));
+                carry=value;
+            }
+        }
+    }
+}

@@ -63,6 +63,12 @@ static void planes(const char *name,bool gray)
             assert(fwrite(low,1,BADGE_FB_SIZE,f)==BADGE_FB_SIZE);
             if(gc)assert(fwrite(gc->fine,1,sizeof gc->fine,f)==sizeof gc->fine);
             fclose(f);
+            if(gc && m.gc16_base){
+                snprintf(p,sizeof p,"%s/%s_msb.raw",dir,name);
+                f=fopen(p,"wb");assert(f);
+                assert(fwrite(high,1,BADGE_FB_SIZE,f)==BADGE_FB_SIZE);
+                fclose(f);
+            }
         }
     }
     ui_release_plane(low);
@@ -411,18 +417,18 @@ int main(void)
     memcpy(paper,memory+1+150*60,sizeof paper);
     key(KEY_OK);assert(m.view==GRAY_PROMPT && !m.gc16_request);
     app_input(&m,KEY_OK,true);
-    assert(m.view==ROOT && !m.gc16_shelf && m.gc16_request && !m.gc16_clean && !m.cover_mode);
+    assert(m.view==ROOT && !m.gc16_shelf && m.gc16_request && !m.gc16_base && !m.cover_mode);
     planes("lighthouse16",true);
-    key(KEY_AUTO);key(KEY_NEXT);snap("shelf16_clean");planes(NULL,false);
+    key(KEY_AUTO);key(KEY_NEXT);snap("shelf16_base");planes(NULL,false);
     assert(!memcmp(paper,memory+1+150*60,sizeof paper));
-    assert(!m.gc16_request && !m.gc16_clean && m.focus==GOPT_CLEAN);
-    key(KEY_BACK);assert(m.view==ROOT && !m.gc16_request && !m.gc16_clean);
+    assert(!m.gc16_request && !m.gc16_base && m.focus==GOPT_BASE);
+    key(KEY_BACK);assert(m.view==ROOT && !m.gc16_request && !m.gc16_base);
     key(KEY_AUTO);key(KEY_NEXT);app_input(&m,KEY_OK,true);
-    assert(m.view==ROOT && m.gc16_request && m.gc16_clean && !m.cover_mode);
-    planes("lighthouse16clean",true);
+    assert(m.view==ROOT && m.gc16_request && m.gc16_base && !m.cover_mode);
+    planes("lighthouse16base",true);
     m.status=0;key(KEY_AUTO);
-    assert(!m.gc16_request && !m.gc16_clean && m.focus==GOPT_SMOOTH && !m.note);
-    key(KEY_PREV);assert(m.note && m.focus==GOPT_CLEAN);
+    assert(!m.gc16_request && !m.gc16_base && m.focus==GOPT_SMOOTH && !m.note);
+    key(KEY_PREV);assert(m.note && m.focus==GOPT_BASE);
     app_input(&m,KEY_OK,true);assert(m.view==GRAY_PROMPT && !m.gc16_request);
     key(KEY_NEXT);snap("shelf4_prompt");assert(!m.note);
     assert(!memcmp(paper,memory+1+150*60,sizeof paper));
@@ -970,6 +976,7 @@ int main(void)
     m.mv=3800;assert(app_trial_status(&m) && !m.purge_request && !m.note);
     app_input(&m,KEY_OK,true);
     assert(m.view==DISPLAY_OPTIONS && m.focus==DISPLAY_PURGE && m.purge_request && !m.clean_request);
+    snap("purge_done");
     key(KEY_PREV);assert(!m.purge_request);
     key(KEY_OK);assert(m.view==SPEED_PROMPT && m.focus==DISPLAY_CHAT);
     assert(m.quick_profile==QUICK_BALANCED);m.bridge=false;snap("refresh_chat");

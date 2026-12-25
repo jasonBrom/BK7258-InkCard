@@ -73,6 +73,8 @@ static void display_options(void)
         snprintf(line,sizeof line,"%s  /  还可速刷 %u 次",s->quick_profile==QUICK_LIGHT?"轻快":
             s->quick_profile==QUICK_DEEP?"浓墨":"均衡",s->quick_pages);
         left(28,681,line);
+    }else if(s->focus==DISPLAY_PURGE && s->purge_request){
+        left(28,681,"清屏完成，请勿连续使用");
     }else left(28,681,s->focus==DISPLAY_PURGE?"普通清屏后仍有残影时使用":
                     s->focus==DISPLAY_TRIAL?"速刷仅在本次确认后短时生效":"标准模式按画面变化局部刷新");
     hints("上下选择  中键确认","长按返回");

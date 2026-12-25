@@ -39,6 +39,11 @@ button:hover{background:#fafbf8}
 #note{flex:1;font-size:15px;line-height:1.7;margin:0;color:#444842}
 #book{color:var(--ink);font-size:14px;font-weight:700;text-decoration:none;padding:10px 12px;border:1px solid currentColor}
 #book:hover,#book:focus-visible{background:var(--sulfur)}
+#homeMoves{display:flex;align-items:center;flex-wrap:wrap;gap:12px 16px;margin:0 0 18px}
+#homeMoves .controls{flex-wrap:wrap}
+#homeMoves output{font-size:14px;font-variant-numeric:tabular-nums;line-height:1.6}
+#positions [aria-pressed=true]{color:var(--sulfur)}
+#guide a{color:inherit;text-underline-offset:3px}
 #sheets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
 figure{margin:0;background:white;min-width:0;box-shadow:inset 0 0 0 1px #d6d8d1}
 figcaption{display:flex;gap:12px;align-items:center;padding:13px 16px;font-weight:700;font-size:16px;border-bottom:1px solid #e0e1dc}
@@ -156,7 +161,7 @@ th:first-child,td:first-child{text-align:left}
 <header><div class="wrap"><span class="brand" aria-hidden="true"></span><b>山岚</b><span class="word mono">INKCARD / DISPLAY</span><span class="mono right">480 × 800　1 / 2 / 4 BIT</span></div></header>
 <main>
 <div class="intro">
- <div><div class="mono kicker">DISPLAY STUDY　/　4.0.28</div><h1>墨水屏显示对照</h1></div>
+ <div><div class="mono kicker">DISPLAY STUDY　/　4.0.29</div><h1>墨水屏显示对照</h1></div>
  <div class="toolbar">
   <div id="side" class="controls" role="group" aria-label="选择左右样张"><button>并排</button><button>左图</button><button>右图</button></div>
   <div id="zoom" class="controls" role="group" aria-label="缩放"><button>适应</button><button>1×</button><button>2×</button><button>4×</button></div>
@@ -170,14 +175,20 @@ th:first-child,td:first-child{text-align:left}
 <p id="note" role="status"></p>
 <a id="book" download="雾线以北-灰阶测试.epub" hidden>下载灰阶样书　EPUB ↓</a>
 </div>
+<div id="homeMoves" hidden>
+ <div id="positions" class="controls" role="group" aria-label="对照右图">
+  <button>重叠</button><button>位置 2</button><button>位置 3</button><button>位置 4</button><button>位置 5</button>
+ </div>
+ <output id="fixedReadout"></output>
+</div>
 <details id="guide" hidden>
- <summary><span id="where">大封面怎么选</span><span class="mono">4.0.28</span></summary>
+ <summary><span id="where">大封面怎么选</span><span class="mono">4.0.29</span></summary>
  <div class="primer">
   <img id="chooser" width="480" height="800" alt="卡片上的灰阶确认页">
   <div>
    <p id="route"></p>
    <p><strong>16 灰快显</strong>　4.0.27 在这块卡片上显示一张书封，驱动用时 2.47 秒。满屏照片能省的传输时间较少。</p>
-   <p><strong>16 灰深清</strong>　4.0.28 先用原厂波形刷黑、刷白，再显示同一张图。这块卡片的一次书封测试用了 5.79 秒，仍可能看见旧字。请勿反复试刷。</p>
+   <p><strong>16 灰打底</strong>　先刷一次目标图的黑白轮廓，再显示同一张图的灰阶。<a href="#target16">查看两帧</a>。是否减轻旧影还要看实物。日常书封可保留「柔和黑白」。</p>
    <p class="caution">两项都是非原厂实验波形，可能残影或损伤屏幕。保持 USB 供电，常温下单次试用。上下短拨选择，中键确认，长按中键取消。</p>
   </div>
  </div>
@@ -208,11 +219,11 @@ th:first-child,td:first-child{text-align:left}
      <p id="comment"></p>
      <details id="ghost">
       <summary>检查相框确认页的旧字残影</summary>
-      <p>适用于 4.0.27 和 4.0.28。在卡片相框里选满屏、原构图、100% 对比度，上一屏应是下图。按中键试显本张测试卡，停稳后拍一张。管理端直接试显、封面照片和其他构图不适用。</p>
+      <p>适用于 4.0.27 至 4.0.29 的「16 灰快显」。选「打底」时中间插入了另一帧，不能用这张确认页判断。请在卡片相框里选满屏、原构图、100% 对比度，上一屏应是下图。按中键试显本张测试卡，停稳后拍一张。管理端直接试显、封面照片和其他构图不适用。</p>
       <div class="history">
        <img id="previous" width="480" height="800" alt="相框确认页，检查旧字只显示一次，不改变日常设置">
        <div>
-        <p>只检查渐变带上原来写着「只显示一次，不改变日常设置」的位置。两项 16 灰都是非原厂波形，可能残影或伤屏，常温接 USB 单次试用。无需反复刷屏。</p>
+        <p>只检查渐变带上原来写着「只显示一次，不改变日常设置」的位置。16 灰属于非原厂波形，可能残影或伤屏，常温接 USB 单次试用。无需反复刷屏。</p>
         <button id="inspect" type="button">核对旧笔画</button>
        </div>
       </div>
@@ -275,12 +286,12 @@ const options = [
  ['ink','纯黑白','雾线以北','同一版的两种取舍。在书籍信息页上下拨动切换。柔和保留远山的层次，纯黑白更适合文字和线稿。','4.0.23 · 柔和','4.0.23 · 纯黑白'],
  ['font','字重','MiSans','上方是五档界面字，下方是九档正文字号。对照“春”的横画和“山”的竖画，尤其留意最下面两行。','4.0.16 · 原字形','4.0.18 · 笔画对齐'],
  ['text','阅读正文','雾线以北','左右使用同一章正文。可以比较段落留白、标点和细小笔画的处理。','4.0.16 · 正文','4.0.18 · 正文'],
- ['purge','深度清屏','设置 / 刷新与按键','平时选 03「清除残影」即可。旧字仍在时，选 06「深度清屏」。见到黑白示意后，短按中键执行一次，约 5.3 秒回到菜单。长按中键取消。效果因屏而异，请勿连续操作。','06 · 深度清屏','再按中键确认'],
- ['dwell','静置换页','空气页到趋势页','看空气页的标题和分隔线。数字变化时，这些位置仍保持原样。固件按小块记时，换掉静置满半小时的大块图文时，可把这一次局刷换成原厂全刷。屏幕不会定时闪动。','空气页 · 示例','趋势页 · 示例'],
+ ['purge','深度清屏','设置 / 刷新与按键','平时选 03「清除残影」即可。若需深度清屏，选 06 后短按中键确认。约 5.3 秒后会回到菜单，4.0.29 在同一帧提示完成。若默认黑白显示正常，保留原设置即可，请勿连续清屏。','确认页','完成后 · 原菜单'],
+ ['dwell','首页微移','同一张示例图','空气首页静置满半小时后，借原有的自动全刷换个位置，每个方向最多偏离中心 2 像素。左图是原位置。选「重叠」看五个位置始终为黑的像素，或切换右图检查字和线条。这些数值只统计位图，无法推算残影强度。','原位置','五个位置的重叠'],
  ['blank','书架留白','大封面 / 确认页','上一版先在封面位置画了一张黑白预览。现在让 384 × 400 像素的区域留白。这张样书提前写入的黑点从 77,511 个降至 0 个。','4.0.27 · 黑白预览','4.0.28 · 封面留白'],
  ['blankmini','小图留白','书籍信息 / 确认页','小封面的 282 × 260 像素区域也留白了。这张图少写了 32,307 个预览黑点。上下拨动只选择模式，按中键后再显示封面。','4.0.27 · 黑白预览','4.0.28 · 封面留白'],
- ['deep','深清书封','单次实验 / USB','日常用四灰。若要试一次，常温下接好 USB，在大封面向下长拨，再向下短拨选「16 灰深清」，按中键确认。会先黑、再白，最后显示封面。实验波形可能造成残影或损伤屏幕。','确认前 · 区域留白','完成后 · 看页脚'],
- ['target16','对照底图','雾线以北','两张图的书封像素完全相同，页脚注明了本次模式。区别在显示新图前怎样处理旧画面。这里展示固件送出的像素，实物上残留的字只有拍照才能记录。','16 灰快显','16 灰深清']
+ ['deep','打底书封','单次实验 / USB','日常可保留「柔和黑白」。常温接好 USB，在大封面向下长拨，再向下短拨选「16 灰打底」，按中键确认。先显示同一张图的黑白轮廓，再显示灰阶。实验波形可能造成残影或损伤屏幕，请勿反复试刷。','确认前 · 区域留白','完成后 · 看页脚'],
+ ['target16','对照底图','雾线以北','4.0.29 的「16 灰打底」让目标图自己做底图。左图把 0 至 7 级归黑、8 至 15 级归白，右图保留 16 级。看月亮、山脊和反白书名。屏幕能否消掉上一页的旧字，仍需看实物。','第一步 · 黑白轮廓','第二步 · 16 灰']
 ]
 const $ = id=>document.getElementById(id)
 const figures=[$('left'),$('right')]
@@ -305,6 +316,17 @@ let subject=topic(),side=matchMedia('(max-width: 700px)').matches?2:0,zoom=0
 function active(id,index) {
   Array.from($(id).children).forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===index)))
 }
+let placement=0
+const moveReadouts=[
+  '五处都为黑的像素有 6,531 个，原图共 35,478 个黑点。',
+  '向左 1 像素，向下 2 像素','向右 2 像素，向下 1 像素',
+  '向右 1 像素，向上 2 像素','向左 2 像素，向上 1 像素'
+]
+Array.from($('positions').children).forEach((button,i)=>button.addEventListener('click',()=>{
+  placement=i
+  if(side===1)side=2
+  render(false)
+}))
 function render(changed) {
   const [,title,caption,details,left='4.0.22',right='4.0.23']=options[subject]
   const group=Math.floor(subject/6)
@@ -320,6 +342,12 @@ function render(changed) {
     $('chooser').src=data.choosers[subject]
     $('chooser').alt=where+' · 固件确认页'
   }
+  const home=options[subject][0]==='dwell'
+  $('homeMoves').hidden=!home
+  if(home){
+    active('positions',placement)
+    $('fixedReadout').textContent=moveReadouts[placement]
+  }
   $('target').hidden=subject!==3
   $('book').hidden=!['gc16','jacket16','gray','smooth','jacket','cover','thumb','ink','text','blank','blankmini','deep','target16'].includes(options[subject][0])
   active('side',side)
@@ -329,13 +357,14 @@ function render(changed) {
   $('sheets').dataset.zoom=String(zoom)
   figures.forEach((f,i)=>{
     f.hidden=!!side && i!==side-1
-    const label=i?right:left
+    const shifted=home && i===1 && placement!==0
+    const label=shifted?("位置 "+(placement+1)):i?right:left
     f.querySelector('.title').textContent=label
     f.querySelector('.footnote').textContent=caption
     const img=f.querySelector('img')
     img.alt=label+'，'+title+'，'+caption
+    if(changed || (home && i===1))img.src=shifted?data.positions[placement-1]:files[subject][i]
     if(changed){
-      img.src=files[subject][i]
       panes[i].scrollTo(0,0)
     }
   })

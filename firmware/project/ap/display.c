@@ -57,6 +57,10 @@ static unsigned stock_gap;
 static bool stock_large;
 static ink_exposure_t exposure;
 static ink_dwell_t dwell;
+static ink_home_t home;
+/* Only the UI-task poll wrapper grants a writable, freshly drawn home
+ * canvas. Read-only callers of epd_present never acquire this capability. */
+static uint8_t *home_canvas;
 /* Retain glass content across controller sleep. Only a completed drive
  * commits a role. Count actual stock activations, not timer ticks. */
 static unsigned glass_photo;
@@ -939,6 +943,25 @@ static bool paper_purge(bool require_usb)
     return ok;
 }
 
+/* Similar split to Adafruit_SSD1677::update(), with this panel's
+ * existing stock initialization. A GC16 level's high bit is a clean
+ * 0..7 / 8..15 split of the *destination*, including its surrounding
+ * text. Never reuse the current display, a dithered approximation or
+ * one of the duration digits as the B/W frame. No extra framebuffer.
+ * Both planes must be written again in full on digit zero. */
+static bool gray_baseline(const uint8_t *high)
+{
+    uint32_t at=rtos_get_time();
+    bool ok=!board_level(PIN_USB_PRESENT_N) &&
+        position(screen) && mirror(high,screen) && stock_range(screen,true) &&
+        !board_level(PIN_USB_PRESENT_N) && activate(0xf7,true) &&
+        !board_level(PIN_USB_PRESENT_N) && panel_registers();
+    BK_LOGI("ink","EP16BW=%u,%u,%u\r\n",(unsigned)at,
+        (unsigned)(rtos_get_time()-at),(unsigned)ok);
+    (void)at;
+    return ok;
+}
+
 /* Cold-started, volatile full-frame LUTs. Both memories are intensity
  * selectors and cannot stand in for a subsequent B/W comparison.
  * Do not change the gate, source or VCOM settings between gray modes. */
@@ -955,15 +978,16 @@ static bool gray_session(const uint8_t *high,const uint8_t *low,ink_gc16_t *extr
     wait_hook=poll;
     epd_service(start,true);
     synced=unchecked=base_pending=repair.armed=picture_outstanding=false;
+    home.active=false;
     gray_glass=true;gray_deep=extra!=NULL;
     glass_photo=0;
     static const uint8_t update[]={0,0};
     area_t rects[GRAY_WINDOWS];
     unsigned bytes=0,count=extra?gray_regions(extra,high,low,rects,&bytes):0;
-    bool clean=extra && force;
+    bool baseline=extra && force;
     gray_more=extra!=NULL;
     bool ok=startup();
-    if(ok && clean)ok=paper_purge(true);
+    if(ok && baseline)ok=gray_baseline(high);
     uint32_t prepared=rtos_get_time();
     if(ok)ok=reg(0x3C,0);
     bool rails=false;
@@ -1021,7 +1045,7 @@ static bool gray_session(const uint8_t *high,const uint8_t *low,ink_gc16_t *extr
     wait_hook=NULL;
     if(extra){
         BK_LOGI("ink","EP16IO=%u,%u,%u,%u,%u\r\n",
-            (unsigned)start,(unsigned)clean,(unsigned)(prepared-start),count,bytes);
+            (unsigned)start,baseline?2u:0u,(unsigned)(prepared-start),count,bytes);
         BK_LOGI("ink","EP16=%u,%08x,%08x,%08x,%u,%u,%u,%u\r\n",
             (unsigned)start,(unsigned)hi,(unsigned)lo,
             (unsigned)badge_crc32(extra->fine,sizeof extra->fine),completed,
@@ -1037,10 +1061,10 @@ bool epd_present_gray_poll(const uint8_t *high,const uint8_t *low,bool force,epd
 {
     return gray_session(high,low,NULL,force,poll);
 }
-bool epd_present_gc16_poll(const uint8_t *high,const uint8_t *low,ink_gc16_t *extra,bool clear_first,epd_idle_fn poll)
+bool epd_present_gc16_poll(const uint8_t *high,const uint8_t *low,ink_gc16_t *extra,bool with_baseline,epd_idle_fn poll)
 {
     if(!extra || board_level(PIN_USB_PRESENT_N))return false;
-    return gray_session(high,low,extra,clear_first,poll);
+    return gray_session(high,low,extra,with_baseline,poll);
 }
 
 bool epd_present(const uint8_t *pixels,unsigned policy)
@@ -1123,6 +1147,14 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
     if(!shown || (synced && !(same_burst && fast_play) && (unchecked ||
             badge_crc32(shown,BADGE_FB_SIZE)!=shown_crc)))synced=false;
     bool full=force || !synced || (phase_n && !same_burst);
+    /* All comparisons, dirty windows, RAM mirrors and CRCs describe
+     * the actual glass coordinates, also on intervening partials. */
+    uint8_t *canvas=home_canvas;
+    const bool placeable=sample && canvas && canvas==pixels && ink_inset(canvas);
+    ink_home_t next=home;
+    if(!placeable)next.active=false;
+    else if(!next.active)next=(ink_home_t){.active=true,.since=start};
+    else if(next.place)ink_place(canvas,0,next.place);
     /* Keep the same old/new comparison for everyday pages. Neither a
      * lone UI tick nor the timer itself may request a corrective frame. */
     ink_check_t fixed={0};
@@ -1135,6 +1167,17 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
     if(aged)full=true;
     unsigned projected=(!full && passive)?crosses_budget(start,ink,pixels):0;
     if(projected)full=true;
+    /* The old position must decide whether the ordinary full refresh
+     * was due. In particular, the move cannot justify its own refresh. */
+    bool moved=placeable && full && passive && assess && track &&
+        (projected || (policy&EPD_CLEAN)) &&
+        (uint32_t)(start-next.since)>=HOLD_SECONDS*1000u;
+    if(moved){
+        unsigned prev=next.place;
+        next.place=(prev+1u)%HOME_PLACES;
+        ink_place(canvas,prev,next.place);
+        track=false;
+    }
     bool turn=prose && !full && ink.flips>=PROSE_MIN_FLIPS;
     if(turn && prose_turns+1u>=PROSE_TURNS && prose_flips+ink.flips>=PROSE_BUDGET &&
        start-stock_full_at>=PROSE_REST_MS)full=true;
@@ -1153,6 +1196,7 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
     unsigned count=full?0:changes(pixels,areas,&bytes,sprites,changed);
     if(!bytes){
         /* Even an identical preview advances the page role. */
+        home=next;
         glass_photo=photo;
         if(trace_return)BK_LOGI("ink","EPBOX=0,0,0,0\r\n");
         if(!burst)shutdown_panel(true);
@@ -1268,6 +1312,10 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
     }else if(restricted && burst && !position(screen)){
         shutdown_panel(false);
     }
+    if(moved || (placeable && !home.active))next.since=rtos_get_time();
+    home=next;
+    if(moved)BK_LOGI("ink","EPSHIFT=%u,%u,%d,%d\r\n",(unsigned)start,
+        (unsigned)home.place,(int)home_dx[home.place],(int)home_dy[home.place]);
     if(track || full)
         ink_record(&dwell,rtos_get_time(),track && !aged?&fixed:NULL);
     if(aged)BK_LOGI("ink","EPHOLD=%u,%u,%u,%u\r\n",(unsigned)start,
@@ -1389,8 +1437,8 @@ done:
 bool epd_gray_available(void){return false;}
 bool epd_present_gray_poll(const uint8_t *high,const uint8_t *low,bool force,epd_idle_fn poll)
 {(void)high;(void)low;(void)force;(void)poll;return false;}
-bool epd_present_gc16_poll(const uint8_t *high,const uint8_t *low,struct ink_gc16 *extra,bool clear_first,epd_idle_fn poll)
-{(void)high;(void)low;(void)extra;(void)clear_first;(void)poll;return false;}
+bool epd_present_gc16_poll(const uint8_t *high,const uint8_t *low,struct ink_gc16 *extra,bool with_baseline,epd_idle_fn poll)
+{(void)high;(void)low;(void)extra;(void)with_baseline;(void)poll;return false;}
 uint32_t epd_air_wait(uint32_t now){(void)now;return 0;}
 uint32_t epd_base_wait(uint32_t now){(void)now;return UINT32_MAX;}
 bool epd_base_poll(uint32_t now,bool allow,epd_idle_fn poll)
@@ -1409,11 +1457,13 @@ bool epd_present(const uint8_t *pixels,unsigned policy){(void)pixels;(void)polic
 /* The display and the orientation service have the same sole owner.
  * No ISR or second thread touches the rendering model. The callback is
  * never installed for a short-pulse experiment. Clear it on all exits. */
-bool epd_present_poll(const uint8_t *pixels,unsigned policy,epd_idle_fn poll)
+bool epd_present_poll(uint8_t *pixels,unsigned policy,epd_idle_fn poll)
 {
 #if BADGE_EPD_ENABLE
     wait_hook=(policy&EPD_RAPID)?NULL:poll;
+    home_canvas=(policy&EPD_SENSOR)?pixels:NULL;
     bool ok=epd_present(pixels,policy);
+    home_canvas=NULL;
     wait_hook=NULL;
     return ok;
 #else

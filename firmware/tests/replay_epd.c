@@ -64,7 +64,14 @@ static void screen_data(unsigned i,bool usb)
 }
 int main(int argc,char**argv)
 {
-    assert(argc==2 && (!strcmp(argv[1],"0") || !strcmp(argv[1],"1")));
+    bool moving=argc==3 && !strcmp(argv[2],"--home-shift");
+    assert((argc==2 || moving) && (!strcmp(argv[1],"0") || !strcmp(argv[1],"1")));
+    static uint8_t original[BADGE_FB_SIZE];
+    unsigned moves=0;
+    /* Compare the same input sequence even when the fixture deliberately
+     * reuses a previous drawing for two consecutive requests. */
+    unsigned previous_offset=0;
+    uint32_t last_move=0;
     bool usb=atoi(argv[1])==1;
     const unsigned runs=14401u;
     rand_state=47491;
@@ -81,7 +88,9 @@ int main(int argc,char**argv)
     puts("i,hash,full,base,duplicate,scheduled,prior_full,cold,pre_bytes,post_bytes,bytes,activations,origin,armed,narrow,clock");
     tick=start;
     for(unsigned i=0; i<runs; i++){
+        if(moving)memcpy(fb,original,sizeof fb);
         screen_data(i,usb);
+        if(moving)memcpy(original,fb,sizeof fb);
         uint32_t scheduled=start+i*6000u;
         if(badge_due(scheduled,tick))tick=scheduled;
         tick+=epd_air_wait(tick);
@@ -100,7 +109,21 @@ int main(int argc,char**argv)
         unsigned call_at=tick;
         simulate_busy=(!i||iscare)?1499:824;
         unsigned crc=badge_crc32(fb,sizeof fb);
-        assert(epd_present(fb,options));
+        if(moving){
+            assert(epd_present_poll(fb,options|EPD_DWELL,NULL));
+            unsigned offset=0;
+            /* Anchor: first non-white dot on the unchanged top header. */
+            for(;offset<100*480u;offset++)if(!(fb[offset/8]&(128u>>(offset%8))))break;
+            assert(offset<100*480u);
+            if(!i || offset!=previous_offset){
+                if(i){
+                    assert(epd_last_full() && call_at-last_move>=1800000u);
+                    moves++;
+                }
+                previous_offset=offset;
+                last_move=call_at;
+            }
+        }else assert(epd_present(fb,options));
         assert(!epd_last_rapid());
         bool full=epd_last_full();
         bool driven=activations>prev;
@@ -131,6 +154,10 @@ int main(int argc,char**argv)
     epd_service(tick,true);
     assert(!power && !armed && !busy_bytes);
     if(!usb)assert(!soft_restarts);
+    if(moving){
+        assert(moves>0 && moves<=48);
+        fprintf(stderr,"existing maintenance shifts=%u\n",moves);
+    }
     fprintf(stderr,"supply=%s frames=%u changed=%u activations=%u power_ups=%u soft_restarts=%u\n",
             usb?"USB":"battery",runs,changed,activations,enables,soft_restarts);
 }

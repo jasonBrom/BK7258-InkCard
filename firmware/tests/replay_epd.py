@@ -4,6 +4,8 @@ Use --check-407 to require a byte-identical trace to 4.0.7 (c595d89).
 Use --check-417 for the grid-fitted 4.0.17 fonts. Both comparisons
 include every framebuffer hash and all stock controller actions.
 The fixed six-second stimulus is independent of the idle governor.
+--home-shift also runs the writable air canvas with dwell tracking and
+checks that the same bench workload needs no more display activations.
 """
 import argparse
 import csv
@@ -31,6 +33,7 @@ def main():
     checks = parser.add_mutually_exclusive_group()
     checks.add_argument("--check-407", action="store_true")
     checks.add_argument("--check-417", action="store_true")
+    parser.add_argument("--home-shift", action="store_true")
     args = parser.parse_args()
     tests = Path(__file__).resolve().parent
     ap = tests.parent / "project" / "ap"
@@ -50,6 +53,15 @@ def main():
             totals = {k: sum(int(r[k]) for r in rows)
                       for k in ("full", "base", "duplicate", "bytes", "activations")}
             print(totals, "SHA256", digest, flush=True)
+            if args.home_shift:
+                positioned = subprocess.check_output([exe, str(usb), "--home-shift"])
+                run = list(csv.DictReader(positioned.decode("ascii").splitlines()))
+                if len(run) != len(rows) or any(a["hash"] != b["hash"] for a,b in zip(rows,run)):
+                    raise RuntimeError("stimulus changed")
+                shifted = {k: sum(int(row[k]) for row in run) for k in totals}
+                print("home offsets", shifted, flush=True)
+                if shifted["activations"] > totals["activations"]:
+                    raise RuntimeError("more display activations")
             if args.check_417 and digest != GRID_FIT[usb]:
                 raise RuntimeError(f"changed trace for supply {usb} relative to 4.0.17")
             if args.check_407 and digest != expected:

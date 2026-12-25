@@ -70,7 +70,7 @@ typedef struct {
     bool gray_fault,gray_shown;
     /* Request consumed by one paint. Result records the scene that
      * actually reached BUSY release, never an automatic level preference. */
-    bool gc16_request,gc16_clean,gc16_shelf;
+    bool gc16_request,gc16_base,gc16_shelf;
     uint8_t gc16_shown;
     bool part_pick;
     uint32_t trial_until;
@@ -117,7 +117,7 @@ void ui_ahead_stop(void);
 void ui_boot(uint8_t *frame,const model_t *m,bool reveal);
 enum { GRAY_OFF, GRAY_PURE, GRAY_SMOOTH, GRAY_COUNT };
 enum { GC16_NONE, GC16_PRINT, GC16_COVER, GC16_ONCE=0x23 };
-enum { GOPT_FAST, GOPT_CLEAN, GOPT_SMOOTH, GOPT_PURE, GOPT_SOFT, GOPT_INK, GOPT_COUNT };
+enum { GOPT_FAST, GOPT_BASE, GOPT_SMOOTH, GOPT_PURE, GOPT_SOFT, GOPT_INK, GOPT_COUNT };
 enum { COVER_SOFT, COVER_INK, COVER_PURE, COVER_SMOOTH, COVER_COUNT };
 void ui_render(uint8_t *frame,const model_t *m);
 /* Returns NULL for an ordinary complete 1-bit frame. Release a returned

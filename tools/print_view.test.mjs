@@ -336,3 +336,42 @@ test('the chooser leaves the next cover white and preserves the meter reference'
   assert.deepEqual(rows(previous,442,495),rows(frame('gray16_prompt','427'),442,495))
   assert.equal(oldInk(frame('levels16'),previous).direction,0)
 })
+
+test('the single factory baseline is exactly bit 3 of every 16-level destination', () => {
+  const base=frame('lighthouse16base_msb','429'), end=frame('lighthouse16base','429')
+  const old=frame('lighthouse16','427')
+  const levels=new Set()
+  for(let k=0;k<end.data.length;k+=4) {
+    const shade=end.data[k]
+    levels.add(shade)
+    assert.equal(base.data[k],shade>=128?255:0)
+    if(k>=140*480*4 && k<565*480*4)assert.equal(shade,old.data[k])
+  }
+  assert.equal(levels.size,16)
+  const range=(img,y0,y1)=>img.data.subarray(y0*480*4,y1*480*4)
+  for(const [name,a,b] of [['shelf16_base',150,555],['shelf16_prompt',150,555],['info16_prompt',155,421]]) {
+    const former=frame(name.replace('_base','_clean'),'428')
+    assert.deepEqual(range(frame(name,'429'),a,b),range(former,a,b))
+  }
+  assert.deepEqual(range(frame('gray16_prompt','429'),442,495),range(frame('gray16_prompt','428'),442,495))
+  assert.equal(oldInk(frame('levels16'),frame('gray16_prompt','429')).direction,0)
+})
+
+test('five positions keep every black pixel and the overlap uses their intersection', () => {
+  const all=frame('desk_fixed','429'), base=frame('desk_pos0','429')
+  const overlap=new Uint8Array(480*800)
+  for(const [j,[dx,dy]] of [[0,0],[-1,2],[2,1],[1,-2],[-2,-1]].entries()){
+    const page=frame('desk_pos'+j,'429')
+    let black=0
+    for(let y=0;y<800;y++)for(let x=0;x<480;x++){
+      const sx=x-dx,sy=y-dy,k=y*480+x
+      const expected=sx<0||sy<0||sx>=480||sy>=800?255:base.data[4*(sy*480+sx)]
+      assert.equal(page.data[4*k],expected)
+      overlap[k]|=expected
+      if(!expected)black++
+    }
+    assert.equal(black,35478)
+  }
+  for(let k=0;k<overlap.length;k++)assert.equal(overlap[k],all.data[4*k])
+  assert.equal(overlap.reduce((n,b)=>n+(b===0),0),6531)
+})

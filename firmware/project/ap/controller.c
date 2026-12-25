@@ -87,7 +87,7 @@ static void leave(model_t *m)
     if(m->view==TAG || m->view==TAG_DETAIL || m->view==TAG_WRITE || m->view==TAG_RESULT)
         memset(&m->tag,0,sizeof m->tag);
     m->tag_from_index=m->pair_from_tag=m->speed_from_options=m->book_speed_cover=false;
-    m->gc16_shelf=m->gc16_clean=false;
+    m->gc16_shelf=m->gc16_base=false;
     m->hp_pending=false;
     if(inference_active())inference_stop(&m->hp,AI_CANCEL);
     if (m->page==BOOK_PAGE && m->view!=ROOT) book_close();
@@ -309,7 +309,7 @@ bool app_trial_status(model_t *m)
 }
 void app_input(model_t *m,button_t key,bool can_confirm)
 {
-    m->gc16_request=m->gc16_clean=m->purge_request=false;
+    m->gc16_request=m->gc16_base=m->purge_request=false;
     m->note=NULL;
     if(key==KEY_HOME){
         if(m->via_direct || m->view==DIRECT_OPTIONS){m->direct_begin=false;m->direct_end=true;}
@@ -420,7 +420,7 @@ void app_input(model_t *m,button_t key,bool can_confirm)
                 m->cover_mode=modes[m->focus-GOPT_SMOOTH];
             }
         }else {back(m);return;}
-        m->gc16_request=once;m->gc16_clean=m->focus==GOPT_CLEAN;
+        m->gc16_request=once;m->gc16_base=m->focus==GOPT_BASE;
         m->gc16_shelf=false;m->focus=0;
         return;
     }

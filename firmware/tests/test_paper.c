@@ -185,9 +185,115 @@ static void turn(const char *target,unsigned seconds,unsigned moves,unsigned fla
     compare();
     assert(epd_present(fb,EPD_DWELL|flags) && activations==n+1);
 }
+/* Independent coordinate oracle including byte carries, the last two
+ * legal rows/columns, all 25 from/to pairs and a wrap in the clock. */
+static uint8_t centred[BADGE_FB_SIZE];
+static void coordinates(unsigned place)
+{
+    static const int xoff[]={0,-1,2,1,-2},yoff[]={0,2,1,-2,-1};
+    assert(place<5);
+    for(int y=0;y<800;y++)for(int x=0;x<480;x++){
+        int sx=x-xoff[place],sy=y-yoff[place];
+        int bit=(unsigned)sx>=480 || (unsigned)sy>=800 ||
+            (centred[sy*60+sx/8]&(128u>>(sx%8)));
+        assert(!!(fb[y*60+x/8]&(128u>>(x%8)))==bit);
+    }
+}
+static void position_tests(void)
+{
+    memset(centred,255,sizeof centred);
+    for(int y=2;y<798;y++)for(int x=2;x<478;x++)
+        if(x==2 || x==477 || y==2 || y==797 || (x*349+y*103+x*y)%13<3)
+            centred[y*60+x/8]&=~(128u>>(x%8));
+    assert(ink_inset(centred));
+    for(unsigned from=0;from<5;from++)for(unsigned to=0;to<5;to++){
+        memcpy(fb,centred,sizeof fb);
+        ink_place(fb,0,from);coordinates(from);
+        ink_place(fb,from,to);coordinates(to);
+        ink_place(fb,to,0);assert(!memcmp(fb,centred,sizeof fb));
+    }
+    for(unsigned i=0;i<4;i++){
+        unsigned x=i<2?i?478:1:204,y=i<2?551:i==2?1:798;
+        memcpy(fb,centred,sizeof fb);
+        fb[y*60+x/8]&=~(128u>>(x%8));
+        assert(!ink_inset(fb));
+    }
+    puts("PASS all 25 home offset transitions against 384000 dots, four edges, no round-trip loss");
+}
+static void move_tests(void)
+{
+    const unsigned sensor=EPD_SENSOR|EPD_DWELL,auto_air=sensor|EPD_PASSIVE;
+    const unsigned period=1800000u;
+    unsigned first=0,fixed=0;
+    for(unsigned pack=0;pack<4;pack++){
+        swap=!!(pack&1);delayed=!!(pack&2);
+        tick=UINT32_MAX-350000u;
+        read_frame("02photo.raw");
+        assert(epd_present(fb,EPD_PHOTO_INDEX|EPD_CLEAN) && !home.active);
+        read_frame("desk_138.raw");assert(ink_inset(fb));
+        memcpy(centred,fb,sizeof fb);
+        assert(epd_present_poll(fb,sensor,NULL) && home.active && !home.place);
+        uint8_t all[sizeof fb];memcpy(all,fb,sizeof fb);
+        compare();
+        uint32_t initial=home.since;
+        tick=initial+period-1;
+        assert(epd_present_poll(fb,auto_air|EPD_CLEAN,NULL) && !home.place);
+        assert(epd_last_full() && home.since==initial);
+        unsigned n=activations;
+        tick+=period;
+        assert(epd_present_poll(fb,auto_air,NULL) && n==activations && !home.place);
+        /* A manual full or ineligible low-power slot cannot advance. */
+        assert(epd_present_poll(fb,sensor|EPD_CLEAN,NULL) && !home.place);
+        assert(epd_present_poll(fb,(auto_air&~EPD_DWELL)|EPD_CLEAN,NULL) && !home.place);
+        assert(home.since==initial);
+        for(unsigned j=1;j<=5;j++){
+            memcpy(fb,centred,sizeof fb);
+            tick+=period;
+            n=activations;
+            assert(epd_present_poll(fb,auto_air|EPD_CLEAN,NULL));
+            assert(epd_last_full() && activations==n+1 && mode==0xf7 && home.place==j%5);
+            coordinates(j%5);compare();
+            for(unsigned b=0;b<sizeof fb;b++)all[b]|=fb[b];
+            /* Identical target arrives unshifted on every callback. */
+            memcpy(fb,centred,sizeof fb);
+            assert(epd_present_poll(fb,auto_air,NULL) && activations==n+1);
+            coordinates(j%5);
+            memcpy(fb,centred,sizeof fb);
+            fb[328*60+4]^=4;
+            assert(epd_present_poll(fb,auto_air,NULL) && activations==n+2 && mode==0xff);
+            compare();
+        }
+        if(!pack){
+            for(unsigned b=0;b<sizeof fb;b++){
+                first+=ink_count(centred[b]^255u);
+                fixed+=ink_count(all[b]^255u);
+            }
+            assert(first && fixed<first/4);
+        }
+        /* A failed F7 did not move the logical position. On recovery
+         * a lost history must not try a second offset. */
+        tick+=period;
+        memcpy(fb,centred,sizeof fb);
+        ink_home_t before=home;
+        skip_busy=true;simulate_busy=0;
+        assert(!epd_present_poll(fb,auto_air|EPD_CLEAN,NULL) && !synced && !home_canvas && !wait_hook);
+        assert(home.place==before.place && home.since==before.since);
+        skip_busy=false;simulate_busy=32;
+        memcpy(fb,centred,sizeof fb);
+        assert(epd_present_poll(fb,auto_air,NULL) && epd_last_full() && !home.place);
+        compare();
+        tick+=period;
+        assert(epd_present_poll(fb,auto_air|EPD_CLEAN,NULL) && home.place==1);
+        read_frame("02photo.raw");memcpy(centred,fb,sizeof fb);
+        assert(epd_present_poll(fb,EPD_PHOTO_INDEX,NULL) && !home.active && !epd_last_full());
+        assert(!memcmp(fb,centred,sizeof fb));compare();
+    }
+    printf("PASS rendered home at 5 positions, black in all %u/%u, four RAM histories, failed BUSY and photo exit\n",fixed,first);
+}
 static void rendered_tests(void)
 {
     simulate_busy=32;no_cache=false;usb=true;allow_narrow=true;
+    move_tests();
     const char *targets[]={"air_iaq_trend.raw","purge_options.raw","02photo.raw"};
     for(unsigned pack=0;pack<4;pack++){
         swap=!!(pack&1);delayed=!!(pack&2);
@@ -211,5 +317,6 @@ int main(int argc,char **argv)
     assert(argc==1);
     clean_tests();
     age_tests();
+    position_tests();
     return 0;
 }

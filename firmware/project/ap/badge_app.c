@@ -385,7 +385,7 @@ static void task(void *arg)
     /* Silent boot. Status LEDs are driven only by explicit operations. */
     if (!controls_start()) {BK_LOGE("ink","GPIO/input failed\r\n"); return;}
     sensors_start();
-    BK_LOGI("ink","INKCARD-BK7258 4.0.28 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
+    BK_LOGI("ink","INKCARD-BK7258 4.0.29 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
     energy_load(&app);
     energy_policy_t power={.used_at=rtos_get_time()};
     bool paper_idle=false;
@@ -1010,8 +1010,15 @@ static void task(void *arg)
                 if(early)mode|=EPD_RETURN;
                 else if(base_ok && ((app.status&1u)!=0)==cable)mode|=EPD_BASE_PASS;
                 if(scan_power_ok(cable,app.mv) && ((app.status&1u)!=0)==cable && !low){
-                    if(purge)mode=EPD_CLEAN|EPD_PURGE;
-                    else if((interactive || maintenance_slot) && !app.music && !scanning &&
+                    if(purge){
+                        /* The acknowledgement belongs to the restore frame
+                         * itself. The regular menu never reports a skipped
+                         * purge, and there is no follow-up refresh. */
+                        mode=EPD_CLEAN|EPD_PURGE;
+                        app.purge_request=true;
+                        ui_render(frame,&app);
+                        app.purge_request=false;
+                    }else if((interactive || maintenance_slot) && !app.music && !scanning &&
                             !(mode&(EPD_RAPID|EPD_PLAY|EPD_PHOTO_INDEX|EPD_PHOTO_FULL)) &&
                             !app.quick_pages && !job_busy() && !app.sensor_owned && !app.hp_pending &&
                             !app.sulfur_auto && app.page!=GAME_PAGE)mode|=EPD_DWELL;
@@ -1019,7 +1026,7 @@ static void task(void *arg)
                 render_wait.tried=false;
                 struct ink_gc16 *extra=ui_gc16_plane(low);
                 ok=display_power_ok(cable,app.mv) &&
-                    (extra?epd_present_gc16_poll(frame,low,extra,app.gc16_clean,panel_idle):
+                    (extra?epd_present_gc16_poll(frame,low,extra,app.gc16_base,panel_idle):
                      low?epd_present_gray_poll(frame,low,app.clean_request,panel_idle):
                          epd_present_poll(frame,mode,panel_idle));
                 if(mode&EPD_PURGE)controls_flush();
@@ -1071,7 +1078,7 @@ static void task(void *arg)
             }
             /* A request is consumed even on allocation, cable or BUSY failure.
              * Automatic repaints must never start a second temporal session. */
-            app.gc16_request=app.gc16_clean=false;
+            app.gc16_request=app.gc16_base=false;
             if(ok){
                 app.gray_shown=low!=NULL;
                 app.gc16_shown=ui_gc16_plane(low)?
