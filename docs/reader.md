@@ -76,14 +76,16 @@
 **从书架选灰阶**　4.0.27 起，等大封面出现，向下长拨打开「封面显示」。上下短拨移动三角，按中键显示所选模式，长按中键取消。选项页用黑白显示，移动光标不会逐项试刷。只想看一张少网点的图，可以直接选「纯四灰」。
 
 <p>
-<img src="assets/print/427/shelf16_prompt.png" width="225" alt="接 USB 时首先选中 16 灰快显">
-<img src="assets/print/427/shelf16_clean.png" width="225" alt="向下短拨一次选中先清屏，封面位置不动">
-<img src="assets/print/427/lighthouse16.png" width="225" alt="大封面底部显示 16 灰快显，仅本次">
+<img src="assets/print/428/shelf16_prompt.png" width="225" alt="接 USB 时首先选中 16 灰快显">
+<img src="assets/print/428/shelf16_clean.png" width="225" alt="向下短拨一次选中 16 灰深清，中间保留白底">
+<img src="assets/print/428/lighthouse16clean.png" width="225" alt="页脚标明 16 灰深度清屏">
 </p>
 
-接上 USB 后，第一项是「16 灰快显」。如果明显看见上页文字或边框，向下短拨一次选「16 灰先清屏」。后者多一次原厂白屏全刷，会更慢。两项均为**实验波形**，可能残影或损伤屏幕，只在常温、持续 USB 供电下短时试用。每次都需确认，切走后恢复原先选择。电池供电时默认选中「平滑四灰」，两项 16 灰均不可启动。
+看到「封面留白」时，书已经加载完成。4.0.28 把这块位置空出来，避免在上灰之前先画一遍有网点的书封。[大封面对照](https://jasonbrom.github.io/BK7258-InkCard/compare.html#blank) · [小封面对照](https://jasonbrom.github.io/BK7258-InkCard/compare.html#blankmini)
 
-**看页脚核对模式**　4.0.25 和 4.0.26 在大封面向下长拨，只会依次切到平滑四灰、纯四灰和柔和黑白。看见细密的点，先留意是不是平滑四灰。4.0.27 会在画面右下角标明这次实际显示的模式。选项里的黑白预览不代表最终灰度。打开正文后第一次用全刷恢复黑白，后续照常局刷。
+接上 USB 后，第一项是「16 灰快显」。向下短拨一次选「16 灰深清」，先全黑、再全白、最后写入封面，一次约 6 秒。只在灰阶下能看见旧图时，日常可以留在柔和黑白，不必继续清屏。两项均为**实验波形**，可能残影或损伤屏幕，只在常温、持续 USB 供电下短时试用。每次都需确认，切走后恢复原先选择。电池供电时默认选中「平滑四灰」，两项 16 灰均不可启动。
+
+**看页脚核对模式**　4.0.25 和 4.0.26 在大封面向下长拨，只会依次切到平滑四灰、纯四灰和柔和黑白。看见细密的点，先留意是不是平滑四灰。从 4.0.27 起，右下角标明这次实际显示的模式。打开正文后第一次用全刷恢复黑白，后续照常局刷。
 
 <p>
 <img src="assets/print/427/lighthouse.png" width="225" alt="默认柔和黑白，山坡上有网点">
@@ -95,7 +97,7 @@
 
 **已经在读书**　短按中键，再上拨选「书籍信息」。有封面灰度数据时，上下短拨可在柔和黑白、纯黑白、纯四灰、平滑四灰之间选择。[对照小封面](https://jasonbrom.github.io/BK7258-InkCard/compare.html#jacket)。按中键继续读。切换不会改书、书签或阅读位置。书架和书籍信息共用选择，关机后恢复默认。
 
-**在小封面试一次**　「书籍信息」出现封面后向下长拨，也可在快显与先清屏之间选择。在管理台点击「封面试一次 16 灰」只走快显。书单与正文不会启动实验波形。[四灰选择页](assets/print/427/shelf4_prompt.png) · [小封面纯四灰](assets/print/427/info_pure4.png) · [看大封面](https://jasonbrom.github.io/BK7258-InkCard/compare.html#gc16) · [看书籍信息的小封面](https://jasonbrom.github.io/BK7258-InkCard/compare.html#jacket16)
+**在小封面试一次**　「书籍信息」出现封面后向下长拨，也可在快显与深清之间选择。在管理台点击「封面试一次 16 灰」只走快显。书单与正文不会启动实验波形。[四灰选择页](assets/print/427/shelf4_prompt.png) · [小封面纯四灰](assets/print/427/info_pure4.png) · [看大封面](https://jasonbrom.github.io/BK7258-InkCard/compare.html#gc16) · [看书籍信息的小封面](https://jasonbrom.github.io/BK7258-InkCard/compare.html#jacket16)
 
 **没有灰阶提示**　需要卡片能读到原始封面的亮度。纯文字、没有封面的书和固定黑白 ICV1 没有这份数据。书单、目录、正文、快速翻页和播放音乐时沿用黑白。分配临时画面失败时，这一帧回退黑白。控制器报错时，本次开机停用灰阶，避免重复驱动。
 

@@ -261,7 +261,7 @@ static unsigned perform(model_t *m,bool idle,bool *redraw)
     bool files=(q[1]>=LIST && q[1]<=REMOVE) || q[1]==CATALOG || q[1]==JACKET || q[1]==FLUSH_BOOK;
     if(!idle || active_reset || m->view==REMOTE_CONFIRM || (m->view==DIRECT_OPTIONS && !files) ||
        m->view==PAIR || m->view==TAG_WRITE || m->view==TRIM_CONFIRM || m->view==FORGET ||
-       m->view==MIC_CHECK || m->view==MODULE_PLAY || m->view==SPEED_PROMPT || m->view==GRAY_PROMPT ||
+       m->view==MIC_CHECK || m->view==MODULE_PLAY || m->view==SPEED_PROMPT || m->view==GRAY_PROMPT || m->view==PURGE_PROMPT ||
        m->view==ASSIST_PREFS || m->view==ALT_EDIT || m->view==TRIM_EDIT || m->quick_pages ||
        m->height.fix.kind || job_busy() || inference_active() || m->hp_pending)return C_BUSY;
     if(m->view==OWNER_REQUEST){

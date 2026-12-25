@@ -10,7 +10,7 @@
 #undef bk_spi_write_bytes_async
 #include "ink_gc16.h"
 static bool four,deep,unplugged,clean,white,rails_up,binary;
-static unsigned stops,starts,bank,drop_at,pair_bytes[5];
+static unsigned stops,starts,bank,drop_at,pair_bytes[5],clears;
 static unsigned pairs;
 static ink_gc16_t shade;
 bool board_level(unsigned pin)
@@ -109,8 +109,9 @@ int bk_spi_write_bytes_async(spi_id_t id,const void *v,uint32_t n)
         if(!dc && d[0]==0x20){
             assert(mode==0xf7 && ready_axes==3 && !ram_x && !ram_y);
             assert(!x0 && !y0 && x1==799 && y1==479);
-            for(unsigned k=0;k<sizeof ram;k++)assert(((uint8_t *)ram)[k]==255);
-            white=true;
+            assert(clears<2);
+            for(unsigned k=0;k<sizeof ram;k++)assert(((uint8_t *)ram)[k]==(clears?255:0));
+            white=(++clears==2);
         }
         return bw_write(id,v,n);
     }
@@ -172,7 +173,7 @@ static bool draw(unsigned drop,bool force)
     assert(!four);
     four=true;stage=bytes26=bytes24=events=0;fault=drop;
     pairs=stops=starts=0;
-    white=rails_up=false;
+    white=rails_up=false;clears=0;
     bool ok=deep?epd_present_gc16_poll(fb,low_plane,&shade,clean,poll_watch):
                   epd_present_gray_poll(fb,low_plane,force,poll_watch);
     assert(!gray_more);
@@ -247,8 +248,8 @@ static void temporal(void)
         assert(!draw(i,true) && events==i && !epd_gray_available());
         assert(!draw(0,true) && !events);
     }
-    printf("PASS GC16 white first, %u failure positions\n",whole-2);
-    /* Losing the white pre-pass handshake must prevent all five steps. */
+    printf("PASS GC16 black then white, %u failure positions\n",whole-2);
+    /* Losing the purge handshake must prevent all five steps. */
     gray_fault=false;simulate_busy=0;skip_busy=true;
     assert(!draw(0,true) && !epd_gray_available() && !pairs && !starts);
     skip_busy=false;simulate_busy=25;check(0xf7);

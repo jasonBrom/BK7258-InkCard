@@ -18,7 +18,9 @@
 
 打开[网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)，试试拖动卡片、切换相框、[打开书架](https://jasonbrom.github.io/BK7258-InkCard/#reader)或[玩一局熄灯时刻](https://jasonbrom.github.io/BK7258-InkCard/#games)。模拟预览使用示例读数。不登录账号、不接硬件也能用这些功能。
 
-**4.0.27**　书架大封面向下长拨，可以直接选「16 灰快显」。这块样机的一次书封刷新从上版 4.22 秒降到 2.47 秒。停稳后还能读出上一页的字，可以选「16 灰先清屏」，多等一次全刷。两项都是实验波形，可能残影或损伤屏幕，只在常温、USB 供电下单次试用。[看菜单](docs/reader.md#看封面时卡片做了什么) · [放大封面对照](https://jasonbrom.github.io/BK7258-InkCard/compare.html#gc16) · [驱动改了什么](docs/display.md#实验-16-灰) · [实测记录](docs/validation.md)
+**4.0.28**　「设置 → 刷新与按键」里增加了[深度清屏](docs/display.md#深度清屏)。久放后换页，固件会检查哪些字和线一直没动。书架的灰阶确认页给下一张封面留白。这块样机上，连续清屏没能消除旧影。日常看书可以保留默认黑白。
+
+**16 灰实验**　向下长拨书架大封面，选「16 灰快显」或「16 灰深清」。后者多一次黑屏和一次白屏。两项都可能残影或损伤屏幕，只在常温、USB 供电下单次试用。[看菜单](docs/reader.md#看封面时卡片做了什么) · [看旧字可能从哪里来](https://jasonbrom.github.io/BK7258-InkCard/compare.html#blank) · [实测记录](docs/validation.md)
 
 **四灰和黑白**　平滑四灰用细点换取更多过渡，纯四灰更适合字多的封面。日常看图可以在大封面菜单直接选。相框在全屏时向上长拨，选「屏幕灰阶」。正文翻页沿用黑白局刷。[比较四灰](https://jasonbrom.github.io/BK7258-InkCard/compare.html#smooth) · [看缆绳的锯齿](https://jasonbrom.github.io/BK7258-InkCard/compare.html#aa) · [用测试卡检查旧字](docs/frame.md#旧字有没有跟过来)
 

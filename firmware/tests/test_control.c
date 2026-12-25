@@ -335,6 +335,7 @@ int main(void){
         m.ids[0]=1;m.auto_photo=true;ask(0,C_BUSY);
         m.auto_photo=false;m.gray_fault=true;ask(0,C_UNSUPPORTED);
         m.gray_fault=false;m.view=GRAY_PROMPT;ask(0,C_BUSY);
+        m.view=PURGE_PROMPT;ask(0,C_BUSY);assert(!m.purge_request);
         m.view=ALBUM;ask(0,0);
         assert(m.gc16_request && m.frame_gray==GRAY_PURE);
         ask(0,C_BUSY);

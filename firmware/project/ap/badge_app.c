@@ -385,7 +385,7 @@ static void task(void *arg)
     /* Silent boot. Status LEDs are driven only by explicit operations. */
     if (!controls_start()) {BK_LOGE("ink","GPIO/input failed\r\n"); return;}
     sensors_start();
-    BK_LOGI("ink","INKCARD-BK7258 4.0.27 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
+    BK_LOGI("ink","INKCARD-BK7258 4.0.28 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
     energy_load(&app);
     energy_policy_t power={.used_at=rtos_get_time()};
     bool paper_idle=false;
@@ -535,7 +535,7 @@ static void task(void *arg)
             if(app.view==FORGET) confirm=forget_visible;
             if(app.view==MIC_CHECK)confirm=mic_shown;
             last_control=app.now;
-            if(app.view==SPEED_PROMPT || app.view==GRAY_PROMPT)confirm=trial_shown && !app.note;
+            if(app.view==SPEED_PROMPT || app.view==GRAY_PROMPT || app.view==PURGE_PROMPT)confirm=trial_shown && !app.note;
             if(app.view==TRIM_CONFIRM)confirm=trim_visible;
             if(app.view==TAG_WRITE)confirm=tag_visible;
             if(app.view==ASSIST_PREFS)confirm=assist_visible;
@@ -679,7 +679,7 @@ static void task(void *arg)
         }
         bool hp=inference_active();
         bool scanning=nose_state()==NOSE_RUNNING;
-        music_allow(!job_busy() && app.view!=MODULE_PLAY && app.view!=SPEED_PROMPT && app.view!=GRAY_PROMPT && !hp && !app.hp_pending && !scanning && !metering && !net_pair_active() && app.view!=PAIR &&
+        music_allow(!job_busy() && app.view!=MODULE_PLAY && app.view!=SPEED_PROMPT && app.view!=GRAY_PROMPT && app.view!=PURGE_PROMPT && !hp && !app.hp_pending && !scanning && !metering && !net_pair_active() && app.view!=PAIR &&
                     app.view!=FORGET && app.view!=FORGET_RESULT && app.view!=TRIM_CONFIRM && app.view!=ASSIST_PREFS && app.view!=TAG_WRITE && app.view!=MIC_CHECK);
 
         if (scanning) {
@@ -956,6 +956,11 @@ static void task(void *arg)
                 defer=true;
             }
         }
+        /* Take the request out of the model this iteration, even if power
+         * is lost or another task took the display before the paint. */
+        bool purge=app.purge_request && app.view==DISPLAY_OPTIONS && app.focus==DISPLAY_PURGE &&
+            !app.music && !transition && !settling && !scanning && !job_busy() && !app.quick_pages;
+        app.purge_request=false;
         if (pending && !defer && (!BADGE_EPD_ENABLE || (powered && !waiting))) {
             air_dirty=false;
             uint32_t started=rtos_get_time();
@@ -1004,12 +1009,21 @@ static void task(void *arg)
                 }
                 if(early)mode|=EPD_RETURN;
                 else if(base_ok && ((app.status&1u)!=0)==cable)mode|=EPD_BASE_PASS;
+                if(scan_power_ok(cable,app.mv) && ((app.status&1u)!=0)==cable && !low){
+                    if(purge)mode=EPD_CLEAN|EPD_PURGE;
+                    else if((interactive || maintenance_slot) && !app.music && !scanning &&
+                            !(mode&(EPD_RAPID|EPD_PLAY|EPD_PHOTO_INDEX|EPD_PHOTO_FULL)) &&
+                            !app.quick_pages && !job_busy() && !app.sensor_owned && !app.hp_pending &&
+                            !app.sulfur_auto && app.page!=GAME_PAGE)mode|=EPD_DWELL;
+                }
                 render_wait.tried=false;
                 struct ink_gc16 *extra=ui_gc16_plane(low);
                 ok=display_power_ok(cable,app.mv) &&
                     (extra?epd_present_gc16_poll(frame,low,extra,app.gc16_clean,panel_idle):
                      low?epd_present_gray_poll(frame,low,app.clean_request,panel_idle):
                          epd_present_poll(frame,mode,panel_idle));
+                if(mode&EPD_PURGE)controls_flush();
+                mode&=~EPD_DWELL;
                 if(low && !ok && !epd_gray_available()){
                     app.gray_fault=true;
                     app.frame_gray=GRAY_OFF;
@@ -1067,7 +1081,7 @@ static void task(void *arg)
             if(ok)chat_commit(&chat,revision,started);
             forget_visible=BADGE_EPD_ENABLE && ok && app.view==FORGET && app.focus==1;
             mic_shown=BADGE_EPD_ENABLE && ok && app.view==MIC_CHECK;
-            trial_shown=BADGE_EPD_ENABLE && ok && (app.view==SPEED_PROMPT || app.view==GRAY_PROMPT);
+            trial_shown=BADGE_EPD_ENABLE && ok && (app.view==SPEED_PROMPT || app.view==GRAY_PROMPT || app.view==PURGE_PROMPT);
             trim_visible=BADGE_EPD_ENABLE && ok && app.view==TRIM_CONFIRM;
             tag_visible=BADGE_EPD_ENABLE && ok && app.view==TAG_WRITE;
             assist_visible=BADGE_EPD_ENABLE && ok && app.view==ASSIST_PREFS && app.focus==PREF_SAVE;
@@ -1166,7 +1180,7 @@ static void task(void *arg)
         if(report_due)timeout=soonest(timeout,remaining_ms(now,report_at));
         if (radio || app.music || app.view==PC_VIEW) timeout=soonest(timeout,150);
         if(aux.running)timeout=soonest(timeout,remaining_ms(now,aux.next));
-        if(app.view==SPEED_PROMPT || app.view==GRAY_PROMPT)timeout=soonest(timeout,1200u);
+        if(app.view==SPEED_PROMPT || app.view==GRAY_PROMPT || app.view==PURGE_PROMPT)timeout=soonest(timeout,1200u);
         if(height_page(app.view))timeout=soonest(timeout,height_timeout(&app,now));
         if(showing_chat && powered){
             if(!pending && chat_delay!=UINT32_MAX)timeout=soonest(timeout,chat_delay);

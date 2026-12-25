@@ -405,6 +405,8 @@ int main(void)
     m.status=1;key(KEY_AUTO);
     assert(m.view==GRAY_PROMPT && m.gc16_shelf && !m.gc16_request && m.focus==GOPT_FAST);
     snap("shelf16_prompt");planes(NULL,false);
+    for(unsigned y=153;y<553;y++)for(unsigned x=48;x<432;x+=8)
+        assert(memory[1+y*60+x/8]==255);
     static uint8_t paper[412*60];
     memcpy(paper,memory+1+150*60,sizeof paper);
     key(KEY_OK);assert(m.view==GRAY_PROMPT && !m.gc16_request);
@@ -447,6 +449,8 @@ int main(void)
     m.status=1;key(KEY_AUTO);assert(m.view==GRAY_PROMPT && !m.gc16_request);
     key(KEY_OK);assert(m.view==GRAY_PROMPT && !m.gc16_request);
     snap("info16_prompt");
+    for(unsigned y=157;y<417;y++)for(unsigned x=99;x<381;x++)
+        assert(memory[1+y*60+x/8]&(128u>>(x&7)));
     app_input(&m,KEY_OK,true);assert(m.view==BOOK_INFO && m.gc16_request);
     planes("info16",true);m.gc16_request=false;
     snap("lighthouse_info");
@@ -953,7 +957,21 @@ int main(void)
     key(KEY_NEXT);assert(m.quick_profile==QUICK_LIGHT);snap("refresh_light");
     key(KEY_NEXT);assert(m.quick_profile==QUICK_DEEP);snap("refresh_deep");
     key(KEY_BACK);assert(m.view==DISPLAY_OPTIONS && m.focus==DISPLAY_TRIAL);
-    key(KEY_PREV);key(KEY_PREV);key(KEY_OK);assert(m.view==SPEED_PROMPT && m.focus==DISPLAY_CHAT);
+    key(KEY_PREV);key(KEY_PREV);
+    assert(m.view==DISPLAY_OPTIONS && m.focus==DISPLAY_PURGE);
+    snap("purge_options");
+    m.quick_pages=3;key(KEY_OK);assert(m.view==PURGE_PROMPT && !m.quick_pages && !m.purge_request);
+    snap("purge_confirm");
+    key(KEY_OK);assert(m.view==PURGE_PROMPT && !m.purge_request);
+    key(KEY_BACK);assert(m.view==DISPLAY_OPTIONS && !m.purge_request && m.focus==DISPLAY_PURGE);
+    m.status=0;m.mv=3399;
+    key(KEY_OK);assert(m.note && m.view==PURGE_PROMPT);snap("purge_low");
+    app_input(&m,KEY_OK,true);assert(!m.purge_request && m.view==PURGE_PROMPT);
+    m.mv=3800;assert(app_trial_status(&m) && !m.purge_request && !m.note);
+    app_input(&m,KEY_OK,true);
+    assert(m.view==DISPLAY_OPTIONS && m.focus==DISPLAY_PURGE && m.purge_request && !m.clean_request);
+    key(KEY_PREV);assert(!m.purge_request);
+    key(KEY_OK);assert(m.view==SPEED_PROMPT && m.focus==DISPLAY_CHAT);
     assert(m.quick_profile==QUICK_BALANCED);m.bridge=false;snap("refresh_chat");
     key(KEY_OK);assert(m.page==ENV_PAGE && !m.quick_pages && m.view==SPEED_PROMPT);
     m.status=0; m.mv=3399;mock_report.raw_temp_centi=3500;

@@ -136,6 +136,7 @@ static void back(model_t *m)
     case TRIM_CONFIRM:m->view=TRIM_LIST;m->focus=ENV_SAVE;break;
     case DIRECTORY: m->page=HUB_PAGE;m->view=ROOT;m->focus=setting_entry(m->focus);break;
     case ASSIST_PREFS:m->view=DIRECTORY;m->focus=DIR_ASSISTANT;break;
+    case PURGE_PROMPT:m->view=DISPLAY_OPTIONS;m->focus=DISPLAY_PURGE;break;
     case DISPLAY_OPTIONS:m->view=DIRECTORY;m->focus=DIR_DISPLAY;break;
     case KEY_GUIDE:m->view=DISPLAY_OPTIONS;m->focus=3;break;
     case READING:
@@ -299,7 +300,7 @@ bool app_trial_ok(const model_t *m)
  * approval. Factory play keeps the usual display power policy. */
 bool app_trial_status(model_t *m)
 {
-    if(m->view!=SPEED_PROMPT && m->view!=GRAY_PROMPT)return false;
+    if(m->view!=SPEED_PROMPT && m->view!=GRAY_PROMPT && m->view!=PURGE_PROMPT)return false;
     const char *msg=m->view==GRAY_PROMPT?
         ((m->status&1u) || m->focus>=GOPT_SMOOTH?NULL:"请先接通 USB 供电"):trial_problem(m);
     if(m->note==msg)return false;
@@ -308,7 +309,7 @@ bool app_trial_status(model_t *m)
 }
 void app_input(model_t *m,button_t key,bool can_confirm)
 {
-    m->gc16_request=m->gc16_clean=false;
+    m->gc16_request=m->gc16_clean=m->purge_request=false;
     m->note=NULL;
     if(key==KEY_HOME){
         if(m->via_direct || m->view==DIRECT_OPTIONS){m->direct_begin=false;m->direct_end=true;}
@@ -382,6 +383,16 @@ void app_input(model_t *m,button_t key,bool can_confirm)
         }else if(key==KEY_PREV || key==KEY_SOUND){
             if(m->focus)m->focus=0;else change_page(m,BOOK_PAGE);
         }
+        return;
+    }
+    if(m->view==PURGE_PROMPT){
+        /* Only a fresh centre press after this prompt reached the glass.
+         * No saved setting, repeat on power-good, or unconfirmed shortcut. */
+        if(key==KEY_OK && can_confirm && app_trial_ok(m) && !m->music){
+            m->purge_request=true;
+            m->view=DISPLAY_OPTIONS;
+            m->focus=DISPLAY_PURGE;
+        }else app_trial_status(m);
         return;
     }
     if(m->view==GRAY_PROMPT){
@@ -507,7 +518,7 @@ void app_input(model_t *m,button_t key,bool can_confirm)
     int dir=key==KEY_PREV?-1:(key==KEY_NEXT||key==KEY_AUTO)?1:0;
     if (!dir && key!=KEY_OK) return;
     switch (m->view) {
-    case PC_VIEW:case DIRECT_OPTIONS:case REMOTE_CONFIRM:case OWNER_REQUEST:case ENERGY_OPTIONS:case HA_OPTIONS:case MODULE_PLAY:case PLAY: case SPEED_PROMPT: case GRAY_PROMPT: case TRIM_LIST: case TRIM_COMPARE: case TRIM_EDIT: case TRIM_CONFIRM: case ALT_VIEW: case ALT_MENU: case ALT_EDIT: break;
+    case PC_VIEW:case DIRECT_OPTIONS:case REMOTE_CONFIRM:case OWNER_REQUEST:case ENERGY_OPTIONS:case HA_OPTIONS:case MODULE_PLAY:case PLAY: case SPEED_PROMPT: case GRAY_PROMPT: case PURGE_PROMPT: case TRIM_LIST: case TRIM_COMPARE: case TRIM_EDIT: case TRIM_CONFIRM: case ALT_VIEW: case ALT_MENU: case ALT_EDIT: break;
     case DIRECTORY:
         if(dir){
             bool settings=setting_entry(m->focus);
@@ -518,6 +529,10 @@ void app_input(model_t *m,button_t key,bool can_confirm)
     case DISPLAY_OPTIONS:
         if(dir)m->focus=cycle(m->focus,dir,DISPLAY_COUNT);
         else if(m->focus==DISPLAY_KEYS)m->view=KEY_GUIDE;
+        else if(m->focus==DISPLAY_PURGE){
+            m->quick_pages=0;m->view=PURGE_PROMPT;
+            app_trial_status(m);
+        }
         else if(m->focus==DISPLAY_CHAT || (m->focus==DISPLAY_TRIAL && !m->quick_pages)){
             m->quick_pages=0;m->quick_profile=QUICK_BALANCED;
             m->view=SPEED_PROMPT;m->speed_from_options=true;

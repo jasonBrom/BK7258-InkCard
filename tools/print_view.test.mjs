@@ -309,3 +309,30 @@ test('old glyph check on an oblique camera frame under a light gradient', t => {
     for(const part of [left,right])assert.ok(Math.abs(part.shift-delta)<1.5)
   }
 })
+
+test('the chooser leaves the next cover white and preserves the meter reference', t => {
+  const frames = [
+    ['shelf16_prompt', 48, 153, 384, 400],
+    ['info16_prompt', 99, 157, 282, 260],
+  ]
+  for (const [name, x0, y0, width, height] of frames) {
+    const count = im => {
+      let n = 0
+      for (let y=y0; y<y0+height; ++y)
+        for (let x=x0; x<x0+width; ++x) if (im.data[4*(480*y+x)]!==255) ++n
+      return n
+    }
+    const before = count(frame(name,'427')), after = count(frame(name,'428'))
+    t.diagnostic(name+' · nonwhite pixels '+before+' → '+after)
+    assert.ok(before > 10000)
+    assert.equal(after,0)
+    if (name==='shelf16_prompt') assert.equal(count(frame('shelf16_clean','428')),0)
+  }
+  const rows = (im,lo,hi) => im.data.subarray(480*4*lo,480*4*hi)
+  const fast=frame('lighthouse16','427'), deep=frame('lighthouse16clean','428')
+  assert.deepEqual(rows(fast,140,565),rows(deep,140,565))
+  assert.notDeepEqual(rows(fast,740,791),rows(deep,740,791))
+  const previous=frame('gray16_prompt','428')
+  assert.deepEqual(rows(previous,442,495),rows(frame('gray16_prompt','427'),442,495))
+  assert.equal(oldInk(frame('levels16'),previous).direction,0)
+})

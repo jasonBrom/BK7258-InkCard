@@ -814,7 +814,7 @@ static void connection(void)
         row(433,"TF 卡",!(s->status&8)?"未插卡":card_no_reply()?"卡未响应":s->tf==0?"日志正常":s->tf<0?"待写入":"写入异常");
         row(509,"小智助手",s->bridge?"语音桥":"官网直连");
         row(585,s->player_ip[0]?"点歌地址":"无线网络",s->player_ip[0]?s->player_ip:wifi_name());
-        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.27",24,true);
+        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.28",24,true);
         hints("按下查看六轴","下拨测麦克风");
     } else if(s->view==MIC_CHECK){
         const mic_meter_t *m=&s->meter;
@@ -855,24 +855,32 @@ static void connection(void)
  * therefore never leaves menu text behind the book artwork. */
 static void gray_chooser(void)
 {
-    static const char *const names[]={"16 灰快显","16 灰先清屏","平滑四灰","纯四灰","柔和黑白","纯黑白"};
+    static const char *const names[]={"16 灰快显","16 灰深清","平滑四灰","纯四灰","柔和黑白","纯黑白"};
     bool once=s->focus<GOPT_SMOOTH;
     bool book=s->page==BOOK_PAGE;
     header(book?"封面显示":"实验灰阶");
     if(once){
         center(100,"16 灰非原厂波形，可能残影或伤屏",24);
-        center(130,s->note?s->note:"常温短时试用，保持 USB 连接",22);
+        center(130,s->note?s->note:s->focus==GOPT_CLEAN?
+               "先全黑再全白，常温接 USB":"常温短时试用，保持 USB 连接",22);
     }else{
         static const char *const hints4[]={"保留细节，有少量网点","不加网点，层次较少",
                                            "照片与插画","线条和文字"};
-        eyebrow(113,"黑白预览",s->focus<GOPT_COUNT?hints4[s->focus-GOPT_SMOOTH]:"");
+        eyebrow(113,"封面留白",s->focus<GOPT_COUNT?hints4[s->focus-GOPT_SMOOTH]:"");
     }
+    /* The chooser itself is the last exposure before the still. Avoid
+     * leaving a second, high-contrast halftone of the same artwork.
+     * Reserve the entire 384x400 / 282x260 destination for paper white. */
     if(s->gc16_shelf){
-        const book_card_t *b=book_jacket(book_choice());
-        if(!b)b=book_card();
-        if(b->pixels && b->tone)shelf_picture(b);
+        corners(24,148,430,415,12);
+        shelf_mark(32,213,280);
+        box(448,213,1,54);box(448,439,1,54);
     }else if(book){
-        book_miniature(240,287,282,260,book_card(),book_choice());
+        corners(86,151,308,272,10);
+    }
+    if(book){
+        const char *const mark[]={"封","面","留","白"};
+        for(int i=0;i<4;i++)put(s->gc16_shelf?448:425,(s->gc16_shelf?302:236)+i*34,mark[i],22,1,true);
     }
     int first=s->gc16_shelf?590:book?485:277;
     unsigned n=s->gc16_shelf?GOPT_COUNT:GOPT_SMOOTH;
@@ -886,7 +894,7 @@ static void gray_chooser(void)
     }
     if(!s->gc16_shelf){
         rule(book?532:326);
-        center(book?585:399,s->focus==GOPT_CLEAN?"先全刷白屏，适合旧影较重时":"直接显示，不单独清屏",24);
+        center(book?585:399,s->focus==GOPT_CLEAN?"黑白各全刷一次，约需 6 秒":"直接显示，不单独清屏",24);
         center(book?646:455,"只显示一次，不改变日常设置",24);
     }
     hints(s->note?"上下选择":once?"中键 同意试一次":"中键 确认","长按取消");
@@ -918,7 +926,7 @@ void ui_render(uint8_t *frame,const model_t *m)
     if(s->view==REMOTE_CONFIRM){launcher();return;}
     if(s->view==DIRECTORY){directory();return;}
     if(s->view==ASSIST_PREFS){assistant_options();return;}
-    if(s->view==DISPLAY_OPTIONS || s->view==KEY_GUIDE){display_options();return;}
+    if(s->view==DISPLAY_OPTIONS || s->view==KEY_GUIDE || s->view==PURGE_PROMPT){display_options();return;}
     if(s->view==SPEED_PROMPT){speed_dialog();return;}
     if(s->view==GRAY_PROMPT){gray_chooser();return;}
     switch(s->page){

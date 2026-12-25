@@ -33,7 +33,10 @@ enum {EPD_BURST=1u, EPD_RAPID=2u, EPD_PLAY=4u, EPD_CLEAN=8u, EPD_SPRITES=16u, EP
       EPD_PHOTO_INDEX=65536u, EPD_PHOTO_FULL=131072u, EPD_RETURN=262144u, EPD_BASE_PASS=524288u,
       EPD_SENSOR=1048576u,
       /* Only the idle home scheduler may grant predictive maintenance. */
-      EPD_PASSIVE=2097152u, EPD_PROSE=4194304u};
+      EPD_PASSIVE=2097152u, EPD_PROSE=4194304u,
+      /* PURGE is a separate confirmed operation. DWELL may only promote
+       * an eligible content change to one ordinary factory full. */
+      EPD_PURGE=8388608u, EPD_DWELL=16777216u};
 /* Successful visible activations only. Excludes LUT loads and no-ops. */
 uint64_t epd_drive_ms(uint32_t *activations);
 bool epd_last_full(void);

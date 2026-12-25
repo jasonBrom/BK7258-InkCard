@@ -16,6 +16,7 @@ uint64_t epd_drive_ms(uint32_t *activations)
 #include "ink_change.h"
 #include "ink_phase.h"
 #include "ink_exposure.h"
+#include "ink_dwell.h"
 #ifndef BOOK_HOST_TEST
 #include <driver/aon_rtc.h>
 #endif
@@ -55,6 +56,7 @@ static uint32_t stock_finished,stock_flips,stock_full_at;
 static unsigned stock_gap;
 static bool stock_large;
 static ink_exposure_t exposure;
+static ink_dwell_t dwell;
 /* Retain glass content across controller sleep. Only a completed drive
  * commits a role. Count actual stock activations, not timer ticks. */
 static unsigned glass_photo;
@@ -894,14 +896,47 @@ static bool gray_digit(ink_gc16_t *g,const uint8_t *h,const uint8_t *l,
     return true;
 }
 
-/* Explicit long-dwell cleanup. One temperature-selected stock white
- * activation before writing any custom LUT. Never put the white frame
- * into B/W history. Restore normal registers only after BUSY releases. */
-static bool gray_paper(ink_gc16_t *g)
+/* OSPTEK EPD0426A02 reference epd_ssd1677_purge_ghost:
+ * solid black and then white using full factory updates. Stream the
+ * constant bytes through the normal SPI buffer, no spare 48 kB frame.
+ * This helper never changes the logical previous image. Only a later
+ * completed target frame may restore trusted history. */
+static bool paper_plane(uint8_t reg_id)
 {
-    memset(g->mask,255,sizeof g->mask);
-    return position(screen) && mirror(g->mask,screen) && stock_range(screen,true) &&
-           !board_level(PIN_USB_PRESENT_N) && activate(0xF7,true) && panel_registers();
+    if(!origin(screen) || !command(reg_id,NULL,0))return false;
+    set_pin(PIN_EPD_DC,true);
+    set_pin(PIN_EPD_CS,false);
+    bool ok=true;
+    for(unsigned left=BADGE_FB_SIZE;left;){
+        unsigned n=left>TX_LIMIT?TX_LIMIT:left;
+        if(!send(tx,n)){ok=false;break;}
+        left-=n;
+    }
+    set_pin(PIN_EPD_CS,true);
+    return ok;
+}
+static bool paper_purge(bool require_usb)
+{
+    bool ok=true;
+    unsigned completed=0;
+    uint32_t at=rtos_get_time();
+    for(unsigned pass=0;pass<2 && ok;pass++){
+        memset(tx,pass?0xff:0,TX_LIMIT);
+        ok=(!require_usb || !board_level(PIN_USB_PRESENT_N)) &&
+           position(screen) && paper_plane(0x26) && paper_plane(0x24) &&
+           stock_range(screen,true) &&
+           (!require_usb || !board_level(PIN_USB_PRESENT_N)) && activate(0xF7,true);
+        if(ok){
+            completed++;
+            /* Leave the next load at the normal temperature and gate
+             * setup. Do not issue any command after missing BUSY. */
+            ok=panel_registers();
+        }
+    }
+    BK_LOGI("ink","EPPURGE=%u,%u,%u,%u\r\n",(unsigned)at,completed,
+        (unsigned)(rtos_get_time()-at),(unsigned)ok);
+    (void)at;(void)completed;
+    return ok;
 }
 
 /* Cold-started, volatile full-frame LUTs. Both memories are intensity
@@ -928,7 +963,7 @@ static bool gray_session(const uint8_t *high,const uint8_t *low,ink_gc16_t *extr
     bool clean=extra && force;
     gray_more=extra!=NULL;
     bool ok=startup();
-    if(ok && clean)ok=gray_paper(extra);
+    if(ok && clean)ok=paper_purge(true);
     uint32_t prepared=rtos_get_time();
     if(ok)ok=reg(0x3C,0);
     bool rails=false;
@@ -1010,6 +1045,10 @@ bool epd_present_gc16_poll(const uint8_t *high,const uint8_t *low,ink_gc16_t *ex
 
 bool epd_present(const uint8_t *pixels,unsigned policy)
 {
+    const bool purge=(policy&EPD_PURGE)!=0;
+    const bool assess=(policy&EPD_DWELL)!=0;
+    if(purge && policy!=(EPD_CLEAN|EPD_PURGE))return false;
+    policy&=~(EPD_PURGE|EPD_DWELL);
     base_pending=false;
     if(gray_glass)policy=(policy&~(EPD_RAPID|EPD_PHASE|EPD_PLAY|EPD_SPRITES))|EPD_CLEAN;
     const bool request_base=(policy&EPD_BASE_PASS) && !(policy&(EPD_RAPID|EPD_PLAY));
@@ -1084,8 +1123,16 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
     if(!shown || (synced && !(same_burst && fast_play) && (unchecked ||
             badge_crc32(shown,BADGE_FB_SIZE)!=shown_crc)))synced=false;
     bool full=force || !synced || (phase_n && !same_burst);
-    if(!full && !rapid && !play && !(policy&EPD_RAPID))
+    /* Keep the same old/new comparison for everyday pages. Neither a
+     * lone UI tick nor the timer itself may request a corrective frame. */
+    ink_check_t fixed={0};
+    bool track=synced && !gray_glass && !needs_clean && !purge && !photo &&
+        !glass_photo && !play && !(policy&EPD_RAPID);
+    if(track)ink=ink_check(&dwell,start,shown,pixels,&fixed);
+    else if(!full && !rapid && !play && !(policy&EPD_RAPID))
         ink=ink_delta(shown,pixels);
+    bool aged=assess && track && !full && ink_long_change(&fixed);
+    if(aged)full=true;
     unsigned projected=(!full && passive)?crosses_budget(start,ink,pixels):0;
     if(projected)full=true;
     bool turn=prose && !full && ink.flips>=PROSE_MIN_FLIPS;
@@ -1143,6 +1190,7 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
         (void)reset_at;
         if(!configured)goto done;
     }else if(!powered && !startup())goto done;
+    if(purge && !paper_purge(!board_level(PIN_USB_PRESENT_N)))goto done;
     if(rapid && !continuous){
         const uint8_t ctrl[]={0,0};
         if(!reg(0x3C,0x80) || !command(0x21,ctrl,sizeof ctrl))goto done;
@@ -1220,6 +1268,10 @@ bool epd_present(const uint8_t *pixels,unsigned policy)
     }else if(restricted && burst && !position(screen)){
         shutdown_panel(false);
     }
+    if(track || full)
+        ink_record(&dwell,rtos_get_time(),track && !aged?&fixed:NULL);
+    if(aged)BK_LOGI("ink","EPHOLD=%u,%u,%u,%u\r\n",(unsigned)start,
+        fixed.oldest,fixed.erased,fixed.flips);
     if(full)memset(&exposure,0,sizeof exposure);
     else if(sample && shown)ink_expose(&exposure,shown,pixels);
     /* Count only an experimental waveform which reached BUSY release,

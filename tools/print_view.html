@@ -126,8 +126,8 @@ th:first-child,td:first-child{text-align:left}
  main,.wrap{width:calc(100% - 24px)}
  header .wrap{height:48px;gap:9px}
  header .word{display:none}
- #groups{display:grid;grid-template-columns:repeat(4,1fr);gap:2px}
- #groups button{font-size:13px;min-height:38px;padding:0 2px 10px}
+ #groups{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}
+ #groups button{font-size:clamp(12px,3.4vw,14px);min-height:42px;padding:0 0 8px;white-space:nowrap}
  #topics{grid-template-columns:repeat(3,1fr)}
  #target{padding:13px;margin-bottom:13px}
  #target p{font-size:13px}
@@ -156,14 +156,14 @@ th:first-child,td:first-child{text-align:left}
 <header><div class="wrap"><span class="brand" aria-hidden="true"></span><b>山岚</b><span class="word mono">INKCARD / DISPLAY</span><span class="mono right">480 × 800　1 / 2 / 4 BIT</span></div></header>
 <main>
 <div class="intro">
- <div><div class="mono kicker">DISPLAY STUDY　/　4.0.27</div><h1>墨水屏显示对照</h1></div>
+ <div><div class="mono kicker">DISPLAY STUDY　/　4.0.28</div><h1>墨水屏显示对照</h1></div>
  <div class="toolbar">
   <div id="side" class="controls" role="group" aria-label="选择左右样张"><button>并排</button><button>左图</button><button>右图</button></div>
   <div id="zoom" class="controls" role="group" aria-label="缩放"><button>适应</button><button>1×</button><button>2×</button><button>4×</button></div>
  </div>
 </div>
 <nav id="groups" aria-label="选择对照组">
- <button>16 灰实验</button><button>四灰显示</button><button>数据趋势</button><button>图文排版</button>
+ <button>16 灰实验</button><button>四灰显示</button><button>数据趋势</button><button>图文排版</button><button>屏幕养护</button>
 </nav>
 <div id="topics" role="group" aria-label="比较内容"></div>
 <div class="caption">
@@ -171,13 +171,13 @@ th:first-child,td:first-child{text-align:left}
 <a id="book" download="雾线以北-灰阶测试.epub" hidden>下载灰阶样书　EPUB ↓</a>
 </div>
 <details id="guide" hidden>
- <summary><span id="where">大封面怎么选</span><span class="mono">4.0.27</span></summary>
+ <summary><span id="where">大封面怎么选</span><span class="mono">4.0.28</span></summary>
  <div class="primer">
   <img id="chooser" width="480" height="800" alt="卡片上的灰阶确认页">
   <div>
    <p id="route"></p>
-   <p><strong>16 灰快显</strong>　这张卡的一次书架测试，从驱动开始到结束用时 2.47 秒。上版的记录是 4.22 秒。满屏照片可省的传输较少。</p>
-   <p><strong>16 灰先清屏</strong>　上页还有字迹时再选。先用原厂波形全刷白屏一次，再画相同的 16 灰图，多等一次全刷。</p>
+   <p><strong>16 灰快显</strong>　4.0.27 在这块卡片上显示一张书封，驱动用时 2.47 秒。满屏照片能省的传输时间较少。</p>
+   <p><strong>16 灰深清</strong>　4.0.28 先用原厂波形刷黑、刷白，再显示同一张图。这块卡片的一次书封测试用了 5.79 秒，仍可能看见旧字。请勿反复试刷。</p>
    <p class="caution">两项都是非原厂实验波形，可能残影或损伤屏幕。保持 USB 供电，常温下单次试用。上下短拨选择，中键确认，长按中键取消。</p>
   </div>
  </div>
@@ -208,7 +208,7 @@ th:first-child,td:first-child{text-align:left}
      <p id="comment"></p>
      <details id="ghost">
       <summary>检查相框确认页的旧字残影</summary>
-      <p>适用于 4.0.27。在卡片相框里选满屏、原构图、100% 对比度，上一屏应是下图。按中键试显本张测试卡，停稳后拍一张。管理端直接试显、封面照片和其他构图不适用。</p>
+      <p>适用于 4.0.27 和 4.0.28。在卡片相框里选满屏、原构图、100% 对比度，上一屏应是下图。按中键试显本张测试卡，停稳后拍一张。管理端直接试显、封面照片和其他构图不适用。</p>
       <div class="history">
        <img id="previous" width="480" height="800" alt="相框确认页，检查旧字只显示一次，不改变日常设置">
        <div>
@@ -246,7 +246,7 @@ document.getElementById('bin').href='data:application/octet-stream;base64,'+data
 document.getElementById('meter').sampleFrames=files[3]
 document.getElementById('previous').src=data.choosers[2]
 const routes=[
- ['大封面怎么选','书架大封面加载完后向下长拨，打开「封面显示」。上一版在这里长拨，只有四灰和黑白。选好后看封面右下角确认模式。'],
+ ['大封面怎么选','书架大封面加载完后向下长拨，打开「封面显示」。新版在确认页特意给封面留白，免得先画出一层黑白网点。选好后看封面右下角确认模式。'],
  ['小封面怎么选','阅读时按中键，进入「书籍信息」。看到小封面后向下长拨，进入实验灰阶确认页。'],
  ['相框怎么选','打开可调照片并停止轮播。全屏时向上长拨，选中「屏幕灰阶」，再向下长拨。直接按中键只切换日常的黑白与四灰。']
 ]
@@ -274,7 +274,13 @@ const options = [
  ['photo','相框照片','越过雪线','两版分别从同一张灰度原图生成可调照片。看天空的分层和暗部的树影。两份文件均为 192,016 字节，升级后请从原图重新导出以保留这些层次。'],
  ['ink','纯黑白','雾线以北','同一版的两种取舍。在书籍信息页上下拨动切换。柔和保留远山的层次，纯黑白更适合文字和线稿。','4.0.23 · 柔和','4.0.23 · 纯黑白'],
  ['font','字重','MiSans','上方是五档界面字，下方是九档正文字号。对照“春”的横画和“山”的竖画，尤其留意最下面两行。','4.0.16 · 原字形','4.0.18 · 笔画对齐'],
- ['text','阅读正文','雾线以北','左右使用同一章正文。可以比较段落留白、标点和细小笔画的处理。','4.0.16 · 正文','4.0.18 · 正文']
+ ['text','阅读正文','雾线以北','左右使用同一章正文。可以比较段落留白、标点和细小笔画的处理。','4.0.16 · 正文','4.0.18 · 正文'],
+ ['purge','深度清屏','设置 / 刷新与按键','平时选 03「清除残影」即可。旧字仍在时，选 06「深度清屏」。见到黑白示意后，短按中键执行一次，约 5.3 秒回到菜单。长按中键取消。效果因屏而异，请勿连续操作。','06 · 深度清屏','再按中键确认'],
+ ['dwell','静置换页','空气页到趋势页','看空气页的标题和分隔线。数字变化时，这些位置仍保持原样。固件按小块记时，换掉静置满半小时的大块图文时，可把这一次局刷换成原厂全刷。屏幕不会定时闪动。','空气页 · 示例','趋势页 · 示例'],
+ ['blank','书架留白','大封面 / 确认页','上一版先在封面位置画了一张黑白预览。现在让 384 × 400 像素的区域留白。这张样书提前写入的黑点从 77,511 个降至 0 个。','4.0.27 · 黑白预览','4.0.28 · 封面留白'],
+ ['blankmini','小图留白','书籍信息 / 确认页','小封面的 282 × 260 像素区域也留白了。这张图少写了 32,307 个预览黑点。上下拨动只选择模式，按中键后再显示封面。','4.0.27 · 黑白预览','4.0.28 · 封面留白'],
+ ['deep','深清书封','单次实验 / USB','日常用四灰。若要试一次，常温下接好 USB，在大封面向下长拨，再向下短拨选「16 灰深清」，按中键确认。会先黑、再白，最后显示封面。实验波形可能造成残影或损伤屏幕。','确认前 · 区域留白','完成后 · 看页脚'],
+ ['target16','对照底图','雾线以北','两张图的书封像素完全相同，页脚注明了本次模式。区别在显示新图前怎样处理旧画面。这里展示固件送出的像素，实物上残留的字只有拍照才能记录。','16 灰快显','16 灰深清']
 ]
 const $ = id=>document.getElementById(id)
 const figures=[$('left'),$('right')]
@@ -315,7 +321,7 @@ function render(changed) {
     $('chooser').alt=where+' · 固件确认页'
   }
   $('target').hidden=subject!==3
-  $('book').hidden=!['gc16','jacket16','gray','smooth','jacket','cover','thumb','ink','text'].includes(options[subject][0])
+  $('book').hidden=!['gc16','jacket16','gray','smooth','jacket','cover','thumb','ink','text','blank','blankmini','deep','target16'].includes(options[subject][0])
   active('side',side)
   active('zoom',zoom)
   $('note').textContent=details

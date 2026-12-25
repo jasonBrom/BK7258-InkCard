@@ -1,0 +1,215 @@
+/* Exercise the real display task with the same SPI oracle as test_display.
+ * Time passes by advancing the mock clock, not by sleeping or driving glass. */
+#define main ordinary_display_tests
+#define bk_spi_write_bytes_async bus_write
+#define board_level bus_level
+#include "test_display.c"
+#undef board_level
+#undef bk_spi_write_bytes_async
+#undef main
+
+static bool dry_run,usb=true;
+static unsigned operations,fail_at,steps,disconnect_after;
+bool board_level(unsigned pin)
+{
+    if(pin==PIN_USB_PRESENT_N)return !usb || (disconnect_after && steps>=disconnect_after);
+    return bus_level(pin);
+}
+int bk_spi_write_bytes_async(spi_id_t id,const void *v,uint32_t n)
+{
+    const uint8_t *data=v;
+    if(dry_run){
+        if(++operations==fail_at)return -1;
+        if(!dc && data[0]==0x20){
+            assert(mode==0xf7 && steps<3 && !x0 && !y0 && x1==799 && y1==479);
+            assert(ram_x==0 && ram_y==0 && ready_axes==3);
+            if(steps<2){
+                for(unsigned j=0;j<sizeof ram;j++)
+                    assert(((uint8_t *)ram)[j]==(steps?255:0));
+            }
+            steps++;
+        }
+    }
+    return bus_write(id,v,n);
+}
+#include "display.c"
+
+static bool scrub(unsigned stop)
+{
+    unsigned before=activations;
+    operations=steps=0;fail_at=stop;dry_run=true;
+    bool ok=epd_present_poll(fb,EPD_PURGE|EPD_CLEAN,poll_watch);
+    dry_run=false;
+    assert(!wait_hook && !repair.armed && !power && !active && !base_pending);
+    assert(!busy_bytes && !wrong_origin && !no_arm && activations==before+steps);
+    if(ok){
+        assert(steps==3 && epd_last_full() && !epd_last_rapid());
+        compare();
+    }else assert(!synced && !epd_last_full());
+    return ok;
+}
+static void clean_tests(void)
+{
+    no_cache=false;simulate_busy=33;
+    for(unsigned i=0;i<sizeof fb;i++)fb[i]=(uint8_t)(i*39u+i/71u);
+    assert(!epd_present(fb,EPD_PURGE));
+    assert(!epd_present(fb,EPD_PURGE|EPD_RAPID|EPD_CLEAN));
+    assert(!epd_present(fb,EPD_PURGE|EPD_PHOTO_FULL|EPD_CLEAN));
+    assert(!activations);
+    for(unsigned n=0;n<4;n++){
+        usb=!!(n&1);swap=delayed=!!(n&2);
+        assert(scrub(0));
+        unsigned prev=activations;
+        assert(epd_present(fb,EPD_DWELL) && activations==prev);
+        fb[313]^=0x04;check(0xff);
+    }
+    usb=true;swap=delayed=false;
+    assert(scrub(0));
+    unsigned count=operations-2; /* last two are sleep after display */
+    for(unsigned j=1;j<=count;j++){
+        assert(!scrub(j) && operations==j);
+        if(j==1 || j%29==0 || j==count)check(0xf7);
+    }
+    skip_busy=true;simulate_busy=0;
+    assert(!scrub(0) && steps==1);
+    skip_busy=false;simulate_busy=31;check(0xf7);
+    disconnect_after=1;
+    assert(!scrub(0) && steps==1);
+    disconnect_after=0;check(0xf7);
+    /* No scratch plane is required, even without a retention buffer. */
+    no_cache=true;shown=NULL;synced=false;
+    assert(scrub(0) && !synced);
+    no_cache=false;check(0xf7);
+    printf("PASS confirmed factory black, white, restore; %u failing SPI positions, USB loss and no cache\n",count);
+}
+
+static void expectation(bool full,unsigned extra)
+{
+    unsigned before=activations;
+    assert(epd_present(fb,EPD_DWELL|extra) && epd_last_full()==full);
+    assert(activations==before+1 && mode==(full?0xf7:0xff));
+    compare();
+}
+static void block(unsigned x,unsigned y,unsigned value)
+{
+    for(unsigned row=y;row<y+16;row++)memset(fb+60*row+x/8,(int)value,4);
+}
+static void age_tests(void)
+{
+    const uint32_t limit=1800u*1000u;
+    /* Arbitrary clock phase, including a wrap while the device is static. */
+    tick=UINT32_MAX-40000;
+    memset(fb,255,sizeof fb);
+    block(0,0,0);block(448,784,0);block(224,400,0);
+    assert(scrub(0));
+    tick=dwell.clock+limit-1;
+    block(0,0,255);expectation(false,0);
+    /* The same freshly changed tile is not old on the next clock tick. */
+    block(0,0,0);expectation(false,0);
+    unsigned before=activations;
+    assert(epd_present(fb,EPD_DWELL) && before==activations);
+    /* Single points, including those in old tiles, are not a page turn. */
+    fb[244]^=4;expectation(false,0);
+    /* A normal same-content F7 does not move the age of distant text. */
+    assert(epd_present(fb,EPD_CLEAN) && epd_last_full());
+    block(448,784,255);expectation(true,0);
+    /* Only one correction until the changed content ages again. */
+    block(224,400,255);expectation(false,0);
+    /* A half-day face with a moving field. The changing field does not
+     * reset the opposite corner. No visible command on a duplicate. */
+    for(unsigned j=0;j<72;j++){
+        tick+=10u*60u*1000u;
+        fb[1200]^=8;
+        expectation(false,0);
+    }
+    before=activations;
+    assert(epd_present(fb,EPD_DWELL) && before==activations);
+    block(0,0,255);expectation(true,EPD_PROSE);
+    /* Filling long-white paper can reveal old glyphs in a dark banner. */
+    tick+=limit;
+    for(unsigned x=0;x<96;x+=32)block(x,64,0);
+    expectation(true,0);
+    /* Preserve the no-full-flash album entrance and an unflagged caller. */
+    tick+=limit;
+    block(0,64,255);expectation(false,EPD_PHOTO_INDEX);
+    fb[42]^=8;expectation(true,0);
+    tick+=limit;
+    block(32,64,255);check(0xff);
+    tick+=limit;
+    block(64,64,255);
+    ink_dwell_t saved=dwell;
+    skip_busy=true;simulate_busy=0;
+    assert(!epd_present(fb,EPD_DWELL) && !synced && !memcmp(&saved,&dwell,sizeof saved));
+    skip_busy=false;simulate_busy=25;check(0xf7);
+    /* Saturation, an untouched day, plus two absolute tick rollovers. */
+    ink_record(&saved,123,NULL);
+    ink_check_t delta={0};
+    for(unsigned k=0;k<4;k++){
+        ink_record(&saved,saved.clock+3000000000u,&delta);
+        assert(saved.age[0][0]==UINT16_MAX);
+    }
+    assert(!busy_bytes && !wrong_origin && !no_arm);
+    puts("PASS stationary content 1799s, 30min, 12h with 72 moving updates, two wraps, failure, no-op and gallery");
+}
+
+static void read_frame(const char *frame)
+{
+    FILE *f=fopen(frame,"rb");
+    assert(f && fread(fb,1,sizeof fb,f)==sizeof fb && fgetc(f)==EOF);
+    fclose(f);
+}
+
+/* Start with a known binary screen, optionally change a small field and
+ * perform occasional normal refreshes. Only accumulated stationary content
+ * may upgrade a page turn. Check the whole panel, not only the command. */
+static void turn(const char *target,unsigned seconds,unsigned moves,unsigned flags,bool full)
+{
+    synced=false;
+    read_frame("air_ready.raw");
+    assert(epd_present(fb,EPD_CLEAN|EPD_SENSOR) && synced && epd_last_full());
+    compare();
+    uint32_t start=tick;
+    for(unsigned j=1;j<=moves;j++){
+        tick=start+(uint32_t)((uint64_t)seconds*1000*j/(moves+1));
+        fb[328*60+4]^=3;
+        assert(epd_present(fb,EPD_SENSOR|EPD_DWELL|(j%10?0:EPD_CLEAN)));
+        compare();
+    }
+    tick=start+seconds*1000;
+    unsigned n=activations;
+    assert(epd_present(fb,EPD_DWELL|EPD_SENSOR) && n==activations);
+    read_frame(target);
+    assert(epd_present(fb,EPD_DWELL|flags));
+    assert(epd_last_full()==full && mode==(full?0xf7:0xff));
+    assert(activations==n+1 && !busy_bytes && !wrong_origin && !no_arm);
+    compare();
+    assert(epd_present(fb,EPD_DWELL|flags) && activations==n+1);
+}
+static void rendered_tests(void)
+{
+    simulate_busy=32;no_cache=false;usb=true;allow_narrow=true;
+    const char *targets[]={"air_iaq_trend.raw","purge_options.raw","02photo.raw"};
+    for(unsigned pack=0;pack<4;pack++){
+        swap=!!(pack&1);delayed=!!(pack&2);
+        for(unsigned j=0;j<3;j++){
+            unsigned flags=j==2?EPD_PHOTO_INDEX:0;
+            turn(targets[j],15,0,flags,false);
+            turn(targets[j],1799,0,flags,false);
+            turn(targets[j],1800,0,flags,j!=2);
+            turn(targets[j],43200,72,flags,j!=2);
+        }
+    }
+    puts("PASS 48 rendered dwell cases, unchanged gallery entry and no duplicate activation");
+}
+int main(int argc,char **argv)
+{
+    if(argc==2){
+        assert(!strcmp(argv[1],"--rendered"));
+        rendered_tests();
+        return 0;
+    }
+    assert(argc==1);
+    clean_tests();
+    age_tests();
+    return 0;
+}

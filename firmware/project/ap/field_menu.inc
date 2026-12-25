@@ -22,6 +22,31 @@ static void assistant_options(void)
 }
 static void display_options(void)
 {
+    if(s->view==PURGE_PROMPT){
+        header("深度清屏");
+        eyebrow(122,"原厂全刷","仅执行一次");
+        for(int i=0;i<3;i++){
+            int x=43+i*146;
+            box(x,194,102,138);
+            if(i)white(x+3,197,96,132);
+            if(i==2){
+                box(x+15,213,41,9);
+                box(x+15,235,72,3);
+                for(int j=0;j<3;j++)box(x+15,254+j*20,64-j*11,5);
+            }
+            if(i<2){
+                box(x+113,262,20,2);
+                for(int k=0;k<8;k++)box(x+127+k,254+k,2,18-2*k);
+            }
+            put(x+51,375,i==0?"黑屏":i==1?"白屏":"返回",26,1,true);
+        }
+        rule(432);
+        center(498,"旧字或旧图仍在时使用",28);
+        center(556,"整屏闪动数秒，完成后返回",24);
+        center(648,s->note?s->note:"请勿断电或连续使用",24);
+        hints(s->note?"电量不足":"中键 执行一次","长按取消");
+        return;
+    }
     header("刷新与按键");
     if(s->view==KEY_GUIDE){
         eyebrow(124,"按键说明","山岚  /  4.0");
@@ -41,14 +66,15 @@ static void display_options(void)
     choice(356,DISPLAY_CLEAR,"清除残影","完整刷新一次");
     choice(438,DISPLAY_KEYS,"按键说明","查看操作");
     choice(520,DISPLAY_CHAT,"小智速显","前往助手页");
-    rule(574);
+    choice(602,DISPLAY_PURGE,"深度清屏","全黑再全白");
+    rule(641);
     if(s->quick_pages){
         char line[60];
         snprintf(line,sizeof line,"%s  /  还可速刷 %u 次",s->quick_profile==QUICK_LIGHT?"轻快":
             s->quick_profile==QUICK_DEEP?"浓墨":"均衡",s->quick_pages);
-        left(28,622,line);
-    }else left(28,622,"标准模式按画面变化局部刷新");
-    left(28,669,"速刷仅在本次确认后短时生效");
+        left(28,681,line);
+    }else left(28,681,s->focus==DISPLAY_PURGE?"普通清屏后仍有残影时使用":
+                    s->focus==DISPLAY_TRIAL?"速刷仅在本次确认后短时生效":"标准模式按画面变化局部刷新");
     hints("上下选择  中键确认","长按返回");
 }
 #include "shelf.inc"

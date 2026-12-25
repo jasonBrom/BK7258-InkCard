@@ -34,6 +34,12 @@ FRAMES = (
     ("423/lighthouse_info", "423/lighthouse_ink"),
     ("before", "after"),
     ("416/lighthouse_first", "418/lighthouse_first"),
+    ("428/purge_options", "428/purge_confirm"),
+    ("428/air_ready", "428/air_iaq_trend"),
+    ("427/shelf16_prompt", "428/shelf16_prompt"),
+    ("427/info16_prompt", "428/info16_prompt"),
+    ("428/shelf16_clean", "428/lighthouse16clean"),
+    ("427/lighthouse16", "428/lighthouse16clean"),
 )
 
 
@@ -60,7 +66,7 @@ def main() -> None:
         'frames': [image(p) for p in names],
         'pairs': [[names.index(p) for p in pair] for pair in FRAMES],
         'target': base64.b64encode(make_card()).decode('ascii'),
-        'choosers': [image('427/'+name) for name in
+        'choosers': [image('428/'+name) for name in
                      ('shelf16_prompt', 'info16_prompt', 'gray16_prompt')],
     }
     content = template

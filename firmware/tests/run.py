@@ -30,6 +30,7 @@ cases["epd_care"]=["display.c"]
 cases["epd_bus"]=["display.c"]
 cases["epd_power"]=[]
 cases["gray_panel"]=[]
+cases["paper"]=[]
 cases["gray_pixels"]=[]
 cases["tf_power"]=[]
 cases["tf_wake"]=[]
@@ -54,9 +55,9 @@ with tempfile.TemporaryDirectory() as temp:
         if "book.c" in files:files=files+["../../tests/mock/books.c"]
         exe = Path(temp)/(name + (".exe" if os.name == "nt" else ""))
         flags = ["-DBOOK_HOST_TEST"]
-        if name in ("epd_power","gray_panel","gray_pixels"):flags.append("-O2")
+        if name in ("epd_power","gray_panel","gray_pixels","paper"):flags.append("-O2")
         if name=="ui":flags.append("-DINK_LAYOUT_TEST")
-        if name in ("air", "display", "ink", "phase", "epd_care", "epd_bus", "epd_power", "gray_panel"):
+        if name in ("air", "display", "ink", "phase", "epd_care", "epd_bus", "epd_power", "gray_panel", "paper"):
             flags.append("-DBADGE_EPD_ENABLE=1")
         subprocess.run(common + flags + [tests/f"test_{name}.c", ap/"terminal.c", ap/"badge_core.c"]
                        + [ap/f for f in files] + ["-lm","-o", exe], check=True)
@@ -83,8 +84,9 @@ with tempfile.TemporaryDirectory() as temp:
 
     # Use only the just-rendered fixtures, even if INK_FRAMES points
     # to a directory that also contains older public screenshots.
-    subprocess.run([Path(temp)/("epd_bus.exe" if os.name == "nt" else "epd_bus"),
-                    "--rendered"], cwd=b, check=True)
+    for name in ("epd_bus", "paper"):
+        subprocess.run([Path(temp)/(name + (".exe" if os.name == "nt" else "")),
+                        "--rendered"], cwd=b, check=True)
 
     for name in ("book","nose"):
         exe=Path(temp)/name

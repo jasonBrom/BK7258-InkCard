@@ -128,7 +128,7 @@ static void shelf(void)
     if(b->tone && !s->quick_pages){
         const char *effect=s->gray_fault?"灰阶暂不可用":
             (s->gc16_request || s->cover_mode>=COVER_PURE) && (!gray_target || !gray_target->painted)?"本次黑白显示":
-            s->gc16_request?(s->gc16_clean?"16 灰 · 先清屏":"16 灰快显 · 仅本次"):
+            s->gc16_request?(s->gc16_clean?"16 灰 · 深度清屏":"16 灰快显 · 仅本次"):
             s->cover_mode==COVER_PURE?"纯四灰 · 下长拨选择":
             s->cover_mode==COVER_SMOOTH?"平滑四灰 · 下长拨选择":
             s->cover_mode==COVER_INK?"纯黑白 · 下长拨选择":"黑白 · 下长拨选灰阶";
