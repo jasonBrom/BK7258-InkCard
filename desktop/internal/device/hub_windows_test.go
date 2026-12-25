@@ -311,9 +311,14 @@ func TestWiFiHubOnLoopback(t *testing.T) {
 
 func TestReplayPolicy(t *testing.T) {
 	for i := 0; i < 256; i++ {
+		if retryableRead(Frame{'D', 19, byte(i), 1}) != (i == 0) {
+			t.Fatalf("home reporting subcommand %d replay", i)
+		}
+	}
+	for i := 0; i < 256; i++ {
 		op := byte(i)
 		pure := op == 0 || op == 3
-		if retryableRead(Frame{'D', op}) != (pure || op == 5 || op == 8 || op == 12) || retryableRead(Frame{'J', op}) != pure ||
+		if retryableRead(Frame{'D', op}) != (pure || op == 5 || op == 8 || op == 12 || op == 17) || retryableRead(Frame{'J', op}) != pure ||
 			retryableRead(Frame{'A', op}) || retryableRead(Frame{'U', op}) {
 			t.Fatalf("unexpected replay policy at %d", op)
 		}

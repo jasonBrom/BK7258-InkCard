@@ -56,7 +56,8 @@ static bool finish_consent(model_t *m)
         if((m->status&1u) && !transfer.p){bk_reboot();ok=true;}
         break;
     case 6:
-        ok=voice_options_save(ASSIST_RESTRICTED);
+        ok=home_push_clear(m);
+        ok=voice_options_save(ASSIST_RESTRICTED) && ok;
         ok=monitor_save_trims(&(air_trim_t){.air_only=1}) && ok;
         if(ok)m->air_only=true;
         ok=height_reference(&m->height,HEIGHT_STANDARD,0,rtos_get_time()) && ok;
@@ -64,7 +65,7 @@ static bool finish_consent(model_t *m)
         m->energy_target=ENERGY_ECO;m->energy_change=m->energy!=ENERGY_ECO;
         break;
     case 7:
-        ok=true;
+        ok=home_push_clear(m);
         for(unsigned i=0;i<CONTROL_PEERS;i++)if(valid_client(&clients[i]))
             ok=replace_client(i,NULL) && ok;
         net_cancel();break;
@@ -177,6 +178,15 @@ static unsigned perform(model_t *m,bool idle,bool *redraw)
 {
     const uint8_t *q=mailbox.request;uint8_t *a=mailbox.answer;
     if(q[1]==SNAPSHOT){snapshot(m,a);return C_OK;}
+    if(q[1]==HOME_WIFI){
+        if(!mailbox.wired)return C_UNSUPPORTED;
+        if(!(m->status&1u))return C_POWER;
+        if(q[2] && (!idle || active_reset || transfer.p || m->view==FORGET ||
+                    m->view==FORGET_RESULT || m->home_toggle || m->home_forget))return C_BUSY;
+        unsigned status=home_push_control(m,q,a);
+        if(q[2] && m->view==HA_OPTIONS)*redraw=true;
+        return status;
+    }
     if(q[1]==ENERGY_STATS){
         energy_stats_t p=energy_stats();
         a[4]=1;a[5]=m->energy;a[6]=m->energy_quiet;a[7]=m->paper_idle;
@@ -323,6 +333,7 @@ bool control_tick(model_t *m,bool idle,bool *redraw)
     memset(mailbox.answer,0,sizeof mailbox.answer);
     unsigned status=perform(m,idle,redraw);
     result(mailbox.answer,mailbox.request[1],status);
+    if(mailbox.request[1]==HOME_WIFI)memset(mailbox.request,0,sizeof mailbox.request);
     state=HANDLING;
     if(!__atomic_compare_exchange_n(&mailbox.state,&state,COMPLETE,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))
         __atomic_store_n(&mailbox.state,IDLE,__ATOMIC_RELEASE);
@@ -355,8 +366,12 @@ void control_request(uint8_t d[192],unsigned peer,bool wired)
         }
         if((uint32_t)(rtos_get_time()-start)>((op==COMMIT || op==GET || op==JACKET || (op==ACT && (d[2]==19 || d[2]==20 || d[2]==22 || d[2]==15)))?90000u:9000u)){
             if(state!=QUEUED && state!=HANDLING)continue;
-            if(!__atomic_compare_exchange_n(&mailbox.state,&state,state==QUEUED?IDLE:ABANDONED,
+            if(!__atomic_compare_exchange_n(&mailbox.state,&state,state==QUEUED?STREAMING:ABANDONED,
                 false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))continue;
+            if(state==QUEUED){
+                memset(mailbox.request,0,sizeof mailbox.request);
+                __atomic_store_n(&mailbox.state,IDLE,__ATOMIC_RELEASE);
+            }
             memset(d,0,192);result(d,op,C_TIMEOUT);return;
         }
         rtos_delay_milliseconds(4);

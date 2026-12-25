@@ -195,6 +195,10 @@ button.entry:hover{color:#15181c;text-decoration:underline}
 .batteryPeriod p{font-size:12px;margin-top:10px}
 .beacon,.zone,.quick{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .beacon>div+div{flex:1}
+.homeForm{display:grid;gap:14px;min-width:0}
+.homeForm .input{width:100%;min-width:0;max-width:none;font-family:var(--font-mono)}
+.homeForm .batteryPeriod header{flex-wrap:wrap;gap:5px}
+.homeForm .actions{flex-wrap:wrap}
 .zone{margin-top:18px}
 .zone .btn,.quick .btn{font-size:13px;padding:.55em .75em}
 .danger{color:#a23724}

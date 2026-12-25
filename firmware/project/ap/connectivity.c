@@ -8,6 +8,7 @@
 #include <string.h>
 #include "bk_ef.h"
 #include "connectivity.h"
+#include "input_power.h"
 #include "net_protocol.h"
 #include "phone_air.h"
 #include "bthome.h"
@@ -507,6 +508,9 @@ static void network_worker(void *arg)
             }
             joining = testing = false;
             set_wifi(NET_ONLINE);
+            /* Resume the foreground as soon as the STA has an address.
+             * It can finish any pending upload without a polling timer. */
+            controls_notify();
             wake_listener();
         } else if (joining && expired(now, join_until)) {
             (void)station_stop();

@@ -21,6 +21,7 @@ FILES = (
     "strings.json",
     "translations/en.json",
     "translations/zh-Hans.json",
+    "wifi.py",
 )
 
 

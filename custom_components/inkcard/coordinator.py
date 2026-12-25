@@ -1,4 +1,4 @@
-"""One passive advertisement listener and one expiry timer per InkCard."""
+"""One local push listener and one expiry timer per InkCard."""
 
 from __future__ import annotations
 
@@ -6,13 +6,14 @@ from asyncio import TimerHandle
 import logging
 from time import monotonic
 
-from homeassistant.components import bluetooth
+from homeassistant.components import bluetooth, webhook
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import DOMAIN
 from .protocol import SERVICE_UUID, Readings, parse
+from .wifi import BATTERY_AGE, USB_AGE, WifiReceiver
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -26,6 +27,24 @@ class InkCoordinator(DataUpdateCoordinator[dict]):
         self.data = {}
         self._samples = Readings()
         self._expiry: TimerHandle | None = None
+        self.wifi = entry.data.get("transport") == "wifi"
+        if self.wifi:
+            receiver = WifiReceiver(bytes.fromhex(entry.data["key"]), self._receive_wifi)
+            if receiver.address != self.address:
+                raise ValueError("InkCard receiver ID mismatch")
+            webhook.async_register(
+                hass, DOMAIN, entry.title, self.address, receiver.handle,
+                local_only=True, allowed_methods=("GET", "POST"),
+            )
+
+            @callback
+            def unsubscribe() -> None:
+                receiver.close()
+                webhook.async_unregister(hass, self.address)
+
+            self._stop = unsubscribe
+            entry.async_on_unload(self._close)
+            return
         self._stop = bluetooth.async_register_callback(
             hass,
             self._advertisement,
@@ -33,6 +52,20 @@ class InkCoordinator(DataUpdateCoordinator[dict]):
             bluetooth.BluetoothScanningMode.PASSIVE,
         )
         entry.async_on_unload(self._close)
+
+    @callback
+    def _receive_wifi(self, values: dict) -> None:
+        if self._expiry is not None:
+            self._expiry.cancel()
+        lifetime = USB_AGE if values["usb"] else BATTERY_AGE
+        self._expiry = self.hass.loop.call_later(lifetime, self._expire_wifi)
+        if values != self.data:
+            self.async_set_updated_data(values)
+
+    @callback
+    def _expire_wifi(self) -> None:
+        self._expiry = None
+        self.async_set_updated_data({})
 
     @callback
     def _advertisement(

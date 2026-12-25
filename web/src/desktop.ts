@@ -40,6 +40,7 @@ const pushFile:Push=async(header,data,progress)=>{
   }finally{active=false;clearInterval(timer)}
 }
 export const nativeLink=(info:HostInfo):Link=>({
+  wired:info.method==='serial',
   name:(info.method==='serial'?info.target:info.method==='wifi'?'Wi-Fi':'蓝牙')+' · '+(info.slot===4?'原配对':'槽位 '+(info.slot+1)),
   push:info.method==='bluetooth'||info.method==='wifi'?pushFile:undefined,
   onReady(air){rememberHost(info,air)},

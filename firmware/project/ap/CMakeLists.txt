@@ -3,7 +3,7 @@ set(codec "$ENV{INK_READER_STAGE}")
 set(inflate_src "${codec}/adler32.c" "${codec}/crc32.c" "${codec}/inffast.c"
                 "${codec}/inflate.c" "${codec}/inftrees.c" "${codec}/zutil.c")
 armino_component_register(
-    SRCS "control.c" "control_store.c" "air_usb.c" "offline.c" "monitor.c" "air.c" "inference.c" "hp354.c" "${bosch}/bsec_selectivity.c" "badge_app.c" "badge_core.c" "terminal.c" "board_io.c" "input_power.c"
+    SRCS "home_push.c" "control.c" "control_store.c" "air_usb.c" "offline.c" "monitor.c" "air.c" "inference.c" "hp354.c" "${bosch}/bsec_selectivity.c" "badge_app.c" "badge_core.c" "terminal.c" "board_io.c" "input_power.c"
          "tag.c" "elevation.c" "sensors.c" "display.c" "storage.c" "vendor/bme69x.c"
          "media.c" "model_slot.c" "nose.c" "voice.c" "local_words.c" "net_protocol.c" "connectivity.c" "controller.c" "ui.c" "book.c" "book_storage.c"
          "reader/document.c" "reader/package.c" "reader/markup.c" "reader/kindle.c" "reader/cover.c"

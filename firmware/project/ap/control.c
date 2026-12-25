@@ -2,6 +2,7 @@
  * Snapshotting, navigation and all removable-media operations run on the
  * foreground task. A timed-out client never leaves a stack pointer there. */
 #include "control.h"
+#include "home_push.h"
 #include "reader/document.h"
 #include "board_io.h"
 #include <components/system.h>
@@ -21,7 +22,7 @@
 #include <string.h>
 
 enum { IDLE,QUEUED,HANDLING,COMPLETE,ABANDONED,STREAMING };
-enum { SNAPSHOT,ACT,OPTION,LIST,PUT,APPEND,COMMIT,GET,FETCH,REMOVE,CLOSE,RESET,CATALOG,JACKET,TF_METER,PC_SAMPLE,FLUSH_BOOK,ENERGY_STATS,HOME_PREVIEW };
+enum { SNAPSHOT,ACT,OPTION,LIST,PUT,APPEND,COMMIT,GET,FETCH,REMOVE,CLOSE,RESET,CATALOG,JACKET,TF_METER,PC_SAMPLE,FLUSH_BOOK,ENERGY_STATS,HOME_PREVIEW,HOME_WIFI };
 enum { PHOTO=1,TXT,COVER,GAME,NFC_FILE,MODEL,AIR_LOG,CLIMATE_LOG,DISPLAY,ORIGINAL,ORIGINAL_END=ORIGINAL+10,JACKET_DATA=20,PROJECTION=21 };
 enum { CHUNK=176,MAX_BOOK=2097152,MAX_LOG=4194304 };
 static struct {
@@ -204,7 +205,8 @@ static void snapshot(model_t *m,uint8_t *a)
         (1u<<14) | (1u<<15) | ((unsigned)card_present()<<16) | /* signed dm, bulk, TF */
         (1u<<17) | ((unsigned)(m->beacon==BEACON_INKCARD)<<18) | ((unsigned)m->energy<<19) |
         ((unsigned)m->energy_quiet<<21) | ((unsigned)m->paper_idle<<22) |
-        ((unsigned)m->energy_rate<<23) | ((unsigned)m->demand.reserve<<26);
+        ((unsigned)m->energy_rate<<23) | ((unsigned)m->demand.reserve<<26) |
+        (1u<<27) | ((unsigned)m->home_ready<<28) | ((unsigned)m->home_enabled<<29);
     set32(a+4,UP_VERSION);set32(a+8,r.serial);set32(a+12,age);
     set32(a+16,flags);set32(a+20,m->status);set32(a+24,m->mv);
     set32(a+28,r.env.temp_centi);set32(a+32,r.env.rh_centi);set32(a+36,r.env.pressure_pa);

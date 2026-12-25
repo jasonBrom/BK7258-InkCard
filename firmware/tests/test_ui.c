@@ -941,7 +941,15 @@ int main(void)
     key(KEY_BACK);assert(m.view==DIRECTORY && m.focus==DIR_ENERGY);
     m.focus=DIR_HA;key(KEY_OK);assert(m.view==HA_OPTIONS && !m.focus);
     snap("home_assistant");key(KEY_NEXT);snap("bthome");
-    key(KEY_NEXT);snap("beacon_off");key(KEY_NEXT);assert(!m.focus);
+    key(KEY_NEXT);snap("beacon_off");key(KEY_NEXT);assert(m.focus==3);
+    snap("ha_wifi_setup");app_input(&m,KEY_OK,true);assert(!m.home_toggle);
+    m.home_ready=true;m.note=NULL;m.status=3;key(KEY_OK);assert(!m.home_toggle);
+    app_input(&m,KEY_OK,true);assert(m.home_toggle);m.home_toggle=false;
+    m.home_enabled=true;m.home_status=HOME_ACK;snap("ha_wifi");
+    for(unsigned i=0;i<=HOME_PAUSED;i++){m.home_status=i;snap(NULL);}
+    app_input(&m,KEY_OK,true);assert(m.home_toggle);
+    m.home_ready=m.home_toggle=m.home_enabled=false;
+    key(KEY_NEXT);assert(!m.focus);
     key(KEY_OK);assert(!m.beacon_change);
     m.status=3;app_input(&m,KEY_OK,true);assert(m.beacon_change && m.beacon_target==BEACON_INKCARD);
     m.beacon_change=false;key(KEY_NEXT);app_input(&m,KEY_OK,true);

@@ -1,7 +1,8 @@
-"""Exercise a local HA Core with replayed BLE packets and a disposable registry.
+"""Exercise BLE, Wi-Fi and a disposable registry in Home Assistant Core.
 
 Run this file with Python from a Home Assistant environment. No Bluetooth
-hardware, network port, HA account or production configuration is required.
+hardware, HA account or production configuration is required. The Wi-Fi test
+binds only to loopback. Set INKCARD_HA_ZIP to test the packaged integration.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from homeassistant import bootstrap, config_entries, loader
-from homeassistant.components import bluetooth
+from homeassistant.components import bluetooth, webhook
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -36,7 +37,8 @@ async def exercise(hass: HomeAssistant) -> None:
     loader.async_setup(hass)
     hass.config_entries = config_entries.ConfigEntries(hass, {})
     assert await bootstrap.async_load_base_functionality(hass)
-    hass.config.components.update({"bluetooth_adapters", "bluetooth"})
+    for component in ("bluetooth_adapters", "bluetooth", "webhook"):
+        hass.config.components.add(component)
     assert DOMAIN in await loader.async_get_custom_components(hass)
     start = monotonic()
     listeners = {}
@@ -147,8 +149,27 @@ async def exercise(hass: HomeAssistant) -> None:
                     assert abs(float(current) - value) < .0001, key
             print("USB preview PASS", len(values), "entity mappings", sum(v is not None for v in values.values()), "available")
 
+        # No local Bluetooth adapter or enabled Bluetooth integration required.
+        hass.config.components.remove("bluetooth")
         empty = await flow.async_init(DOMAIN, context={"source": "user"})
-        assert empty["reason"] == "no_devices_found"
+        assert empty["type"] == FlowResultType.FORM
+        setup = await flow.async_configure(empty["flow_id"], {"address": "wifi"})
+        assert setup["type"] == FlowResultType.FORM and setup["step_id"] == "wifi"
+        code = setup["description_placeholders"]["code"]
+        assert len(code) == 64
+        created = await flow.async_configure(setup["flow_id"], {})
+        assert created["type"] == FlowResultType.CREATE_ENTRY
+        wifi = created["result"]
+        await hass.async_block_till_done()
+        assert wifi.state == config_entries.ConfigEntryState.LOADED
+        address = wifi.data["address"]
+        assert address.startswith("inkcard_") and code not in address
+        sensors = er.async_entries_for_config_entry(registry, wifi.entry_id)
+        assert len(sensors) == 12 and len({s.device_id for s in sensors}) == 1
+        assert len(listeners) == 2 and state("temperature", address) == STATE_UNAVAILABLE
+        await check_wifi(hass, wifi, code, state)
+        hass.config.components.add("bluetooth")
+        assert len(listeners) == 2
         timer = entry.runtime_data._expiry
         assert timer and not timer.cancelled()
         await hass.config_entries.async_remove(entry.entry_id)
@@ -159,9 +180,138 @@ async def exercise(hass: HomeAssistant) -> None:
     print("Core PASS | discovery, manual, replay, 24 entities, duplicate, foreign, expiry, cooling, unload")
 
 
+async def check_wifi(hass, entry, code, state):
+    # Run the real HA webhook dispatcher on loopback, including its local-only
+    # check, request parsing, HTTP responses and the 12 published HA entities.
+    from aiohttp import ClientSession, web
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    import secrets
+
+    route = entry.data["address"]
+    aes = AESGCM(bytes.fromhex(code))
+
+    async def dispatch(req):
+        return await webhook.async_handle_webhook(hass, route, req)
+
+    from homeassistant.helpers.http import KEY_HASS
+
+    app = web.Application()
+    app[KEY_HASS] = hass
+    path = "/api/webhook/" + route
+    app.router.add_route("*", path, dispatch)
+    runner = web.AppRunner(app, access_log=None)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    url = f"http://127.0.0.1:{runner.addresses[0][1]}{path}"
+
+    async def send(client, usb=True, invalid=False, mixed=False, real=None):
+        async with client.get(url) as r:
+            challenge = await r.read()
+        assert len(challenge) == 16 and challenge[:4] == b"ICW1"
+        receipt, iv = secrets.token_bytes(16), secrets.token_bytes(12)
+        data = bytearray(b"".join(pages()))
+        data[9] = (3 if usb else 0) | (4 if invalid else 0)
+        if mixed:
+            data[21] ^= 1
+        plain = receipt + (170).to_bytes(4, "little") + data
+        if real is not None:
+            plain = receipt + real
+        packet = challenge + iv + aes.encrypt(iv, plain, challenge)
+        async with client.post(url, data=packet[:-1]) as r:
+            assert not await r.read()
+        async with client.post(url, data=packet[:-1] + bytes([packet[-1] ^ 1])) as r:
+            assert not await r.read()
+        async with client.post(url, data=packet) as r:
+            assert await r.read() == (b"" if mixed else b"ICW1" + receipt)
+        async with client.post(url, data=packet) as r:
+            assert not await r.read()
+        await hass.async_block_till_done()
+
+    async def send_firmware(sample):
+        # Pass the temporary pairing key on stdin, never on a command line.
+        sender = await asyncio.create_subprocess_exec(
+            os.environ["INKCARD_HA_CLIENT"], str(runner.addresses[0][1]),
+            stdin=asyncio.subprocess.PIPE,
+        )
+        async with asyncio.timeout(10):
+            await sender.communicate(bytes.fromhex(code) + sample)
+        assert sender.returncode == 0, sender.returncode
+        await hass.async_block_till_done()
+
+    try:
+        async with ClientSession() as client:
+            if file := os.environ.get("INKCARD_USB_PREVIEW"):
+                from ink_home import decode
+
+                capture = Path(file).read_bytes()
+                fields, blocks = decode(capture, wire)
+                payload = capture[8:12] + b"".join(blocks)
+                if os.environ.get("INKCARD_HA_CLIENT"):
+                    await send_firmware(payload)
+                else:
+                    await send(client, real=payload)
+                for key, value in fields.items():
+                    current = state(key, route)
+                    if value is None:
+                        assert current == STATE_UNAVAILABLE, key
+                    elif isinstance(value, bool):
+                        assert current == ("on" if value else "off"), key
+                    else:
+                        assert abs(float(current) - value) < .0001, key
+                print("USB via Wi-Fi loopback PASS", len(fields), "entity mappings")
+                entry.runtime_data._expiry.cancel()
+                entry.runtime_data._expire_wifi()
+                await hass.async_block_till_done()
+            await send(client, mixed=True)
+            assert state("temperature", route) == STATE_UNAVAILABLE
+            if os.environ.get("INKCARD_HA_CLIENT"):
+                await send_firmware((170).to_bytes(4, "little") + b"".join(pages()))
+                assert state("temperature", route) == "-1.25"
+                print("Firmware Wi-Fi PASS | native C client, authenticated HTTP receipt")
+            await send(client)
+            assert state("temperature", route) == "-1.25"
+            assert state("iaq", route) != STATE_UNAVAILABLE
+            assert state("usb", route) == state("charging", route) == "on"
+            first = entry.runtime_data._expiry
+            assert 145 < first.when() - hass.loop.time() <= 150
+            await send(client, usb=False, invalid=True)
+            assert first.cancelled()
+            second = entry.runtime_data._expiry
+            assert 1315 < second.when() - hass.loop.time() <= 1320
+            assert state("temperature", route) == "-1.25" and state("usb", route) == "off"
+            assert all(state(k, route) == STATE_UNAVAILABLE for k in
+                       ("resistance", "iaq", "accuracy", "eco2", "tvoc"))
+            second.cancel()
+            entry.runtime_data._expire_wifi()
+            await hass.async_block_till_done()
+            assert state("temperature", route) == STATE_UNAVAILABLE
+            await send(client)
+            timer = entry.runtime_data._expiry
+            assert await hass.config_entries.async_reload(entry.entry_id)
+            assert timer.cancelled()
+            await send(client)
+            assert state("temperature", route) == "-1.25"
+            await hass.config_entries.async_remove(entry.entry_id)
+            async with client.get(url) as r:
+                assert not await r.read()
+        print("Wi-Fi PASS | 12 sensors, two cadences, atomic update, unavailable, reload and unload")
+    finally:
+        await runner.cleanup()
+
+
 async def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
-        shutil.copytree(COMPONENT, Path(folder) / "custom_components" / DOMAIN)
+        if package := os.environ.get("INKCARD_HA_ZIP"):
+            from zipfile import ZipFile
+
+            with ZipFile(package) as z:
+                assert all(n.startswith("custom_components/inkcard/") and ".." not in n
+                           for n in z.namelist())
+                assert not z.testzip()
+                z.extractall(folder)
+        else:
+            shutil.copytree(COMPONENT, Path(folder) / "custom_components" / DOMAIN)
         sys.path.insert(0, folder)
         hass = HomeAssistant(folder)
         try:

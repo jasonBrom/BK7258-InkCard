@@ -133,7 +133,8 @@ func (b *Bridge) Frame(ctx context.Context, raw string) (string, error) {
 		return "", errors.New("无效管理帧长度")
 	}
 	if _, e := hex.Decode(q[:], []byte(raw)); e != nil || (q[0] != 'D' && q[0] != 'J') ||
-		(q[0] == 'D' && q[1] > 13 && q[1] != 16) || (q[0] == 'J' && (q[1] > 3 || string(q[176:184]) != "INKJOB01")) {
+		(q[0] == 'D' && q[1] > 13 && q[1] != 16 && q[1] != 17 &&
+			!(q[1] == 19 && b.hub.Method == "serial" && q[2] <= 2 && q[3] == 1)) || (q[0] == 'J' && (q[1] > 3 || string(q[176:184]) != "INKJOB01")) {
 		return "", errors.New("仅支持管理与采集请求")
 	}
 	t, stop := context.WithTimeout(ctx, 106*time.Second)

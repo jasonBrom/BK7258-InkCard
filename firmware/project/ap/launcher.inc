@@ -32,6 +32,7 @@ static void launcher(void)
         }else{
             center(365,k==5?"需要保持 USB 供电":k==6?"重置语音、广播、续航与校准":"移除所有已配对客户端",24);
             center(439,"保留 TF 文件和模型",24);
+            if(s->home_ready && k!=5)center(510,"同时移除 Wi-Fi 上报配对",24);
         }
         hints("中键确认  /  45 秒","长按取消");return;
     }
@@ -61,20 +62,38 @@ static void launcher(void)
         header("Home Assistant");
         eyebrow(119,"蓝牙广播",s->beacon==BEACON_INKCARD?"InkCard 已开启":
             s->beacon==BEACON_BASIC?"BTHome 已开启":"已关闭");
-        field_choice(203,56,0,"InkCard","完整数据");
-        field_choice(293,56,1,"BTHome","基础数据");
-        field_choice(383,56,2,"关闭广播","");
+        field_choice(185,56,0,"InkCard","完整数据");
+        field_choice(263,56,1,"BTHome","基础数据");
+        field_choice(341,56,2,"关闭广播","");
+        field_choice(419,56,3,"Wi-Fi 上报",!s->home_ready?"未配对":
+            s->home_enabled?"已开启":"已关闭");
+        if(s->focus==3){
+            const char *state=!s->home_ready?"请先使用 USB 配对":
+                !s->home_enabled?"中键开启 Wi-Fi 上报":
+                s->home_status==HOME_ACK?"上报成功":
+                s->home_status==HOME_OFFLINE?"请检查 Wi-Fi 连接":
+                s->home_status==HOME_PAIR?"请检查地址与配对码":
+                s->home_status==HOME_NETWORK?"网络连接失败":
+                s->home_status==HOME_REPLY?"未收到回复":
+                s->home_status==HOME_LOCAL?"发送失败":
+                s->home_status==HOME_PAUSED?"已暂停":"等待上报";
+            center(525,s->note?s->note:state,26);
+            center(597,"USB  1 分钟   /   电池  10 分钟",22);
+            center(656,"阅读休眠时暂停",22);
+            hints(!s->home_ready?"上下选择":s->home_enabled?"中键关闭":"中键开启","长按返回");
+            return;
+        }
         if(!s->focus){
-            center(471,"温湿度  气压  电压  海拔",24);
-            center(516,"气阻  IAQ  TVOC 与 eCO2 等效",22);
-            center(568,"请安装 InkCard 集成",24);
+            center(500,"温湿度  气压  电压  海拔",24);
+            center(544,"气阻  IAQ  TVOC 与 eCO2 等效",22);
+            center(587,"请安装 InkCard 集成",24);
         }else if(s->focus==1){
-            center(473,"温湿度  气压  电压",24);
-            center(528,"使用内置 BTHome 集成",24);
-        }else center(503,"停止向周围发送环境数据",24);
-        if(s->beacon_error || s->note)center(640,s->note?s->note:"未能保存设置",24);
+            center(514,"温湿度  气压  电压",24);
+            center(566,"使用内置 BTHome 集成",24);
+        }else center(542,"停止向周围发送环境数据",24);
+        if(s->beacon_error || s->note)center(650,s->note?s->note:"未能保存设置",24);
         else if(s->focus!=2){
-            center(628,"附近设备可直接读取，未加密",22);
+            center(632,"附近设备可直接读取，未加密",22);
             center(673,"配对、传输或扫描时暂停",22);
         }
         hints("上下选择  中键应用","长按返回");return;

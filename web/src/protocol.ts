@@ -40,7 +40,7 @@ export const errors = [
 ]
 export class ShortUsbFrame extends Error {}
 export function canReplay(q:Uint8Array){
-  return q[0]===68&&[0,3,5,8,12,17,18].includes(q[1])||q[0]===74&&(q[1]===0||q[1]===3)
+  return q[0]===68&&([0,3,5,8,12,17,18].includes(q[1])||(q[1]===19&&q[2]===0&&q[3]===1))||q[0]===74&&(q[1]===0||q[1]===3)
 }
 export class DeviceError extends Error {
   constructor(public code:number, text?:string) { super(text??errors[code]??'卡片拒绝操作（'+code+'）') }
@@ -95,6 +95,7 @@ export function parseSnapshot(a:Uint8Array) {
     mv:n(24),temperature:v(0,28,100),humidity:v(0,32,100),pressure:v(0,36,100),
     gas:v(1,40,1000),iaq:v(2,44,10),tvoc:v(3,48),eco2:v(4,52),height:flags&16384?v(5,140,10):v(5,56),
     uptime:n(60),page:a[64],view:a[65],focus:a[66],accuracy:a[67],beacon:!!a[68],voice:a[69],
+    homeWifi:!!(flags&(1<<27)),homeReady:!!(flags&(1<<28)),homeEnabled:!!(flags&(1<<29)),
     inkBeacon:!!(flags&(1<<17)),extended:!!a[68]&&!!(flags&(1<<18)),
     pace:(flags>>>23)&7,reserve:!!(flags&(1<<26)),
     powerMode:(flags>>>19)&3,quiet:!!(flags&(1<<21)),paperIdle:!!(flags&(1<<22)),
@@ -232,6 +233,7 @@ export function fileName(t:Type,i=0){
 }
 export interface Link {
   name:string
+  wired?:boolean
   push?:Push
   update?(image:Uint8Array,pkg:import('./desktop').Package,install:boolean,progress:Progress):Promise<import('./ota').Receipt>
   onReady?(air:Air):void

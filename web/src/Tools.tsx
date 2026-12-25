@@ -8,6 +8,7 @@ import {power} from './data'
 import {useStorage,occupied} from './storage'
 import {appJSON,invoke,save,Package} from './desktop'
 import {png} from './panel'
+import {HomePush} from './HomePush'
 
 function Switch({label,on,flip,disabled=false}:{label:string,on:boolean,flip:()=>void,disabled?:boolean}){
   return <label className="switchLine"><span>{label}</span><input type="checkbox" className="toggle" disabled={disabled} checked={on} onChange={flip}/></label>
@@ -105,7 +106,8 @@ export function Preferences(){
           <div className="actions"><button className="btn" disabled={edits==null} onClick={()=>set(undefined)}>还原</button>
             <button className="btn btn-primary" disabled={disabled||voice===a.voice} onClick={()=>consent(1,[voice])}>申请保存</button></div>
         </Box>
-        <Box heading="Home Assistant" kicker="BLUETOOTH">
+        <HomePush/>
+        <Box heading="蓝牙广播" kicker="BLUETOOTH">
           <div className="beacon"><div className={'dotLogo '+(a.beacon?'enabled':'')}><Bluetooth/></div><div>
             <h3>{a.extended?'InkCard 已开启':a.beacon?'BTHome 已开启':'广播已关闭'}</h3>
             <p>蓝牙适配器或代理接收，无需配网</p></div></div>
@@ -173,8 +175,8 @@ export function Preferences(){
           <p>每项操作都需要在墨水屏上再次确认。重启前请连接 USB 供电。</p>
           <div className="zone">
             <button className="btn" disabled={disabled||!a.usb} onClick={()=>reset(5,'申请重启','运行中的页面会关闭，空气数据需要重新稳定。')}><RotateCw/>重启卡片</button>
-            <button className="btn" disabled={disabled} onClick={()=>reset(6,'恢复偏好设置','恢复语音、广播、续航、气压基准和环境修正值，保留网络设置。')}>恢复偏好设置</button>
-            <button className="btn danger" disabled={disabled} onClick={()=>reset(7,'撤销管理授权','清除 4.x 授权槽位。客户端需要重新配对，旧电脑兼容配对不受此项影响。')}>撤销管理授权</button>
+            <button className="btn" disabled={disabled} onClick={()=>reset(6,'恢复偏好设置','恢复语音、广播、续航、气压基准和环境修正值，清除上报配对，保留路由器配网。')}>恢复偏好设置</button>
+            <button className="btn danger" disabled={disabled} onClick={()=>reset(7,'撤销管理授权','清除 4.x 授权槽位与上报配对。客户端需要重新配对，旧电脑兼容配对不受此项影响。')}>撤销管理授权</button>
           </div>
         </Box>
       </div>

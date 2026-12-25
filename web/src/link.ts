@@ -254,6 +254,6 @@ export async function connectWeb(config:Config,show:ProgressUpdate):Promise<Link
       (data,pack,install,progress)=>bleUpdate(wire,()=>begin(false),data,pack,install,progress):undefined
     const push:Link['push']=wire instanceof BleWire?
       (header,bytes,progress)=>bleFile(wire,()=>begin(false),header,bytes,progress):undefined
-    return {update,push,name:(config.method==='serial'?'USB':'蓝牙')+' · 槽位 '+(slot+1),exchange:q=>session(q),close:()=>wire.close()}
+    return {update,push,wired:config.method==='serial',name:(config.method==='serial'?'USB':'蓝牙')+' · 槽位 '+(slot+1),exchange:q=>session(q),close:()=>wire.close()}
   }catch(e){await wire.close();throw e}
 }

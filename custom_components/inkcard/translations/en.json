@@ -4,15 +4,19 @@
     "flow_title": "{name}",
     "step": {
       "user": {
-        "title": "Select an InkCard",
-        "description": "On the card, open Settings → Home Assistant, select InkCard and press the center key. Nearby Bluetooth receivers can read the unencrypted measurements.",
+        "title": "Connect an InkCard",
+        "description": "Choose Wi-Fi for local reports. To use Bluetooth, enable the InkCard beacon first, then select the card below.",
         "data": {
-          "address": "InkCard"
+          "address": "Connection or Bluetooth card"
         }
       },
       "bluetooth_confirm": {
         "title": "{name}",
         "description": "Add {name} ({address})? This integration listens to local environmental and power broadcasts. No pairing or cloud account is needed."
+      },
+      "wifi": {
+        "title": "Local Wi-Fi reports",
+        "description": "Copy the code below before submitting. After submitting, run the InkCard Wi-Fi setup tool on a USB-paired computer and enter the local address of this server and the code. Keep the code private. Use one code per device.\n\n`{code}`"
       }
     },
     "abort": {

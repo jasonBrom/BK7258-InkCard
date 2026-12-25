@@ -6,6 +6,14 @@
 #include "../project/ap/badge_app.c"
 #undef main
 void control_init(void){}
+void home_push_load(model_t *m){assert(!m->home_enabled);}
+uint32_t home_push_wait(uint32_t now,bool usb){(void)now;(void)usb;assert(0);return UINT32_MAX;}
+bool home_push_tick(model_t *m,bool allowed,bool online,bool *redraw)
+{
+    (void)m;(void)allowed;(void)online;(void)redraw;
+    assert(0); /* never enabled */
+    return false;
+}
 bool card_meter_active(void){return false;}
 bool control_tick(model_t *m,bool idle,bool *redraw){(void)m;(void)idle;(void)redraw;return false;}
 uint32_t sensors_identity(void){return 7;}

@@ -6,6 +6,7 @@
 #include "monitor.h"
 #include "elevation.h"
 #include "beacon_mode.h"
+#include "home_policy.h"
 #include "energy_meter.h"
 #include "pc_panel.h"
 #include "tag.h"
@@ -43,7 +44,8 @@ typedef struct {
     uint8_t energy_rate;
     energy_demand_t demand;
     energy_meter_t battery_time;
-    uint8_t beacon,beacon_target;
+    uint8_t beacon,beacon_target,home_status;
+    bool home_ready,home_enabled,home_toggle,home_forget;
     bool beacon_change, beacon_error, height_write_failed, restored_height;
     bool manage_open,owner_accept,owner_deny;
     direct_state_t direct;

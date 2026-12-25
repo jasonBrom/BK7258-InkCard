@@ -335,7 +335,7 @@ func retryableRead(q Frame) bool {
 	if q[0] == 'J' {
 		return q[1] == 0 || q[1] == 3
 	}
-	return q[0] == 'D' && (q[1] == 0 || q[1] == 3 || q[1] == 5 || q[1] == 8 || q[1] == 12)
+	return q[0] == 'D' && (q[1] == 0 || q[1] == 3 || q[1] == 5 || q[1] == 8 || q[1] == 12 || q[1] == 17 || (q[1] == 19 && q[2] == 0 && q[3] == 1))
 }
 func (h *Hub) Exchange(ctx context.Context, q Frame) (Frame, error) {
 	h.mu.Lock()

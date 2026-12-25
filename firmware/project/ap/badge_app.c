@@ -3,6 +3,7 @@
 #include <os/os.h>
 #include "ui.h"
 #include "control.h"
+#include "home_push.h"
 #include "book.h"
 #include "storage.h"
 #include "voice.h"
@@ -385,8 +386,9 @@ static void task(void *arg)
     /* Silent boot. Status LEDs are driven only by explicit operations. */
     if (!controls_start()) {BK_LOGE("ink","GPIO/input failed\r\n"); return;}
     sensors_start();
-    BK_LOGI("ink","INKCARD-BK7258 4.0.30 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
+    BK_LOGI("ink","INKCARD-BK7258 4.0.31 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
     energy_load(&app);
+    if(BADGE_EPD_ENABLE)home_push_load(&app);
     energy_policy_t power={.used_at=rtos_get_time()};
     bool paper_idle=false;
     net_init(!board_level(PIN_USB_PRESENT_N) || app.energy==ENERGY_ONLINE);
@@ -736,6 +738,16 @@ static void task(void *arg)
             !usb_scan && !env_cooling && !job_busy() && !aux.running &&
             (app.page==BOOK_PAGE || app.page==CARD_PAGE));
         if(paper)power.grace=wifi=false;
+        bool allow_home=false;
+        if(BADGE_EPD_ENABLE && (app.home_enabled || app.home_toggle || app.home_forget)){
+            allow_home=!paper && !paper_idle && (cable_now || !power.reserve) &&
+                scan_power_ok(cable_now,app.mv) && !request_wifi && !net_lab_window() &&
+                monitor_enabled() && !scanning && !hp && !app.hp_pending && !app.sensor_owned &&
+                !app.sample_request && !app.sulfur_auto && !usb_scan && !env_cooling &&
+                !reserved && !aux.running && !obs.active && net_forget_state()!=1;
+            /* Do not let a scheduled push renew the normal 90 s grace. */
+            if(home_push_tick(&app,allow_home,online,&pending))wifi=true;
+        }
         net_wifi_request(wifi);
         if(paper_idle!=paper){
             bool previous=paper_idle;
@@ -1246,6 +1258,8 @@ static void task(void *arg)
         uint32_t sleep_ms=epd_before_wait(rtos_get_time(),allow_awake);
         timeout=soonest(timeout,epd_base_wait(rtos_get_time()));
         if(sleep_ms!=UINT32_MAX)timeout=soonest(timeout,soonest(sleep_ms,150u));
+        if(allow_home && app.home_enabled)
+            timeout=soonest(timeout,home_push_wait(rtos_get_time(),cable_now));
         render_clock(false);
         wait_for_event(timeout);
     }

@@ -18,6 +18,8 @@
 
 打开[网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)，试试拖动卡片、切换相框、[打开书架](https://jasonbrom.github.io/BK7258-InkCard/#reader)或[玩一局熄灯时刻](https://jasonbrom.github.io/BK7258-InkCard/#games)。模拟预览使用示例读数。不登录账号、不接硬件也能用这些功能。
 
+**4.0.31**　家里没有蓝牙代理也可以接入 [Home Assistant](docs/home-assistant.md)。用 USB 配对一次，拔线后每隔约 10 分钟由卡片上报，接电时约 1 分钟。看[上报和断网的测试](docs/validation.md) · [下载集成](https://jasonbrom.github.io/BK7258-InkCard/InkCard-Home-Assistant.zip)
+
 **4.0.30**　修正 16 灰把[屏幕最外沿](docs/display.md#16-灰外圈变黑)刷黑的设置。封面日常仍用柔和黑白。空气页常开时，借已有的全刷把整页挪一两个像素。[切换五个位置看重叠](https://jasonbrom.github.io/BK7258-InkCard/compare.html#dwell)。[深度清屏](docs/display.md#深度清屏)保留在设置里，完成后有提示。
 
 **书封上的旧字**　默认柔和黑白如果清楚，可以一直用。试验用的「16 灰打底」用封面本身的黑白轮廓覆盖旧画面，再显示灰阶。「16 灰快显」省去打底。两项都可能残影或损伤屏幕，只在常温、USB 供电下单次试用。[看菜单](docs/reader.md#看封面时卡片做了什么) · [看打底和完成时的图](https://jasonbrom.github.io/BK7258-InkCard/compare.html#target16) · [实测记录](docs/validation.md)
@@ -61,7 +63,7 @@ Windows 和网页共用一套 React、daisyUI 和 Three.js 界面。桌面外壳
 - 向下拨是下一页，向上拨是上一页。从空气首页向下依次是相框、小智、电子书、控制中心。
 - 短按中键进入或确认。在首页长按约 1 秒打开控制中心，子页长按返回，按住约 2 秒回首页。
 - 「功能」里有气体识别、海拔计、电脑副屏、NFC 标签和游戏。海拔计可以输入已知海拔或海平面气压，重启后保留参考值。
-- 「设置」里能配网、授权设备、开启临时直连、修改刷屏和语音选项。还可以选电池模式，或打开 Home Assistant 广播。
+- 「设置」里能配网、授权设备、开启临时直连、修改刷屏和语音选项。还可以选电池模式，或设置 Home Assistant 的 Wi-Fi 上报和蓝牙广播。
 - 相框内置两张图。自己的相片放到 FAT32 卡的 `PHOTOS`，原书放到 `BOOKS`。游戏库初始为空。
 
 ![海拔计、相框、安装后的游戏、Home Assistant](docs/assets/features.png)
@@ -108,7 +110,7 @@ BME690 每次按十个加热步骤采一条指纹。卡片可以保存原始 CSV
 
 ### 接入 Home Assistant
 
-在「设置 → Home Assistant」里选 **InkCard**，安装[本地蓝牙集成](docs/home-assistant.md)后可以看 12 项读数和状态。只想看温湿度、气压和电压，选内置的 [BTHome](https://www.home-assistant.io/integrations/bthome/) 即可。两种广播默认都关着，开启后附近蓝牙接收器也能看到读数。
+在 [InkCard 集成](docs/home-assistant.md) 里选 Wi-Fi 或蓝牙，两种方式都能查看 12 项环境与供电数据。只想看温湿度、气压和电压，可以用内置的 [BTHome](https://www.home-assistant.io/integrations/bthome/)。上报和广播默认关闭。两种蓝牙广播开启后，附近接收器都能读到数值。
 
 ## 从源码开始
 

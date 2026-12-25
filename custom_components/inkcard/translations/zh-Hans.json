@@ -4,15 +4,19 @@
     "flow_title": "{name}",
     "step": {
       "user": {
-        "title": "选择卡片",
-        "description": "在卡片的「设置」中选择 Home Assistant，再选择 InkCard 并按中键开启。附近的蓝牙接收器可读取未加密的环境数据。",
+        "title": "连接山岚",
+        "description": "选 Wi-Fi 让卡片通过局域网上报。用蓝牙时，先在卡片上开启 InkCard 广播，再从下面选择卡片。",
         "data": {
-          "address": "卡片"
+          "address": "连接方式或蓝牙卡片"
         }
       },
       "bluetooth_confirm": {
         "title": "{name}",
         "description": "添加蓝牙地址为 {address} 的 {name} 吗？集成只接收环境与供电广播，无需配对或云端账号。"
+      },
+      "wifi": {
+        "title": "让卡片通过 Wi-Fi 上报",
+        "description": "请先复制下方配对码，再点提交。提交后，使用已配对的 USB 电脑运行 InkCard Wi-Fi 配置工具，输入本机局域网地址并粘贴配对码。每张卡片使用单独的配对码。请勿分享或截图。\n\n`{code}`"
       }
     },
     "abort": {

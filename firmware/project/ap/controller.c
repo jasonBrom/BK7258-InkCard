@@ -258,7 +258,7 @@ static void directory_open(model_t *m)
     }else if(i==DIR_ENERGY){
         change_page(m,HUB_PAGE);m->view=ENERGY_OPTIONS;m->focus=m->energy;
     }else if(i==DIR_HA){
-        change_page(m,HUB_PAGE);m->view=HA_OPTIONS;m->focus=m->beacon?2:0;
+        change_page(m,HUB_PAGE);m->view=HA_OPTIONS;m->focus=m->home_ready?3:m->beacon?2:0;
     }else if(i==DIR_DIRECT){
         change_page(m,HUB_PAGE);m->focus=0;
         if(m->direct==DIRECT_ON){
@@ -366,9 +366,13 @@ void app_input(model_t *m,button_t key,bool can_confirm)
     }
     if(m->view==HA_OPTIONS){
         if(key==KEY_PREV || key==KEY_NEXT){
-            m->focus=cycle(m->focus,key==KEY_NEXT?1:-1,3);m->note=NULL;
+            m->focus=cycle(m->focus,key==KEY_NEXT?1:-1,4);m->note=NULL;
         }else if(key==KEY_OK && can_confirm){
-            if(scan_power_ok(m->status&1u,m->mv)){
+            if(m->focus==3){
+                if(!m->home_ready)m->note="请先连接 USB";
+                else if(!m->home_enabled && !scan_power_ok(m->status&1u,m->mv))m->note="电量不足";
+                else {m->home_toggle=true;m->note=NULL;}
+            }else if(scan_power_ok(m->status&1u,m->mv)){
                 m->beacon_target=m->focus==0?BEACON_INKCARD:m->focus==1?BEACON_BASIC:BEACON_OFF;
                 m->beacon_change=true;m->note=NULL;
             }
@@ -637,7 +641,7 @@ void app_input(model_t *m,button_t key,bool can_confirm)
     case FORGET:
         if (dir) m->focus=1-m->focus;
         else if (!m->focus) back(m);
-        else if (can_confirm) {net_forget(); m->view=FORGET_RESULT;}
+        else if (can_confirm) {m->home_forget=true;net_forget(); m->view=FORGET_RESULT;}
         break;
     case FORGET_RESULT:
         if (!dir && net_forget_state()!=1) back(m);

@@ -23,7 +23,7 @@ class InkEntity(CoordinatorEntity[InkCoordinator]):
         self._attr_unique_id = f"{address}_{description.key}"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, address)},
-            connections={(CONNECTION_BLUETOOTH, address)},
+            connections=set() if self.coordinator.wifi else {(CONNECTION_BLUETOOTH, address)},
             name=entry.title,
             manufacturer="InkCard",
             model="BK7258 / BME690",

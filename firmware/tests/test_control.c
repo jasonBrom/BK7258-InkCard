@@ -6,6 +6,7 @@
 void bk_reboot(void);
 #include "control.c"
 #include "profile_store.inc"
+#include "home_mock.inc"
 
 static void check_pack(const uint8_t *payload,unsigned n,const uint8_t *original,unsigned size,unsigned stride)
 {
@@ -51,9 +52,9 @@ static bool busy,failed,tf=true,freeze;
 static unsigned rebooted,writes,ads,allocations;
 static int answer;
 static char installed[128];
-static struct {char key[20];uint8_t data[100];int size;} ef[6];
+static struct {char key[20];uint8_t data[100];int size;} ef[8];
 static int env_index(const char *key){
-    for(unsigned i=0;i<6;i++)if(!strcmp(key,ef[i].key) || !ef[i].key[0])return i;
+    for(unsigned i=0;i<8;i++)if(!strcmp(key,ef[i].key) || !ef[i].key[0])return i;
     assert(0);return 0;
 }
 int bk_get_env_enhance(const char *k,void *p,int n){
@@ -239,6 +240,131 @@ static void files_anywhere(void)
     assert(!allocations);
     puts("PASS 17 windows + tail, ownership, non-home commit, busy gate and volatile projection without TF");
 }
+/* Replay an entire day on battery, with 3 s monitor publications. The
+ * network is synthetic. This counts requested Wi-Fi time, not mAh. */
+static void home_day(bool router)
+{
+    energy_policy_t policy={0};
+    m.status=0;m.view=ROOT;m.page=ENV_PAGE;
+    bool paint=false;
+    home_push_load(&m);
+    assert(m.home_enabled);
+    ms=UINT32_MAX-7200000u;
+    for(unsigned second=0;second<86400;second++,ms+=1000){
+        if(!(second%3)){mock_report.published=ms;mock_report.serial++;}
+        bool online=router && home_clock.active && ms-home_clock.started>=3000u;
+        if(in_flight){assert(online);in_flight=false;worker_status=HOME_ACK;}
+        assert(!energy_wifi(&policy,ms,ENERGY_ECO,false,false,false));
+        bool active=home_push_tick(&m,true,online,&paint);
+        assert(!paint && !policy.grace);
+        if(active){
+            unsigned elapsed=ms-home_clock.started;
+            assert(elapsed<HOME_WINDOW_MS && home_push_wait(ms,false)==HOME_WINDOW_MS-elapsed);
+        }else{
+            assert(home_clock.scheduled && home_push_wait(ms,false)>0);
+        }
+    }
+    assert(!in_flight && !home_clock.active);
+    if(router){
+        assert(home_clock.attempts==144 && home_clock.delivered==144);
+        assert(home_clock.demand_ms==144u*4000u);
+    }else{
+        assert(home_clock.attempts==26 && !home_clock.delivered);
+        assert(home_clock.demand_ms==26u*HOME_WINDOW_MS);
+    }
+    printf("PASS Wi-Fi day %s: %u requests, %u acknowledged, %u s demand, no 90 s grace\n",
+           router?"3s join + 1s receipt":"router absent",home_clock.attempts,
+           home_clock.delivered,home_clock.demand_ms/1000u);
+}
+static void home_test(void)
+{
+    const model_t saved=m;
+    const env_report_t original=mock_report;
+    const uint32_t old_time=ms;
+    bool redraw=false;
+    test_wired=true;
+    home_push_load(&m);
+    assert(!m.home_enabled && !m.home_ready && !home_push_tick(&m,true,true,&redraw));
+    start(HOME_WIFI,0,1);
+    ask(0,C_OK);
+    assert(!a[4] && !a[5] && le(a+40)==UINT32_MAX);
+    start(HOME_WIFI,1,1);
+    ask(0,C_INPUT);memcpy(q+44,"ICW1",4);
+    q[4]=10;q[7]=2;adv16(q+8,8123);
+    ask(0,C_RANGE); /* zero key */
+    for(unsigned i=0;i<32;i++)q[12+i]=(uint8_t)(i+1);
+    q[4]=127;ask(0,C_RANGE);
+    q[4]=192;q[5]=168;q[6]=1;q[7]=255;ask(0,C_RANGE);
+    q[7]=2;test_wired=false;ask(0,C_UNSUPPORTED);
+    test_wired=true;m.status=0;ask(0,C_POWER);
+    m.status=1;busy=true;ask(0,C_BUSY);busy=false;
+    failed=true;ask(0,C_IO);failed=false;
+    ask(0,C_OK);
+    for(unsigned i=0;i<192;i++)assert(!mailbox.request[i]);
+    assert(a[4] && !a[5] && !memcmp(a+8,q+4,6));
+    for(unsigned i=0;i<=160;i++)assert(memcmp(a+i,q+12,32));
+    home_push_load(&m);
+    assert(m.home_ready && !m.home_enabled);
+    assert(!home_push_tick(&m,true,true,&redraw) && !sent);
+    m.view=HA_OPTIONS;m.focus=3;
+    app_input(&m,KEY_OK,false);assert(!m.home_toggle);
+    app_input(&m,KEY_OK,true);assert(m.home_toggle);
+    assert(!home_push_tick(&m,false,true,&redraw) && redraw && m.home_enabled);
+    home_push_load(&m);
+    assert(m.home_enabled && m.home_ready);
+    m.page=ENV_PAGE;m.view=ROOT;redraw=false;
+    ms=UINT32_MAX-6200;mock_report.published=ms-16000;
+    assert(!home_push_tick(&m,true,false,&redraw) && !sent);
+    mock_report.published=ms+=1500;
+    assert(home_push_tick(&m,true,false,&redraw) && !sent);
+    ms+=4500;
+    assert(home_push_tick(&m,true,true,&redraw) && sent==1 && last_push==mock_report.serial);
+    worker_status=HOME_ACK;in_flight=false;ms+=450;
+    assert(!home_push_tick(&m,true,true,&redraw) && !redraw);
+    start(HOME_WIFI,0,1);ask(0,C_OK);
+    assert(le(a+24)==1 && le(a+28)==1 && le(a+32)==4950 && le(a+36)==4950);
+    assert(a[6]==HOME_ACK && le(a+44)<=60000);
+    ms=home_clock.last+59999;
+    mock_report.published=ms;mock_report.serial++;
+    assert(!home_push_tick(&m,true,true,&redraw));
+    ms++;assert(home_push_tick(&m,true,true,&redraw) && sent==2);
+    ms+=30;worker_status=HOME_REPLY;in_flight=false;
+    assert(!home_push_tick(&m,true,true,&redraw));
+    assert(home_clock.delivered==1 && home_clock.failures==1);
+    m.status=0;
+    ms+=14999;
+    assert(!home_push_tick(&m,true,true,&redraw));
+    ms++;mock_report.published=ms;mock_report.serial++;
+    assert(home_push_tick(&m,true,false,&redraw));
+    ms+=14999;assert(home_push_tick(&m,true,false,&redraw));
+    ms++;assert(!home_push_tick(&m,true,false,&redraw));
+    assert(home_clock.status==HOME_OFFLINE && home_clock.last_ms==15000);
+    for(unsigned i=0;i<8;i++){
+        unsigned delay=home_delay(&home_clock,false);
+        assert(delay==(i==0?600000u:i==1?1200000u:i==2?2400000u:3600000u));
+        ms+=delay-1;mock_report.published=ms;mock_report.serial++;
+        assert(!home_push_tick(&m,true,false,&redraw));
+        ms++;assert(home_push_tick(&m,true,false,&redraw));
+        ms+=15000;assert(!home_push_tick(&m,true,false,&redraw));
+    }
+    ms+=3600000;mock_report.serial++;mock_report.published=ms;
+    assert(!home_push_tick(&m,false,false,&redraw));
+    assert(home_push_tick(&m,true,true,&redraw) && in_flight);
+    assert(!home_push_tick(&m,false,true,&redraw) && !in_flight && cancelled==1);
+    m.status=1;ms+=20000;mock_report.serial++;mock_report.published=ms;
+    assert(home_push_tick(&m,true,true,&redraw));
+    assert(home_push_wait(ms+HOME_WINDOW_MS,true)==0);
+    home_day(true);home_day(false);
+    m.status=1;
+    start(HOME_WIFI,2,1);memcpy(q+44,"ICW1",4);
+    failed=true;ask(0,C_IO);
+    assert(!m.home_enabled && m.home_ready && !in_flight && cancelled==2);
+    failed=false;ask(0,C_OK);
+    assert(!m.home_enabled && !m.home_ready && !in_flight && !home_unverified);
+    home_push_load(&m);assert(!m.home_ready);
+    m=saved;mock_report=original;ms=old_time;
+    puts("PASS D19 wired, opt-in, readback, sample freshness, receipt, wrap, budget, backoff, cancellation and forget");
+}
 int main(void){
     m.mv=3950;m.status=1;m.page=ENV_PAGE;
     _Static_assert(HUB_PAGE==7 && PC_VIEW==42 && PC_SAMPLE==15,"D15 wire compatibility");
@@ -292,6 +418,7 @@ int main(void){
     for(unsigned i=0;i<3;i++)
         assert(a[16+31*i+4]==0x21 && a[16+31*i+21]==16+i && a[16+31*i+22]==66+i);
     assert(m.beacon==saved_mode && !m.beacon_change && m.view==ROOT);
+    home_test();start(HOME_PREVIEW,0,0);
     mock_report.published=ms-21000;ask(0,C_BUSY);
     test_wired=false;start(SNAPSHOT,0,0);ask(0,0);assert(!(le(a+16)&63));
     freeze=true;ask(0,C_TIMEOUT);freeze=false;assert(!control_pending());
