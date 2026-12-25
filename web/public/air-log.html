@@ -57,7 +57,7 @@ body.drag{outline:3px dashed var(--y);outline-offset:-8px}
  打开或拖入 TF 卡里的 AIR2.CSV。文件只在当前浏览器里读，保存本页后可离线使用。
  <details><summary>怎么看这张图</summary>
  <p>横轴从本段第一条记录开始计时。开机计时或采样序号回退时另起一段，无法辨出的重启可能仍在同一段。横轴没有日期和当地时间。</p>
- <p>选中一个时间点，上面四个数字一起改变。短线表示当时没有有效读数。相邻记录相隔超过 7 分半时断开折线。IAQ 越低，博世算法评估的室内空气质量越好。读数还要结合校准等级来看。</p>
+ <p>选中一个时间点，上面的读数会一起改变。短线表示当时没有有效读数。相邻记录相隔超过 7 分半时断开折线。IAQ 越低，博世算法评估的室内空气质量越好。读数还要结合校准等级来看。</p>
  <p>按 4.1 版的 22 列数字格式读取。时间单位为毫秒。温湿度与气压按第 3 列判断是否有效，IAQ 单独读取第 10 列，预热期的 −1 会留空。示例为合成数据。</p>
  </details>
 </footer>
@@ -140,8 +140,11 @@ function selectMetric(i) {
   for (const v of values) if(v!=null){lo=Math.min(lo,v);hi=Math.max(hi,v);n++}
   $('mark').textContent=label+' · '+unit
   $('stats').textContent=n?'最低 '+lo.toFixed(digits)+'　最高 '+hi.toFixed(digits)+'　有效 '+n+' / '+rows.length:'这段还没有有效读数'
-  const margin=Math.max((hi-lo)*.16, digits===0 ? 2 : i===0 ? 2 : .1)
-  series={values,n,lo:unit==='IAQ' ? Math.max(0,lo-margin) : lo-margin,hi:hi+margin,digits}
+  const margin=Math.max((hi-lo)*.16, digits===0 ? 2 : unit==='IAQ' ? 2 : .1)
+  const [min,max]=({IAQ:[0,500],'%':[0,100],'°C':[-40,85],hPa:[300,1100]})[unit] || [-Infinity,Infinity]
+  // BSEC 只报告 0、1、2、3 四个等级，升降时保留台阶。
+  const stepped=unit==='级'
+  series={values,n,stepped,lo:stepped?0:Math.max(min,lo-margin),hi:stepped?3:Math.min(max,hi+margin),digits}
   Array.from($('tabs').children).forEach((b,j)=>b.setAttribute('aria-pressed',i===j))
   inspect(cursor)
 }
@@ -172,16 +175,17 @@ function draw() {
   const c=context,left=70,right=w-15,base=h-41
   const span=rows.at(-1)[0]-rows[0][0]
   const X=i=>left+(right-left)*(span?(rows[i][0]-rows[0][0])/span:.5)
-  const {values,n,lo,hi,digits}=series
+  const {values,n,lo,hi,digits,stepped}=series
   const Y=v=>base-(base-23)*(v-lo)/(hi-lo)
   c.setTransform(dpi,0,0,dpi,0,0)
   c.clearRect(0,0,w,h)
   c.font='14px Consolas,monospace';c.fillStyle='#b6bec9'
   c.lineWidth=1;c.strokeStyle='#42464f';c.textAlign='right'
-  if(n)for(let i=0;i<=4;i++){
-    const value=lo+i*(hi-lo)/4,y=Y(value)
+  const steps=stepped?3:4
+  if(n)for(let i=0;i<=steps;i++){
+    const value=lo+i*(hi-lo)/steps,y=Y(value)
     c.beginPath();c.moveTo(left,y);c.lineTo(right,y);c.stroke()
-    c.fillText(value.toFixed(digits),left-10,y+5)
+    c.fillText(value.toFixed(digits).replace(/^-0(\.0+)?$/, '0$1'),left-10,y+5)
   }
   const ticks=span?Math.max(1,Math.min(5,Math.floor(span/1000),Math.floor((right-left)/124))):0
   for(let i=0;i<=ticks;i++){
@@ -195,7 +199,10 @@ function draw() {
   const dots=[]
   values.forEach((v,i)=>{
     if(v==null){link=false;return}
-    if(link && rows[i][0]-rows[i-1][0]<=450000)c.lineTo(X(i),Y(v))
+    if(link && rows[i][0]-rows[i-1][0]<=450000){
+      if(stepped && v!==values[i-1])c.lineTo(X(i),Y(values[i-1]))
+      c.lineTo(X(i),Y(v))
+    }
     else {c.moveTo(X(i),Y(v));dots.push(i)}
     link=true
   })

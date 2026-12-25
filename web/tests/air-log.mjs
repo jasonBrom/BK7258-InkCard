@@ -1,5 +1,6 @@
 // Standalone offline regression. Same optional Playwright setup as console.mjs.
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright')
 const browser = await chromium.launch({ headless: true, executablePath: process.env.TEST_BROWSER || undefined })
@@ -32,8 +33,30 @@ try {
   await page.locator('#tabs button').nth(3).click()
   assert.match(await read('#stats'),/1012.12/)
   await page.setViewportSize({width:320,height:740});await verify()
+  // Follow the README literally, including its insertion point. Sample the tick labels
+  // and the rendered line segments without depending on platform-specific fonts.
+  const snippet=readFileSync(new URL('../../README.md',import.meta.url),'utf8').split(/\r?\n/).find(s=>s.startsWith("['IAQ 校准"))
+  assert.ok(snippet)
+  const html=readFileSync(new URL('../public/air-log.html',import.meta.url),'utf8')
+  await page.goto('about:blank')
+  await page.setContent(html.replace("  ['温度',",snippet+"\n  ['温度',"))
+  await page.evaluate(()=>{
+    const ctx=document.querySelector('canvas').getContext('2d')
+    window.labels=[];window.samples=[]
+    const text=ctx.fillText.bind(ctx), line=ctx.lineTo.bind(ctx)
+    ctx.fillText=(str,...rest)=>{if(!str.includes(':'))labels.push(str);text(str,...rest)}
+    ctx.lineTo=(x,y)=>{if(ctx.strokeStyle==='#fff100')samples.push([x,y]);line(x,y)}
+  })
+  await page.locator('#tabs button').nth(1).click()
+  await verify()
+  const {labels,samples}=await page.evaluate(()=>({labels,samples}))
+  assert.deepEqual(labels.slice(-4),['0','1','2','3'])
+  assert.ok(samples.length>=49)
+  assert.ok(samples.slice(1).every(([x,y],i)=>x===samples[i][0]||y===samples[i][1]))
+  await page.locator('canvas').press('Home');assert.equal(await at(1),'0级')
+  await page.locator('canvas').press('End');assert.equal(await at(1),'3级')
   assert.deepEqual(errs,[]);assert.deepEqual(requests,[])
-  console.log('OK | 3 widths, arrow, missing/zero/separate flags, reset, corrupt data, single, keyboard, 0 network')
+  console.log('OK | 3 widths, arrow, missing/zero/separate flags, reset, corrupt data, single, README calibration steps, 0 network')
 } finally {
    await browser.close()
 }
