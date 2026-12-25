@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>两个 79 之间 · 山岚 InkCard</title>
+<meta name="description" content="四小时，49 笔记录。沿时间轴对照卡片上的 IAQ 和等效 TVOC，看看哪一笔少了读数。">
+<link rel="icon" href="../mark.svg">
+<link rel="stylesheet" href="curves.css">
+<script defer src="curves.js"></script>
+</head>
+<body>
+<header><div class="wrap">
+ <a href="index.html#air" class="brand"><img src="../mark.svg" width="34" height="34" alt=""><strong>山岚</strong><i></i>InkCard</a>
+ <div class="topic">空气记录</div>
+ <a class="return" href="index.html#air"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5 3 12l7 7M3 12h18"/></svg>试试拨轮</a>
+</div></header>
+<main class="wrap">
+ <div class="lead">
+  <h1>两个 <em>79</em> 之间</h1>
+  <p>四小时的练习记录<span>　/　每五分钟一笔</span></p>
+ </div>
+ <div class="panel">
+  <section aria-label="对照两条曲线" class="plot">
+   <div class="track">
+    <div class="summary"><h2 id="title0">室内空气质量 <small>IAQ</small></h2><b id="iaq">138.0</b></div>
+    <div class="summary"><h2 id="title1">等效 TVOC <small>ppb</small></h2><b id="tvoc">318</b></div>
+    <div tabindex="0" id="slider" role="slider" aria-label="逐笔对照读数" aria-orientation="horizontal" aria-valuemin="1" aria-valuemax="49" aria-valuenow="30" aria-describedby="help">
+     <svg viewBox="0 0 768 400" id="chart" preserveAspectRatio="none" aria-hidden="true"></svg>
+    </div>
+   </div>
+   <div class="tools">
+    <button id="back" aria-label="上一笔"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+    <div id="help">拖动竖线<span>，或按左右键</span>，逐笔对照</div>
+    <button id="next" aria-label="下一笔"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+   </div>
+   <noscript>打开 JavaScript 即可拖动两条曲线。也可以下载下面的表格，直接看第 10、13 列。</noscript>
+  </section>
+  <section class="detail" aria-label="读取这一行">
+   <div class="inner">
+    <div class="locate"><div><span class="stripe"></span>示例数据</div><span id="position">30 / 49</span></div>
+    <div class="time" id="clock">+02:25:00</div>
+    <nav aria-label="跳到关键时刻">
+     <button data-at="1" aria-pressed="false">起点</button>
+     <button data-at="30" aria-pressed="true">峰值</button>
+     <button data-at="38" aria-pressed="false">缺测</button>
+     <button data-at="49" aria-pressed="false">终点</button>
+    </nav>
+    <div class="note" aria-live="polite" aria-atomic="true">
+     <h2 id="headline">两个多小时，升到了 138</h2>
+     <p id="explain">这时等效 TVOC 是 318 ppb。两张图共用一根时间轴，纵轴的刻度各看各的。</p>
+    </div>
+    <table>
+     <caption id="cap">第 30 笔怎么读</caption>
+     <thead><tr><th scope="col">记录列</th><th scope="col">原值</th><th scope="col">读数</th></tr></thead>
+     <tbody>
+      <tr><th scope="row">10　IAQ</th><td id="log0">1380</td><td id="v0">138.0</td></tr>
+      <tr><th scope="row">13　等效 TVOC</th><td id="log1">318</td><td id="v1">318 ppb</td></tr>
+      <tr><th scope="row">04　温度</th><td id="log2">2360</td><td id="v2">23.60 °C</td></tr>
+     </tbody>
+    </table>
+   </div>
+  </section>
+ </div>
+ <footer>
+  <a href="window.csv" download="window.csv"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v14l6-6M12 16l-6-6M4 15v5h16v-5"/></svg>下载 window.csv</a>
+  <a href="https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/trends.md">22 列怎么读<span> ↗</span></a>
+  <a href="../air-log.html">查看自己的 AIR2.CSV<span> ↗</span></a>
+ </footer>
+</main>
+</body>
+</html>

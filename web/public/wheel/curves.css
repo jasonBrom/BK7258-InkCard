@@ -1,0 +1,167 @@
+:root {
+  color-scheme: dark;
+  --ink: #181a1d;
+  --paper: #fafaf6;
+  --line: #ffffff30;
+  --soft: #bbc2c8;
+  --yellow: #fff100;
+  --num: "Bahnschrift", Consolas, monospace;
+}
+* { box-sizing: border-box }
+body {
+  margin: 0; color: white; background: var(--ink);
+  font: 16px/1.65 "Microsoft YaHei UI", "PingFang SC", Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+h1, h2, p, table { margin: 0 }
+button, a {
+  font: inherit; text-decoration: none; color: inherit;
+  background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation;
+}
+button[disabled] { opacity: .3; cursor: default }
+a:focus-visible, button:focus-visible, #slider:focus-visible {
+  outline: 3px solid #2094ff; outline-offset: 3px; z-index: 2;
+}
+svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2 }
+.wrap { width: min(1360px, 92%); margin-inline: auto }
+header { background: var(--ink); border-bottom: 1px solid var(--line) }
+header .wrap, .brand, .return, .lead, .locate, .locate div, .summary, .tools, footer, footer a {
+  display: flex; align-items: center;
+}
+header .wrap { min-height: 68px; gap: 24px }
+.brand { font: 900 23px/1 Arial; gap: 11px; letter-spacing: -.8px }
+.brand strong { font: 700 21px/1 "Microsoft YaHei UI", sans-serif; letter-spacing: 1px }
+.brand i { width: 2px; height: 17px; transform: skewX(-24deg); background:#828689; margin-inline: 4px }
+.topic { border-left: 1px solid #686c70; padding-left: 22px; color: var(--soft); font-size: 15px; line-height: 1.3 }
+.return { gap: 10px; margin-left: auto; font-size: 15px; min-height: 44px }
+a:hover { color: var(--yellow) }
+.lead { margin-block: clamp(20px,3.5vh,48px); justify-content: space-between; align-items: baseline }
+h1 { font-size: clamp(32px,3vw,46px); font-weight: 700; line-height: 1.18; letter-spacing: .03em }
+h1 em { color: var(--yellow); font: 700 1.28em/1 Arial; letter-spacing: -.03em }
+.lead p { color: var(--soft); font-size: 15px; letter-spacing: .02em }
+.panel {
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(338px,33%);
+  border: 1px solid var(--line);
+}
+.plot {
+  color-scheme: light; background: var(--paper); color: var(--ink);
+  padding: clamp(20px,2vw,32px) clamp(24px,3vw,49px) 18px;
+  display: grid; grid-template-rows: minmax(clamp(350px,48vh,550px),1fr) auto;
+}
+.track { position: relative }
+#slider { position: absolute; inset: 0; touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none }
+#chart { width: 100%; height: 100%; overflow: visible; stroke: none; fill: currentColor }
+#chart .grid { stroke: #d2d4cf; stroke-width: 1 }
+#chart .minor { stroke: #dce0db; stroke-width: 1; stroke-dasharray: 2 4 }
+#chart .line, #chart .line2 { stroke: currentColor; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; fill: none }
+#chart .line2 { stroke-width: 2.6; stroke-dasharray: 7 5 }
+#chart text { font: 500 13px var(--num); fill: #575f66 }
+.summary { position: absolute; width: 100%; height: 10%; justify-content: space-between; pointer-events: none }
+.summary:nth-child(2) { top: 48% }
+.summary h2 { font-size: clamp(17px,1.45vw,22px); display: flex; gap: .64em; align-items: baseline }
+.summary h2::before { content: ""; align-self: center; width: 1.6em; height: 4px; background: var(--ink) }
+.summary:nth-child(2) h2::before { background: repeating-linear-gradient(90deg,var(--ink) 0 8px,transparent 8px 12px) }
+.summary small { font: 500 .82em var(--num); color: #535a62 }
+.summary b { font: 700 clamp(26px,2.7vw,40px)/1 var(--num); letter-spacing: -.035em }
+.tools { gap: 14px; padding-top: 14px; justify-content: center; font-size: 14px; color: #4f565a }
+.tools button { display: grid; place-items: center; border: 1px solid #bcbfba; color: var(--ink); width: 54px; height: 43px }
+.tools button:not([disabled]):hover { background: var(--yellow); border-color: var(--ink) }
+.detail { min-width: 0; background: linear-gradient(125deg,#1f2328bd,#191c20f5 60%), #202429 url(contours.svg) 30% 45% / cover }
+.inner { padding: clamp(23px,2.3vw,40px); display: flex; flex-direction: column; height: 100% }
+.locate { justify-content: space-between; color: var(--soft); font-size: 14px; font-family: var(--num) }
+.locate div { color: var(--yellow); font: 700 14px/1.4 "Microsoft YaHei UI", sans-serif; gap: 12px }
+.stripe { width: 39px; height: 12px; margin-left: 2px; transform: skewX(-25deg); background: repeating-linear-gradient(90deg,currentColor 0 5px,transparent 5px 9px) }
+.time { font: 600 clamp(40px,3.75vw,57px)/1 var(--num); margin: 20px 0 16px; letter-spacing: -.04em; white-space: nowrap }
+nav { display: grid; grid-template-columns: repeat(4,1fr); border: 1px solid #666b6e }
+nav button { font-size: 15px; min-height: 43px; white-space: nowrap; font-weight: 600 }
+nav button + button { border-left: 1px solid #666b6e }
+nav button:not([aria-pressed="true"]):hover { color: var(--yellow) }
+nav button[aria-pressed="true"] { color: var(--ink); background: var(--yellow) }
+.note { padding-block: clamp(18px,2.1vh,33px); min-height: 10em }
+.note h2 { font-size: clamp(18px,1.46vw,22px); line-height: 1.5 }
+.note p { margin-top: 8px; color: #d8dcde; line-height: 1.8; font-size: 15px }
+table { margin-top: auto; font-size: 14px; border-collapse: collapse; text-align: right; width: 100% }
+caption { position: absolute; clip-path: inset(100%) }
+th, td { border-top: 1px solid var(--line); height: 38px; padding: 2px 0; font-weight: 500; white-space: nowrap }
+thead th { color: var(--soft); font-size: 13px }
+th:first-child { text-align: left }
+td { font: 500 16px/1.4 var(--num) }
+td:last-child { color: var(--yellow); min-width: 5em }
+footer { margin-top: 18px; padding-bottom: 27px; gap: 30px; flex-wrap: wrap }
+footer a { font-size: 14px; min-height: 42px; gap: 8px }
+footer a:first-child { color: var(--yellow); margin-right: auto }
+footer span { font: 19px Arial; color: var(--yellow) }
+@media(max-width:1100px) {
+  .wrap { width: 94% }
+  .plot { padding: 22px 22px 16px }
+  .inner { padding: 23px }
+  .note { min-height: 10.1em }
+}
+@media(max-width:860px) {
+  .wrap { width: min(94%,690px) }
+  .panel { display: flex; flex-direction: column }
+  .plot { grid-template-rows: clamp(320px,59vw,405px) auto }
+  .inner { display: grid; grid-template-columns: 1fr auto; gap: 10px }
+  .locate { grid-column: 1/-1 }
+  nav { min-width: 220px }
+  .time { font-size: clamp(29px,6vw,43px); margin: 0; align-self: center }
+  .note,table { grid-column: 1/-1 }
+  .note { padding: 6px 0 0; min-height: 7.5em }
+  .lead { margin-block: 20px }
+  #help span { display: none }
+  .tools button { width: 58px; height: 44px }
+}
+@media(max-width:580px) {
+  .wrap { width: 100% }
+  header .wrap, .lead, footer { padding-inline: 5% }
+  .panel { border-inline: none }
+  header .wrap { min-height: 58px }
+  .brand { font-size: 18px; gap: 7px }
+  .brand img { width: 28px; height: 28px }
+  .brand strong { font-size: 18px }
+  .topic, .lead span { display: none }
+  .return, .lead p { font-size: 13px }
+  .return { gap: 4px }
+  .lead { margin-block: 16px; align-items: center }
+  h1 { font-size: 26px }
+  .plot { padding: 12px 5%; grid-template-rows: clamp(272px,37vh,338px) auto }
+  .tools { padding-top: 8px; justify-content: space-between; gap: 6px }
+  .tools button { width: 52px }
+  .summary h2 { font-size: 15px; gap: 8px }
+  .summary b { font-size: 24px }
+  .inner { padding: 16px 5% 22px; gap: 12px }
+  .time { font-size: 28px }
+  nav { min-width: 0; width: 100%; grid-column: 1/-1 }
+  .locate { grid-row: 1; grid-column: 2 }
+  .locate div { display: none }
+  .note { min-height: 8em }
+  .note p { font-size: 14px; margin-top: 5px }
+  td { font-size: 15px }
+  footer { margin-top: 10px; gap: 0 18px }
+  footer a:first-child { width: 100% }
+}
+@media(max-width:359px) {
+  .lead p { font-size: 12px }
+  h1 { font-size: 23px }
+  .inner { padding-inline: 4% }
+  table { font-size: 13px }
+  th, td { height: 33px }
+  .tools { font-size: 13px }
+  .note h2 { font-size: 17px }
+  .note { min-height: 9em }
+}
+@page { size: A4 landscape; margin: 12mm 14mm }
+@media print {
+  :root { color-scheme: light; background: white }
+  .topic { color: #3c4652 }
+  .time { font-size: 42px }
+  body { color-scheme: light; color: #000; background: white; print-color-adjust: exact; -webkit-print-color-adjust: exact }
+  .wrap { width: 100% }
+  header .wrap, header, .lead p, h1 em { background: white; color: #111 }
+  .panel { break-inside: avoid; display: grid; grid-template-columns: 1fr 42% }
+  .detail { background: #181a1d; color: #fff }
+  .plot { padding: 14px; grid-template-rows: 460px }
+  .inner { display: flex; padding: 18px }
+  .locate div { display: flex }
+  .return, .tools, footer, nav { display: none }
+}

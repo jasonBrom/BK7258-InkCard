@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="没拿到卡片也能跟着试。用 4.1.4 固件画面看空气趋势、配对、问小智、调字号和接入 Home Assistant。全程使用示例数据。">
+<title>拨轮练习 · 山岚 InkCard</title>
+<link rel="icon" href="../mark.svg">
+<link rel="stylesheet" href="dial.css">
+<script defer src="exercises.js"></script>
+<script defer src="dial.js"></script>
+</head>
+<body>
+<header>
+ <a class="title" href="https://github.com/jasonBrom/BK7258-InkCard#readme"><img src="../mark.svg" width="35" height="35" alt=""><b>山岚</b><i></i>InkCard</a>
+ <span class="edition">拨轮练习</span>
+ <span class="label"><span class="dot"></span>按键模拟<span class="long">　/　固件 4.1.4</span></span>
+ <a class="toBook" href="https://github.com/jasonBrom/BK7258-InkCard#readme"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m10 5-7 7 7 7M3 12h18"/></svg>项目</a>
+</header>
+<main>
+ <aside>
+  <h2 class="legend">选择练习<span>01 — 09</span></h2>
+  <nav aria-label="练习目录" id="topics"></nav>
+  <div class="foot"><em></em>BK7258　/　BME690</div>
+  <label id="selector"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 6h20M2 12h20M2 18h14"/></svg><select id="lesson" aria-label="选择练习"></select><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></svg></label>
+ </aside>
+ <section class="stage" aria-label="墨水屏示例">
+  <div class="terrain"></div><div class="sun"></div>
+  <span class="frame-id">ID62R <i>/</i> PA12</span><span class="demo">示例数据</span>
+  <button class="shell" id="device" aria-label="放大墨水屏" aria-haspopup="dialog"><img class="paper" id="screen" alt="" width="480" height="800" decoding="sync" src="screens/air.png"></button>
+  <button id="zoom" aria-haspopup="dialog" title="放大墨水屏" aria-label="放大墨水屏"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7.2"/><path d="m16 16 6 6M6 10h8m-4-4v8"/></svg></button>
+  <span class="screen-id">480 × 800</span>
+ </section>
+ <article>
+   <div class="article">
+    <div class="bar"><strong><em></em><span id="topic"></span></strong><span class="counts"><b id="index"></b><i>/</i><span id="total"></span></span></div>
+    <div id="progress" aria-label="跳到指定画面" role="group"></div>
+    <div id="reading" aria-live="polite" aria-atomic="true">
+      <h1 id="headline">拨轮练习</h1>
+      <p id="body"></p>
+    </div>
+    <div id="proof" hidden><div><small>手机上的示例号码</small><b id="code"></b></div><button id="switch">试一次号码不符</button></div>
+    <noscript>请在浏览器中启用 JavaScript，或回到项目介绍按图操作。</noscript>
+    <div class="extras" hidden><a id="log" href="window.csv" download hidden>下载练习记录</a><a id="try" href="../air-log.html"></a></div>
+    <div class="row"><button id="previous" title="上一步" aria-label="上一步"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 5L3 12l7 7M3 12h18"/></svg></button>
+     <button id="act"><svg aria-hidden="true" viewBox="0 0 24 24"><path id="symbol" d="M12 3v18"/></svg><span id="action"></span></button>
+    </div>
+    <div class="tail"><button id="restart"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5v6h6M3 11a9 9 0 1 1 3 8"/></svg>从头来</button>
+     <a id="more" href="https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/start.md"><span>查看手册</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20 19 5M7 5h12v12"/></svg></a></div>
+   </div>
+ </article>
+</main>
+<dialog id="detail" aria-labelledby="caption">
+ <div class="top"><b id="caption">放大查看画面</b><button id="close" aria-label="关闭大图"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 4 16 16m0-16L4 20"/></svg></button></div>
+ <button id="paperBox" aria-label="收起大图"><img id="enlarged" src="screens/air.png" width="480" height="800" alt="墨水屏原图"></button>
+</dialog>
+</body>
+</html>

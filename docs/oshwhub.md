@@ -2,191 +2,282 @@
 
 ## 项目简介
 
-(≧▽≦) 上次用地奇星做了个[多功能气压计](https://oshwhub.com/xhcx/multi-function-barometer-based-o)。这次把气压计也塞进来了，只不过开机先看到的是室内空气质量。
+上次做[地奇星多功能气压计](https://oshwhub.com/xhcx/multi-function-barometer-based-o)，调了几天 I²C 都不通。后来发现是我焊 WF282A 的时候风枪温度太高，把传感器吹坏了，最后用的还是拆机的 BMP280。这回气压计我还想留着，BMP280 倒是省了 (≧▽≦)
 
-我想做个能放在桌上一直看着的东西。平时关着窗户，过一阵子觉得闷了，就想知道屋里的空气到底从什么时候开始变的。单看现在的数值没什么用，所以给侧面的拨轮留了个快捷操作，**往里按一下就能翻出过去一天的曲线**。什么时候开的窗，前后差了多少，可以自己对着看。
+我想在桌上放块墨水屏，平时看看屋里的空气质量。晚上把窗户关上，早上起来看一眼，读数是高了，可到底是几点开始变的？所以我把趋势图放在了最顺手的地方，**侧面的拨轮往里一按，过去一天的曲线就出来了。**
 
-主控用的是 **立创 LC-OPEN-BK7258-MOD**，正面一块 **4.26 英寸墨水屏**。屏幕这么大，只放几个数字又有点可惜，索性把相框、电子书也加上了。样机上有麦克风和扬声器，还接了小智。这个项目我取名叫 **山岚 InkCard**。
+这张卡片叫 **山岚 InkCard**。主控用立创 LC-OPEN-BK7258-MOD，传感器用博世 BME690。4.26 英寸的屏幕只放几个数有点可惜，后来又拿它看书、放照片。板上有麦克风，接个小喇叭，正好把小智也用上了。
 
-[先在网页上玩一下](https://jasonbrom.github.io/BK7258-InkCard/)　·　[项目源码](https://github.com/jasonBrom/BK7258-InkCard)　·　[已经装好板子了，直接看操作](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/start.md)　·　[打开空气曲线](https://jasonbrom.github.io/BK7258-InkCard/air-log.html)
+[打开网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)　·　[试试拨轮](https://jasonbrom.github.io/BK7258-InkCard/wheel/)　·　[看一段空气记录](https://jasonbrom.github.io/BK7258-InkCard/air-log.html)　·　[GitHub 源码](https://github.com/jasonBrom/BK7258-InkCard)
 
-## 为什么选这颗传感器
+## 工程文件
 
-之前那块板上本来打算用 WF282A，后来焊上去的是 BMP280。只测气压的话，这次接着用 BMP280 就行。问题是我还想测屋里的温湿度和气体，排完主控、TF 卡座和拨轮，板子上能用的地方也没剩多少了。
+想跟着做，打开「GitHub 源码」，选 **Code → Download ZIP**。固件、安卓版和 Windows 版要自己编译。手边没板子就点「试试拨轮」，从空气页开始，跟着黄色按钮走。有了卡片再看[第一次使用](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/start.md)。
 
-翻了一下博世的资料，BME690 正好把这四样都做进去了。它有多大？**长宽各 3 mm，厚 0.93 mm**。[博世官网](https://www.bosch-sensortec.com/zh/products/environmental-sensors/gas-sensors)上写的是「全球最小的四合一空气质量传感器」。下面元件图里，沿着 TF 卡座往上数，麦克风底下那颗 U7 就是它。
+| 资料 | 对应内容 |
+| --- | --- |
+| [PCB1 与 ID62R](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/enclosure.md) | 外壳尺寸、屏幕开窗和后盖。仓库里的 GLB 用来转动预览，打印请用相应板号的原尺寸模型 |
+| [firmware](https://github.com/jasonBrom/BK7258-InkCard/tree/main/firmware) | BK7258 工程、构建脚本、分区表、诊断版与显示版的源码 |
+| [android](https://github.com/jasonBrom/BK7258-InkCard/tree/main/android) · [desktop](https://github.com/jasonBrom/BK7258-InkCard/tree/main/desktop) · [web](https://github.com/jasonBrom/BK7258-InkCard/tree/main/web) | 山岚随行、Windows 客户端、电脑副屏采样程序、网页管理台 |
+| [custom_components/inkcard](https://github.com/jasonBrom/BK7258-InkCard/tree/main/custom_components/inkcard) | Home Assistant 自定义集成，文末有安装步骤 |
+| [examples](https://github.com/jasonBrom/BK7258-InkCard/tree/main/examples) · [tools](https://github.com/jasonBrom/BK7258-InkCard/tree/main/tools) | 样书、两款小游戏、打包工具 |
+| [protocol](https://github.com/jasonBrom/BK7258-InkCard/tree/main/protocol) · [实板记录](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/validation.md) | 数据字段、文件格式、各版在电脑和实物上测过的内容 |
+
+## 为什么选 BME690
+
+原来的 BMP280 用来估海拔就够了。这回还想看室内温湿度和气体的变化。主板摊开，主控模组占一头，TF 卡座占一头，中间还得给屏幕排线让位置。能不能一颗就测齐？
+
+翻到博世的 BME690，长宽各 **3 mm**，厚 **0.93 mm**，[博世官网](https://www.bosch-sensortec.com/zh/products/environmental-sensors/gas-sensors)称它为「全球最小的四合一空气质量传感器」。温度、相对湿度、气压、气体电阻都从这里读，和六轴共用一组 I²C。气压有了，海拔计也就留下来了。
+
+间隔多久测一次呢？[博世规格页](https://www.bosch-sensortec.com/zh/products/environmental-sensors/gas-sensors/bme690)上有两档数据。超低功耗模式（ULP）隔 300 秒采一次，典型平均电流 50 µA。低功耗模式（LP）隔 3 秒采一次，典型平均电流 0.5 mA。
+
+开了窗，我想早点看见读数往哪儿走，所以[这版固件](https://github.com/jasonBrom/BK7258-InkCard/blob/main/firmware/project/ap/air.c)用的是 **3 秒** 这一档。那 0.5 mA 只算了传感器。主控、刷屏、读卡和联网上报还得另算。日常用电池，卡片会把刷屏和上报的间隔拉开。
 
 ![BME690 温湿度、气压与气阻，以及 BSEC 给出的空气质量指数和等效值，固件示例](assets/intro/bme690.jpg)
 
-我选它还有两个原因。
+### 屏幕上的 79 是怎么算出来的
 
-- **接线省事。** 气压、温度、相对湿度和气体电阻都从同一颗芯片读，和 QMI8658B 共用 P20、P21。上次做的海拔计也能留着，拿气压换算一下就行。
-- **可以留在电池上跑。** [BME690 的规格表](https://www.bosch-sensortec.com/zh/products/environmental-sensors/gas-sensors/bme690)里，低功耗模式下同时测气压、湿度、温度和空气质量，典型电流约 0.5 mA。这个数只算传感器。主控、屏幕、Wi-Fi 和 TF 卡还得另算，特别是开小智和刷屏的时候。
+以上图为例，温度 23.6 °C，湿度 51.0%，气压 1012.0 hPa。气体电阻的读数在屏幕最下面，是 128.4 kΩ。剩下几个数从哪儿来的？
 
-图里最大的 **79** 是博世 BSEC 算出来的室内空气质量指数 IAQ，范围 0～500，数值越低越好。旁边「校准 3/3」说的是算法的校准等级。下面的 **174 ppb** 是等效 TVOC，**824 ppm** 是估算的 eCO₂。它们不能拿去当独立 CO₂ 探头或某种气体的实测浓度。手上这块板子也测不了 PM2.5。
+| 这次显示 | 含义 |
+| --- | --- |
+| 79　良 | 博世 BSEC 给出的室内空气质量指数 IAQ。范围 0～500，越低越好。固件把 51～100 显示为「良」 |
+| 校准 3/3 | IAQ 的校准等级。刚上电时会有一段准备时间 |
+| 174 ppb | 等效 TVOC，和上面的 IAQ 是两项输出 |
+| 824 ppm | 估算的 eCO₂。要知道实际 CO₂ 浓度还得加独立探头 |
+| 10.4 m | 由气压和参考气压估算的海拔。天气变化时放在桌上也会变 |
+
+这块板上没有颗粒物传感器，没法量 PM2.5。想改首页的分档或读数，可以对着 [BSEC 输出](https://github.com/jasonBrom/BK7258-InkCard/blob/main/firmware/project/ap/air.c)和[分档表](https://github.com/jasonBrom/BK7258-InkCard/blob/main/firmware/project/ap/iaq_band.h)看。
 
 ## 主板和外壳
 
 ![前壳、4.26 英寸墨水屏、主板与电池、后盖与 NFC 线圈](assets/intro/assembly.jpg)
 
-屏幕竖放，主板和电池分占背面的上下两半。后盖上圆形的铜线圈是 NFC 天线。上边留了一道挂绳孔，拿在手里，右手拇指正好够到拨轮。
+挂绳孔朝上，屏幕背面上半截放主板，下半截放电池。后盖上那一圈铜线是 NFC 天线。右手拿着，拇指正好够到侧面的拨轮。
 
-样机用 **PCB1 和 ID62R 外壳**，合盖约 73.2 × 125 × 8.5 mm。首图和拆解图按装配模型渲染，表面模拟 PA12 尼龙，屏幕内容来自固件。[外壳尺寸与模型说明](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/enclosure.md)
+样机是 **PCB1 配 ID62R**，合盖约 **73.2 × 125 × 8.5 mm**。首图和拆解图按装配模型渲染，表面模拟 PA12 尼龙。屏幕画面取自固件。
 
-### 元件位置
+### 对着主板找元件
 
 ![PCB1 从背面看，左侧是 USB、排线座和拨轮，右侧是开关、天线座、麦克风、BME690 和 TF 卡座](assets/intro/board.jpg)
 
-对着主板看，挂绳孔朝上，USB 在左，卡座在右。卡座上方的 U7 是 BME690，再往上是麦克风。合盖时看一眼，两个开孔都要避开泡棉和胶带。
+上图从背面看，左边是 USB 和拨轮，右边是卡座。顺着卡座往上找，麦克风底下那颗小方块就是 U7。贴泡棉、粘胶带的时候把这两个孔都让出来。
 
-| 部件 | 样机用料 | 复刻时核对 |
+| 位号或部件 | 样机用料 | 复刻时核对 |
 | --- | --- | --- |
-| U1 主控 | LC-OPEN-BK7258-MOD | 8 MiB Flash、16 MiB PSRAM |
-| 墨水屏 | EPD0426A02，SSD1677 | 4.26 英寸，竖放 480 × 800，24 针排线 |
-| U7、U8 | BME690、QMI8658B | 前者测环境，后者是六轴传感器 |
-| SW3、CARD1 | SLLB510100、TF-106 | 拨轮行程和卡座开口要对上外壳 |
-| NFC | FM11NT082C，外接线圈 | 手机读写标签，蓝牙负责传文件 |
-| 电池 | 403759 | 模型按含封边约 60 × 37 × 4 mm 留位，量好手上那块的厚度和出线位置 |
+| U1 | LC-OPEN-BK7258-MOD | 8 MiB Flash，16 MiB PSRAM |
+| 墨水屏 | EPD0426A02，SSD1677 | 竖放 480 × 800，24 针排线。换屏还要看控制器和排线定义 |
+| U7、U8 | BME690、QMI8658B | 环境传感器和六轴共用 I²C |
+| SW3、CARD1 | SLLB510100、TF-106 | 试一下拨轮行程、卡座的开口和退卡位置 |
+| NFC | FM11NT082C | 外接线圈贴后盖 |
+| 电池 | 403759 | 模型按含封边约 60 × 37 × 4 mm 留位，先量实物厚度和出线位置 |
 
-### 合盖前看一眼排线
-
-整机最挤的地方在屏幕排线下面。按这版装配模型，排线折回后会盖住 H1 的八个孔，装上 C40 还会顶到排线。**PCB1 配 ID62R 时，模型里 C40 留空，H1 只留焊盘。** 换过板号或外壳，先按对应的原理图和选装表核对。
-
-先试合，拨轮要能上拨、下拨、按入和回弹，卡座要能退卡。如果后盖有缝，先找电池封边、线头或排线折弯处有没有顶住，别用螺丝硬压。[看后盖和开孔细节](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/assets/inkcard-detail.jpg)
-
-### 引脚和上电检查
+### 电路框图与引脚
 
 ![主控、传感器、墨水屏和存储的连接关系](assets/architecture.png)
 
-表里的 P 加数字表示 BK7258 的 GPIO 编号。核对走线时，模组焊盘号和卡座脚号要另查。
+这里的 P 加数字是 BK7258 的 GPIO 编号，查模组焊盘号、卡座脚号要看对应的图纸。[固件引脚表](https://github.com/jasonBrom/BK7258-InkCard/blob/main/firmware/project/ap/board_pins.h)
 
-| 部件 | 接到哪里 | 上电后先看什么 |
+| 外设 | GPIO | 先看哪一项 |
 | --- | --- | --- |
-| EPD0426A02、SSD1677 | SPI 与控制线 P2～P7，电源 P48 | 上电标志能否完整画出来，BUSY 是否结束 |
-| BME690、QMI8658B | I²C 共用 P20、P21，六轴中断 P22 | 温湿度、气压和六轴原始读数 |
-| TF 卡 | 时钟、命令、数据 P14～P16，电源 P8，检测 P49 | 能否列目录，能否连续追加日志 |
-| FM11NT082C | CSN 和 IRQ 用 P17、P18 | 手机能否读到刚写入的标签 |
-| 三向拨轮 | P23、P24、P25 | 上拨、下拨、短按和长按 |
-| USB 串口 | P10、P11 | 启动版本、传感器和屏幕日志 |
+| 墨水屏 | P2 时钟，P3 片选，P4 数据，P5 DC，P6 复位，P7 BUSY，P48 供电使能 | 显示版开机标志能否画完，BUSY 能否释放 |
+| BME690、QMI8658B | P20 SCL，P21 SDA，P22 六轴中断 | 温湿度、气压和六轴原始读数是否更新 |
+| TF 卡 | P14 CLK，P15 CMD，P16 D0，P8 供电使能，P49 检测 | 能否列目录，同一份日志能否连续追加 |
+| NFC | P17 CSN，P18 IRQ | 手机能否读到标签 |
+| 三向拨轮 | P23、P24、P25 | 上拨、下拨、按入后能否回弹 |
+| USB 串口 | P10 RX，P11 TX | 启动版本和传感器序号 |
 
-**能检测到插卡，为什么还报 TF 不可用？** 样机就遇到过一次。原卡在电脑上能读写，插回板子也有检测信号，读目录却一直超时。P49 只管检测，给卡上电的是 P8 控制的开关，空闲时 TF_3V3 可以是 0 V。后来动过板子，同一版固件又能连续写日志。遇到类似情况，先分开查卡座接触、访问时的供电和读写响应。
+## 复刻时先别急着合盖
 
-## 烧录和第一次开机
+屏幕排线折过来，刚好盖住 H1 的八个孔，旁边再焊一颗 C40，排线就会被顶起来。**这套 PCB1 和 ID62R 的装配模型里，H1 只留焊盘，C40 留空。** 换过板号、外壳或排线，先按自己的原理图和选装表核对。
 
-1. 对照[引脚表](https://github.com/jasonBrom/BK7258-InkCard/blob/main/firmware/project/ap/board_pins.h)检查板号。断电装好屏幕、天线和 TF 卡，确认排线方向和锁扣。
-2. 备份原固件，核对 Flash 分区。按[编译与烧录](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/firmware.md)先跑诊断版，从 USB 串口看按键、传感器和卡检测，再换显示版。
-3. 开机看标志和空气页。温湿度先出来、IAQ 还在等待时，可以先试拨轮。回到空气页，等两笔日志写完，再看文件有没有增长。
+先断电试合。上拨、下拨，往里按一下，看看能不能回弹。插一次卡，看看能不能退出来。后盖有缝，先找电池封边、线头和排线折弯处，别靠拧紧螺丝把它压平。[后盖和开孔细节](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/assets/inkcard-detail.jpg)
 
-## 开机后先试拨轮
+### 烧录和第一次开机
+
+我在 Ubuntu 24.04 下编译，SDK 用 Beken `release/v3.1.1.9`。完整的依赖、BSEC 版本和环境变量见[编译与烧录](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/firmware.md)。配好环境后，在仓库根目录执行下面这条命令。
+
+```bash
+bash firmware/build.sh both
+```
+
+1. 先确认板号、Flash 容量和分区，备份原机。断电装好排线和天线，核对排线方向与锁扣。
+2. 新焊的板子先用 `firmware/bin/diagnostic/all-app.bin`。串口设 **115200 8N1**，先看传感器、按键和 TF 卡检测。这一版不初始化墨水屏，屏上留着原来的画面很正常。
+3. 换 `firmware/bin/display/all-app.bin`，看日志里有没有 `DISPLAY`、`EPD=OK` 和连续更新的采样序号。核对写入范围和回读结果。`app_pack.rbl` 留给配套的升级器用，切勿当整机镜像写到地址 0。
+
+### 这块板的 TF 卡让我绕了个弯
+
+原卡插电脑能读能写，插回去也显示有卡，一读目录就超时。量到 `TF_3V3` 是 0 V，我还以为没给卡供电。后来把供电窗口单独拉长，空槽和带卡都能量到约 3.3 V。
+
+这里 P49 只接卡座的检测开关。真正给卡上电的是 P8 控制的 U10，访问结束就可以断电。后来按过卡座、动过板子，又重新接了 USB。同一版 4.0.13 读到了两份日志，过五分钟再读，两份都各多了一条。那次动了不止一个地方，没法就此断定是哪个焊点的问题。
+
+再碰到「TF 不可用」，我会先查检测开关，再看访问时有没有供电，最后看卡有没有回命令。先保留卡里的文件。[当时的对照记录](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/validation.md#4013-同一张卡在三个版本上的表现) · [用 USB 复核读卡](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/firmware.md#用-usb-复核读卡)
+
+## 拨轮操作
 
 ![从空气页向下依次是相框、小智助手、电子书和控制中心，图为固件画面](assets/intro/pages.jpg)
 
-只用到右边这一个三向拨轮。上拨、下拨翻页，往里按是中键。按一下进入，长按再松开返回。**在空气页按住约一秒松开**就到了控制中心。如果还没松手，按够两秒又会回到空气首页。我把功能和设置都放在控制中心里了。
+拨轮往里按是中键。想进设置，**在空气页向上短拨一下**，光标就停在齿轮上。视频里走了另一条路，按住中键约一秒松手，先到「功能」，再往下拨一下选「设置」。按满两秒就回空气页了。下面按默认拨轮方向写。
+
+| 从空气页出发 | 打开哪一页 | 中键短按 |
+| --- | --- | --- |
+| 停在首页 | 01 空气质量 | 看最近的趋势 |
+| 下拨一次 | 02 我的相框 | 看全屏照片 |
+| 下拨两次 | 03 小智助手 | 按键唤醒模式下开始提问 |
+| 下拨三次 | 04 电子书 | 单本直接读，多本先选书 |
+| 下拨四次或长按约一秒松开 | 05 控制中心 | 进「功能」 |
+| 向上短拨一次 | 05 控制中心 | 进「设置」 |
 
 ### 01 空气质量
 
-开机先看温度、湿度、气压。IAQ 那一栏有时还写着「待稳定」，先让它通电跑一会儿。之前试 4.1.3 的时候，开机第 386 秒去看，校准已经到了 3/3。那个时间是我去查的时间，每次开机要等多久还得看当时的状态。[这次实板记录](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/validation.md)
+**温湿度都有了，IAQ 怎么还在「待稳定」？** 先让卡片继续跑。上回测 4.1.3，我在开机第 386 秒去看，校准已经到了 3/3。那次只记下了查看时间。每次开机要等多久，跟环境和上次保存的状态都有关系。[这次的记录](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/validation.md)
 
-往里按一下，出来的是趋势图。**上下拨换指标，按一下刷新，长按返回。** 刚开机只看见一个点，按几次刷新也不见多，这里有三个时间容易弄混。
+**已经按了好几次刷新，趋势图怎么还是一个点？** 看看这三个时间就知道了。
 
-| 看哪里 | 多久更新一次 |
+| 看哪里 | 什么时候变 |
 | --- | --- |
-| 传感器 | 节能监测下仍按 3 秒的节拍采样 |
-| 墨水屏 | 数值变化够大时提前刷，放着没什么变化时少刷几次 |
-| 趋势图 | 每 5 分钟一个点，最多 288 个点。等 10 分钟就能比较前后三笔了 |
+| BME690 | 节能监测时每 3 秒采一次 |
+| 墨水屏 | 接 USB 时通常每 6 秒取一次新读数。电池上放着不动会拉长间隔，变化明显会提前刷 |
+| 趋势图 | 每 5 分钟记一笔。第一笔之后再过 10 分钟，正常能看到 3 个点。最多 288 个点 |
 
-图在内存里，重启后重新画。想留一晚的记录，装好 FAT32 格式的 TF 卡，让它保持「节能监测」。第二天把 `AIR2.CSV` 复制到电脑上看。选了「长时阅读」，监测会暂停。[看一条、三条和缺测时的画面](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/trends.md) · [电池与续航](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/power.md)
+我做了个四小时的例子，叫[《两个 79 之间》](https://jasonbrom.github.io/BK7258-InkCard/wheel/curves.html#1)。开头和结尾，卡片上都是 79。点一下「峰值」，中间到过 138。再点「缺测」，那一笔的 IAQ 和等效 TVOC 都缺了，温度却还记着 23.6 °C。只看睡前和起床那两眼，正好把这两件事都漏了。
+
+在卡片的趋势图上，上下拨换指标，中键短按刷新，长按返回。中间缺一段数据，折线会断开。[一条、三条和缺测时的画面](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/trends.md)
+
+图在内存里，重启后重新积累。想留一晚上的记录，先断电装好 FAT32 格式的 TF 卡，电池模式选「节能监测」。第二天读根目录的 `AIR2.CSV`。选「长时阅读」后，用电池在相框或电子书停留一段时间，监测和上报会暂停。[省电设置](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/power.md)
 
 ### 02 我的相框
 
-安卓手机选张照片发过来，卡片上短按中键看全屏。没插 TF 卡也可以临时投一张，重启就没了。想以后再改图片效果，传图时选可调的 BKG4 格式。
+安卓上选一张照片传过来，卡片短按中键看全屏。没装 TF 卡也能临时显示最近一张，重启就清掉了。以后还想换图片效果，传图时选保留灰度的 BKG4。
+
+「设置 → 显示设置 → 默认图片」同时管相框和书封。只想改相框，在全屏照片上向上长拨，进「相框样式 → 图片算法」。手里的 BKG4 各有预设就选「按文件」，想重新用默认值就选「跟随系统」。[照片格式与传输](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/frame.md)
 
 ### 03 小智助手
 
 ![小智小智，屋里空气怎么样，左侧是等待唤醒和正在听，右侧是几项常用设置](assets/intro/xiaozhi.jpg)
 
-先在卡片的「设置 → 连接设备 → Wi-Fi 配网」和安卓 App 的「Wi-Fi 配网」里连好路由器。第一次用若有绑定码，按屏幕提示完成绑定。回到空气页往下拨两次，看到上图左边的笑脸就可以喊 **「小智小智」** 了。
+**先把 Wi-Fi 配好。** 如果手机已经连上卡片，先在安卓 App 点「断开连接」，原来的配对留着。卡片进「设置 → 连接设备 → Wi-Fi 配网」，手机也点「Wi-Fi 配网」，扫描附近的卡片。
 
-等它张嘴，屏幕上出现「正在听」，再问 **「现在屋里的空气怎么样？」**
+配网还要核对一组六位数字。两边相同，先按卡片中键，手机显示「卡片已确认」再点「号码一致，继续」。填家里 2.4 GHz 网络的名称和密码，点「加密发送到卡片」。等卡片上写着「已连接 Wi-Fi」，再看它有没有拿到局域网地址。
 
-小智调用本机的环境工具时，回答下面还会列出它刚拿到的温度、湿度和 IAQ。找个刚开机、还没出 IAQ 的时候试试，这一格会留空。想看它是怎么把读数交给小智的，可以翻一下[这段代码](https://github.com/jasonBrom/BK7258-InkCard/blob/main/firmware/project/ap/xz_mcp.inc)。
+回到空气页，往下拨两次。头一次连上小智服务，如果屏幕上给了绑定码，按提示绑定。
 
-现场太吵喊不醒，可以把「设置 → 小智设置 → 唤醒方式」换成按键。要是晚上不想吵到人，关掉「语音播报」就只看文字。联网对话要有可用的小智服务。
+录视频时旁边有点吵，我把提问事先合成好，让小智读了一次屋里的空气数据。又接了个小喇叭，录了几秒它讲故事的声音。想自己试第一段，照下面这样问就行。
+
+1. 看到上图左边的笑脸，喊一声 **「小智小智」**。
+2. 等它张嘴，屏幕出现「正在听」，再问 **「现在屋里的空气怎么样？」**
+3. 小智调用[本机的环境工具](https://github.com/jasonBrom/BK7258-InkCard/blob/main/firmware/project/ap/xz_mcp.inc)时，回答下面会列出刚拿到的温度、湿度和 IAQ。看见「本机已发送」就能逐项核对。开机初期 IAQ 可能还是 `--`，先问温度也行。
+
+不想喊唤醒词，进「设置 → 小智设置」，把「唤醒方式」切到「按键」，回小智页短按中键再说话。关掉「语音播报」就只看文字。
 
 ### 04 电子书
 
-断电后取出 TF 卡，把[样书《雾线以北》](https://github.com/jasonBrom/BK7258-InkCard/blob/main/examples/reader/lighthouse.epub)放进根目录下的 `BOOKS`。安全弹出，装回去开机。空气页下拨三次，按中键进书架，上下选书，再按一下打开。无加密的 EPUB、MOBI、AZW3 都能读。
+关机，拔掉 USB，确认电池也不再给板子供电，再取出 TF 卡，把[样书《雾线以北》](https://github.com/jasonBrom/BK7258-InkCard/blob/main/examples/reader/lighthouse.epub)复制到根目录的 `BOOKS` 文件夹。安全弹出，装回卡，开机。空气页往下拨三次，按中键。只有一本就直接进正文，多本先上下拨选书，再按一下打开。
 
-看正文时，按两次中键就到了「字号与排版」。上拨缩小，下拨放大。**短拨调 2 px，长拨调 4 px**，从 20 到 36 px。再按中键调行间留白和左右边距。想看读到了哪段，按一下中键，上拨到「书籍信息」。[阅读器操作](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/reader.md)
+| 在正文页 | 操作 |
+| --- | --- |
+| 翻页 | 上拨上一页，下拨下一页 |
+| 调字号 | 短按两次中键，上拨缩小，下拨放大。20～36 px，短拨调 2 px，长拨调 4 px |
+| 改行距和页边距 | 在字号页按中键切到下一项。行间留白有 8、12、16 px，左右边距有 16、32、48 px。最后按中键应用 |
+| 查作者、页码和分段 | 按一下中键，上拨选「书籍信息」，按中键打开 |
+| 按章节跳转 | EPUB 有原书目录时可直接跨段。TXT 和 Markdown 可从正文识别章节 |
 
-**一张书封要刷几遍？**
+无加密的 EPUB、MOBI、AZW3 可以直接放原文件。「9 / 36 段」和「159 / 302 页」放在一起，怎么看？拿我手里这本书来说，全书拆成 36 段，我读到了第 9 段的第 159 页。这一段按现在的字号排了 302 页。底下的进度条也只算这一段。[各格式的读取方法](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/reader.md)
 
-480 × 800 的屏幕，一帧黑白图用 48,000 字节。固件在内存里保留上一次刷完的图，翻页时对着它找出变动的位置。等屏幕真的刷完，才把这份底图换掉。
+**封面上的旧字。** 480 × 800 的屏幕，一帧黑白图用 48,000 字节。固件记着上一次刷完的图，翻页时对着找出变化的地方。等这一次确实刷完，再把底图换掉。
 
-我平时翻书用局部刷新，封面用柔和黑白。「显示设置」里的图片算法同时管书架和相框，单张照片可以另选。留着上一页的字时，先试全刷。深度清屏会交替刷黑、刷白，各停三秒，共三轮。样机上的 16 灰仍可能留影，默认关闭。[同一张图的不同效果](https://jasonbrom.github.io/BK7258-InkCard/compare.html#thumb) · [刷新设置](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/display.md)
+我平时翻书用局部刷新，封面用柔和黑白。样机试过 16 灰，层次出来了，上一页的字有时也留在了图上。黑边后来修好了，图里的旧影还没完全解决，所以默认关着。遇到残影先试全局刷新。「显示设置」里还有深度清屏，黑、白各停 3 秒，交替三轮，另加刷屏本身的时间。[各种算法对比](https://jasonbrom.github.io/BK7258-InkCard/compare.html#thumb) · [驱动和清屏](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/display.md)
 
 ### 05 控制中心
 
-- **海拔计**　天气变了，坐在同一层楼也会发现高度变了。知道这里的实际海拔，可以连上山岚随行，进「设置 → 海拔基准」，填米数，点「按已知高度」。核对后 45 秒内在卡片上按中键确认。[校准方法](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/altitude.md)
-- **电脑副屏**　先用 Windows 和卡片配对一次，断开占用蓝牙的客户端。卡片进「功能 → 电脑副屏」，电脑运行 `InkMeter.exe`。差不多两秒发一组，能看 CPU、显卡、内存、磁盘读写和网速。[InkMeter 用法](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/pc-monitor.md)
-- **游戏**　[叠峰 1024](https://jasonbrom.github.io/BK7258-InkCard/1024.html#summit)用短拨控制上下，长拨控制左右，按中键撤一步。可以先在浏览器玩一局，想自己出题，文末有打包方法。
+「功能」和「设置」都在这里。刷新方式、静置清屏时间和默认图片在「显示设置」。拨轮方向、长按时长单独放在「按键设置」。这两页的选项改了就保存。
 
-## 手机和电脑怎么连
+- **海拔计**　知道当前位置的海拔，连上山岚随行，在「设置 → 海拔基准」填米数，点「按已知高度」。核对后 45 秒内在卡片上按中键确认。[气压换算和校准](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/altitude.md)
+- **电脑副屏**　先配对一次，断开占用蓝牙的 Windows 客户端。卡片选「功能 → 电脑副屏」，电脑运行 `InkMeter.exe`。默认 2 秒一组，看 CPU、显卡、内存、磁盘读写和网速。[温度和采样设置](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/pc-monitor.md)
+- **游戏**　[叠峰 1024](https://jasonbrom.github.io/BK7258-InkCard/1024.html#summit)。短拨管上下，往上长拨是左，往下长拨是右。中键撤一步。「3 步挑战」试一下左、上、上，看看左上角的两块 512 怎么合起来。
+
+## 手机与电脑配对
 
 ![从控制中心到可发现状态，最后用安卓搜索 InkCard](assets/intro/pairing.jpg)
 
-1. 在卡片上进「设置 → 连接设备」，第一行「蓝牙配对」会显示「可发现」。大约两分钟内都可以搜，超时在这一行按一下中键。
-2. 打开[山岚随行、Windows 客户端](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/clients.md)或[网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)。选「连接设备 → 蓝牙 → 搜索蓝牙设备」，点 **InkCard**。第一次连接要核对两端的六位数字，确认一致才在卡片上按中键。
-3. 等管理台读出固件版本和实机数据。网页上还写着「模拟预览」时，看到的是示例。电脑没有蓝牙，直接接 USB 数据线，用桌面版 Edge 或 Chrome 选 USB 和相应串口。传大书我也建议用数据线。
+1. 从空气页往上短拨一次，按一下中键，等设置页出来再按一次，进「设置 → 连接设备」。第一行「蓝牙配对」显示「可发现」，约两分钟内可以搜到卡片。超时就在这一行再按一下中键。
+2. 打开[山岚随行、Windows 客户端](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/clients.md)或[网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)。点「连接设备 → 蓝牙 → 搜索蓝牙设备」，选 InkCard。第一次连接，两边的**六位数字**相同才在卡片上按中键。
+3. 头一次配对成功，卡片自己回到空气页。管理台读出固件版本，再看实时数据。还写着「模拟预览」时，数字是示例。没蓝牙的台式机接 USB 数据线，桌面版 Edge 或 Chrome 选 USB 和相应串口。
+
+电脑端用 USB 传原书，一本最多 4 MiB。书再大些，直接用读卡器拷到 `BOOKS`，或在 Windows 客户端连 Wi-Fi，找「快传到书架」。
 
 ![实拍，左边手机和卡片都是 IAQ 177，右边正在用拨轮玩叠峰 1024](assets/intro/hands.jpg)
 
-看左图，手机上是 177，卡片上也是 177。下次嫌每回都搜蓝牙麻烦，可以把后盖上的线圈用起来。
+左图手机和卡片的 IAQ 都到了 **177**。右图在玩刚才那个 1024。这里是实拍，上面介绍 IAQ 的 79 用的是固件示例。
 
-在「功能 → NFC 标签 → 查看标签」核对原内容，确认能覆盖再选「写入碰一碰入口」。手机先移开，在卡片上按中键。以后卡片打开「连接设备」，安卓手机解锁，打开 NFC 和蓝牙，碰一下后盖就会走蓝牙连接流程。照片、书都走蓝牙，碰的那一下只负责打开入口。[安卓操作图解](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/clients.md#安卓碰一碰)
+### 安卓碰一碰
 
-换了手机想清空原来的授权，在「连接设备」选「忘记所有配对设备」。确认后所有客户端都要重新配对。家里的 Wi-Fi、HA 配对和 TF 卡上的书都保留。
+后盖上那圈铜线在这里用上了。先在「功能 → NFC 标签 → 查看标签」看看原内容，确认可以覆盖再选「写入碰一碰入口」。先移开手机，在卡片上按中键确认。已经写过就跳过这一步。
 
-## 接到家里的 Home Assistant
+卡片打开「连接设备」，安卓手机解锁，打开 NFC 和蓝牙，贴近后盖。碰一下只负责打开连接入口，传照片和书走蓝牙。[安卓操作图解](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/clients.md#安卓碰一碰)
 
-我想看半夜的记录，又不想让电脑为了收这几个数开一晚上。现在让卡片自己连路由器，定时把最新一笔发给 HA。**第一次要借电脑和 USB 数据线用一下**。
+换手机可以直接配新机。要是旧手机丢了，或者配对已满，再到「连接设备」选「忘记所有配对设备」。确认后，手机、电脑、网页都得重新配对。家里的 Wi-Fi、HA 配对和 TF 卡文件会保留。
+
+## 接入 Home Assistant
+
+想留几天的空气记录，插张 TF 卡就行。家里已经有 Home Assistant 的话，我更喜欢把读数直接发过去，在手机上看。配好以后，管理台可以关了，跑 Home Assistant 的那台机器要开着。
 
 ![Home Assistant 管理台回执和卡片 Wi-Fi 开关，地址和计数是示例](assets/intro/home.jpg)
 
-1. [下载自定义集成](https://jasonbrom.github.io/BK7258-InkCard/InkCard-Home-Assistant.zip)。先解压，把 `custom_components/inkcard` 整个目录放到 HA 配置目录下的 `custom_components` 里。以 `configuration.yaml` 那一层为起点，往下应该能找到 `custom_components/inkcard/manifest.json`。
-2. 重启 HA，刷新浏览器。进「设置 → 设备与服务 → 添加集成」，搜 **InkCard**，选 **Wi-Fi**。先把 **64 位配对码**复制下来，再点提交。这时出现的实体暂时会显示「不可用」。
-3. 让卡片连好家里的 Wi-Fi，用 USB 数据线接电脑。Windows 或网页管理台选 USB，打开「设备设置 → Home Assistant → 上报配对与状态」。填 HA 的局域网地址和刚才的配对码，点「写入卡片」。例如 `http://192.168.1.20:8123`，要换成你自己的地址。这里只支持可信局域网的 HTTP 和私有 IPv4 地址。
-4. **写完开关还是关的。** 在卡片上进「设置 → Home Assistant」，按中键打开「Wi-Fi 上报」，回到空气页，等温湿度出来。再到管理台点「读取状态」，看看回执有没有增加。
-5. 到 HA 里打开这台 InkCard，先看温湿度和 USB 供电状态。完整时有 **10 个数值实体、2 个二元实体**。可以把 IAQ 和校准等级放一起看。温湿度有了、IAQ 暂时没出，先看看卡片上这一项有没有数。
+第一次我建议用 USB 供电，等到第一笔温湿度报上去再拔线。上图里的配对地址、编号和计数都是示例。
 
-接 USB 时约每分钟一次，用电池的节能监测模式约每十分钟一次。配好以后可以关掉管理台。上报只发最新一笔，装集成以前留在 TF 卡上的数据还得自己读。[安装、版本和排查](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/home-assistant.md)
+1. [下载自定义集成](https://jasonbrom.github.io/BK7258-InkCard/InkCard-Home-Assistant.zip)，解压，把里面的 `custom_components/inkcard` 文件夹放到 HA 配置目录的 `custom_components` 下。从 `configuration.yaml` 那层往下找，应该能找到 `custom_components/inkcard/manifest.json`。
+2. 重启 HA，刷新浏览器。进「设置 → 设备与服务 → 添加集成」，搜 **InkCard**，选 **Wi-Fi**。先复制 **64 位配对码**，再点提交。这时实体暂时显示「不可用」。
+3. 先在安卓 App 断开管理连接，[给卡片配好家里的 2.4 GHz Wi-Fi](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/clients.md#让卡片连上路由器)，再用 USB 数据线接电脑。Windows 客户端或网页管理台选 USB，进「设备设置 → Home Assistant → 上报配对与状态」。把 HA 地址和配对码写入卡片。例如 `http://192.168.1.20:8123`，地址换成你家 HA 的。只在可信局域网里用，支持私有 IPv4 和 HTTP。
+4. **写完还有一步在卡片上。** 如果正做气味采集，先结束那次采集。进「设置 → Home Assistant」，按中键开启「Wi-Fi 上报」，再回空气页。管理台点「读取状态」，看回执次数有没有增加。
+5. 在 HA 里打开 InkCard，先把温度、湿度放上去。等 IAQ 有数以后，把 IAQ 和校准等级放在一起，回头查曲线时就知道那一段是不是还在校准。整套有 10 个数值实体和 2 个二元实体。
 
-## 留了几个地方给大家改
+我这块接 USB 测过连续两次上报，间隔约一分钟。电池选「节能监测」，固件把间隔放到约十分钟。每次只送最新一笔，TF 卡上昨晚的记录不会补传。最后一笔显示 USB 供电，超过 150 秒没更新，HA 会显示不可用。最后一笔是电池供电，这个时间是 22 分钟。[安装图解和排查](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/home-assistant.md)
+
+## 想自己改，可以从哪儿下手
+
+### 给空气记录多画一条线
 
 ![单文件空气曲线页，四小时为合成的示例数据，折线在缺测处断开](assets/intro/airlog.jpg)
 
-**自己画条曲线。** 打开[空气记录](https://jasonbrom.github.io/BK7258-InkCard/air-log.html)，把 TF 卡里的 `AIR2.CSV` 拖进去。没焊板子也能拿示例数据试。整页就[一个 HTML 文件](https://github.com/jasonBrom/BK7258-InkCard/blob/main/web/public/air-log.html)，保存到电脑，断网也能开。
+打开[空气记录](https://jasonbrom.github.io/BK7258-InkCard/air-log.html)，没板子也能试。点「看示例」，四小时一共 49 行。点一下曲线，下面能看到这一笔的校准等级。要是想看它是怎么从 0 变到 3 的，挨个点就费事了。
 
-拿 IAQ 举例，日志第 10 列写的是放大十倍的整数。读到 790 就画 79，读到 −1 就空着。再往右一列是校准等级。想把它也画出来，用文本编辑器搜 `const metrics`，在温度那一行的上方加一行，保存，刷新页面。
+把[这个网页的源文件](https://github.com/jasonBrom/BK7258-InkCard/blob/main/web/public/air-log.html)存成 `air-log.html`，搜 `const metrics`。在温度那一行上面插一行，注意最后的逗号。
 
 ```js
 ['IAQ 校准等级', '级', r => r[10], 0],
 ```
 
-**给游戏换个开局。** 下载项目源码，在 [summit.json](https://github.com/jasonBrom/BK7258-InkCard/blob/main/examples/summit/summit.json) 里改 `tiles`，四行四列，0 表示空格。电脑装好 Python 3.10 或更新版，在项目根目录运行下面这条命令，先确认输出文件名空着。
+保存后用浏览器打开，点「看示例」，切到「IAQ 校准等级」。这份示例专门在第 15、30、45 分钟各升一级。把自己的 `AIR2.CSV` 拖到网页上，看看你那张卡用了多久。
+
+数组从 0 开始数，`r[10]` 对应文件第 11 列。左边那一列 `r[9]` 才是 IAQ，日志放大了十倍。读到 790 就画 79，读到 −1 就让曲线断开。要是把 −1 当成 0 画，图上会多出一次空气突然变好的假象。[日志各列怎么读](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/trends.md)
+
+### 给 1024 出一道题
+
+[先在浏览器试一下最后三步](https://jasonbrom.github.io/BK7258-InkCard/1024.html#summit)。第二排有两个 128，左推合成 256。接下来只剩两步，怎么凑到 1024？
+
+想改开局，下载源码，打开 [summit.json](https://github.com/jasonBrom/BK7258-InkCard/blob/main/examples/summit/summit.json)，把第一关 `tiles` 里的 `[0, 2, 2, 0]` 改成 `[0, 4, 4, 0]`。装好 Python 3.10 或更新版，在项目根目录下找个没用过的文件名。这里用 `G02.IGP`。
 
 ```sh
 python tools/igp.py examples/summit/summit.json G02.IGP
+python tools/igp.py examples/summit/summit.json G02.IGP --check
 ```
 
-生成的文件 256 字节，支持 IGP2 的管理台可以把它装到空闲位置。卡片显示固件用 4.1.4 或更新版。进「功能 → 游戏」就能玩。[格式和示例](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/games.md)
+第一行生成 256 字节的游戏文件，第二行用源码重新打包，再逐字节核对。用支持 IGP2 的管理台装到空位，卡片的显示固件要在 4.1.4 或以上。进「功能 → 游戏」，打开第一关，看看那两个 2 有没有变成 4。[游戏格式和第二个例子](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/games.md)
 
-**直接改固件。** [空气采样](https://github.com/jasonBrom/BK7258-InkCard/blob/main/firmware/project/ap/air.c)、[墨水屏画面](https://github.com/jasonBrom/BK7258-InkCard/blob/main/firmware/project/ap/ui.c)、[拨轮事件](https://github.com/jasonBrom/BK7258-InkCard/blob/main/firmware/project/ap/controller.c)、[小智读取本机环境](https://github.com/jasonBrom/BK7258-InkCard/blob/main/firmware/project/ap/xz_mcp.inc)可以分开看。软件和硬件用同一份[引脚表](https://github.com/jasonBrom/BK7258-InkCard/blob/main/firmware/project/ap/board_pins.h)。
+### 再往里就要动固件了
 
-还有气味分类，采集、训练到换一份样品在实机上验证，我还没完整跑通。感兴趣可以看看[实验笔记](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/lab.md)和[博世官方采集教程](https://www.bosch-sensortec.com/software/bme/docs/process-steps/record-data.html)。正常看空气质量不用训练，板子也不能代替危险气体报警器。
+| 想改什么 | 从这里看 |
+| --- | --- |
+| 空气页放哪几个数 | [传感器和算法](https://github.com/jasonBrom/BK7258-InkCard/blob/main/firmware/project/ap/air.c) · [页面绘制](https://github.com/jasonBrom/BK7258-InkCard/blob/main/firmware/project/ap/ui.c) |
+| 短拨、长按分别做什么 | [拨轮事件](https://github.com/jasonBrom/BK7258-InkCard/blob/main/firmware/project/ap/controller.c) |
+| 小智能读到哪些本机数据 | [本机环境工具](https://github.com/jasonBrom/BK7258-InkCard/blob/main/firmware/project/ap/xz_mcp.inc) |
+| 自己写个上位机 | [通信协议](https://github.com/jasonBrom/BK7258-InkCard/blob/main/protocol/README.md) · [已有客户端](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/clients.md) |
+
+还有朋友可能想拿 BME690 分辨气味。我把采集入口留着了，采样、训练、换一批样品在实机上复测，这一圈还没完整跑通。愿意一起试的可以从[博世官方采集教程](https://www.bosch-sensortec.com/software/bme/docs/process-steps/record-data.html)和[实验笔记](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/lab.md)看起。日常看空气质量不用自己训练。涉及燃气泄漏等危险情况，请用专用报警器。
 
 ## 资料与源码
 
-[项目仓库](https://github.com/jasonBrom/BK7258-InkCard)　·　[客户端构建](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/clients.md)　·　[实板记录](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/validation.md)　·　[游戏模块开发](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/games.md)
+[项目仓库](https://github.com/jasonBrom/BK7258-InkCard) · [第一次使用](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/start.md) · [编译和烧录](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/firmware.md) · [实板记录](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/validation.md) · [客户端构建](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/clients.md#从源码构建)
 
 自写软件采用 MIT 许可。Beken SDK、Bosch BSEC、MiSans 字体等按各自许可获取和使用。
