@@ -3,14 +3,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { inflateSync } from 'node:zlib'
-import { project, measure, refine, csvText, locate } from './print_view.meter.mjs'
+import { project, measure, refine, csvText, locate, oldInk } from './print_view.meter.mjs'
 
 // Only the single, unfiltered grayscale IDAT written by render-frames.mjs.
-function frame(name) {
-  const buf = readFileSync(new URL('../docs/assets/print/426/'+name+'.png',import.meta.url))
+function frame(name,series='426') {
+  const buf = readFileSync(new URL('../docs/assets/print/'+series+'/'+name+'.png',import.meta.url))
   const w = 480, h = 800, depth = buf[24]
   assert.deepEqual([buf.readUInt32BE(16),buf.readUInt32BE(20),buf[25]],[w,h,0])
-  assert.ok(depth === 2 || depth === 4)
+  assert.ok(depth === 1 || depth === 2 || depth === 4)
   assert.equal(buf.toString('ascii',37,41),'IDAT')
   const rows = inflateSync(buf.subarray(41,41+buf.readUInt32BE(33)))
   const pitch = 1+w*depth/8, mask = (1<<depth)-1
@@ -226,4 +226,86 @@ test('four subpixel samples improve arc and line coverage at both polarities', t
     ', 2x2 '+four.toFixed(3)+', changed flats '+missed)
   assert.ok(edges > 9000 && four < 25 && four < .55*single)
   assert.ok(missed < .001*(2*216*216-edges))
+})
+
+test('chooser and both 16-level modes keep book art aligned and identical', () => {
+  const a=frame('shelf16_prompt','427'),b=frame('shelf16_clean','427')
+  const fast=frame('lighthouse16','427'),clean=frame('lighthouse16clean','427')
+  const rows=(im,lo,hi)=>im.data.subarray(480*4*lo,480*4*hi)
+  assert.deepEqual(rows(a,140,565),rows(b,140,565))
+  assert.notDeepEqual(rows(a,570,619),rows(b,570,619))
+  assert.deepEqual(rows(fast,140,565),rows(clean,140,565))
+  assert.notDeepEqual(rows(fast,740,791),rows(clean,740,791))
+})
+
+test('align old chooser lettering with the card ramp, distinguish polarity from row or column shading', t => {
+  const old=frame('gray16_prompt','427')
+  for(const name of ['levels4','levels16','levels_soft4']){
+    const result=oldInk(frame(name),old)
+    assert.equal(result.direction,0)
+    for(const side of [result.left,result.right]){
+      assert.ok(Math.abs(side.shift)<side.floor)
+      if(name==='levels16')assert.ok(Math.abs(side.shift)<.2)
+    }
+  }
+  const photo=(delta,dx=0,end=480)=>{
+    const a=frame('levels16')
+    for(let y=0;y<800;y++)for(let x=0;x<480;x++){
+      const i=4*(480*y+x)
+      const dark=x<end && x>=dx && !old.data[i-4*dx]
+      const v=32+.67*a.data[i]+.013*y+.012*x+(x%9===0?5:0)+(y%4===0?4:0)-(dark ? .67*delta : 0)
+      a.data.fill(Math.round(v),i,i+3)
+    }
+    return a
+  }
+  for(const delta of [0,1,-1,4,-5,14,-12]){
+    const result=oldInk(photo(delta),old)
+    assert.equal(result.direction,Math.abs(delta)<2?0:Math.sign(delta))
+    for(const side of [result.left,result.right])assert.ok(Math.abs(side.shift-delta)<.6)
+  }
+  assert.equal(oldInk(photo(20,8),old).direction,0)
+  assert.equal(oldInk(photo(20,0,240),old).direction,0)
+  const sample=photo(8)
+  const points=locate(sample)
+  assert.ok(points)
+  const result=oldInk(sample,old,points)
+  assert.equal(result.direction,1)
+  t.diagnostic('Injected 8/255, left '+result.left.shift.toFixed(2)+', right '+result.right.shift.toFixed(2))
+  assert.throws(()=>oldInk(sample,old,[[0,0],[225,0],[225,400],[0,400]]))
+  assert.throws(()=>oldInk(sample,frame('levels16')))
+  sample.data.fill(255)
+  assert.throws(()=>oldInk(sample,old))
+})
+
+test('old glyph check on an oblique camera frame under a light gradient', t => {
+  const previous=frame('gray16_prompt','427')
+  const src=frame('levels16')
+  const width=1040,height=1630
+  const data=new Uint8ClampedArray(width*height*4).fill(255)
+  const image={data,width,height}
+  for(const delta of [0,12,-12]){
+    let seed=728
+    for(let y=0;y<height;++y)for(let x=0;x<width;++x){
+      const u=(x-72.5)/1.85,v=(y-61.5)/1.85,k=1/(1-u/8100+v/12500)
+      const sx=Math.floor(u*k),sy=Math.floor(v*k)
+      const p=4*(sy*480+sx)
+      const light=sx<0||sx>=480||sy<0||sy>=800 ? 85 :
+        src.data[p]-(previous.data[p]===0?delta:0)
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0
+      const i=4*(y*width+x)
+      const value=30+light*(.48+.12*x/width+.14*y/height)+(seed>>>29)
+      data[i]=data[i+1]=data[i+2]=value
+    }
+    const marks=locate(image)
+    assert.ok(marks)
+    const ramp=measure(image,marks)
+    // The old text can overlap the black reference strip. In this
+    // fixture that hides three increments despite a monotone target.
+    assert.equal(ramp.rising,delta>0?12:15)
+    assert.equal(ramp.falling,0)
+    const {left,right,direction}=oldInk(image,previous,marks)
+    t.diagnostic('Camera projection '+delta+' / '+left.shift.toFixed(1)+' / '+right.shift.toFixed(1))
+    assert.equal(direction,Math.sign(delta))
+    for(const part of [left,right])assert.ok(Math.abs(part.shift-delta)<1.5)
+  }
 })

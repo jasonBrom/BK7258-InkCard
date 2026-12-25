@@ -12,7 +12,9 @@ static void jacket_view(int left,int top,unsigned w,unsigned h,const book_card_t
     jacket_source_t src={b->pixels,b->tone,b->width,b->height,w,h};
     if(gray_target && b->tone && gray_image(gray_target,fb,(unsigned)left,(unsigned)top,w,h,
             NULL,&src,s->cover_mode==COVER_SMOOTH,false))return;
-    bool solid=s->cover_mode==COVER_INK && b->tone;
+    /* The chooser must not place an old label or a dither pattern
+     * underneath the next still. Keep the dark shape registered. */
+    bool solid=(s->cover_mode==COVER_INK || s->view==GRAY_PROMPT) && b->tone;
     bool original=w==b->width && h==b->height && !solid;
     for(unsigned y=0;y<h;y++){
         const uint8_t *p=original?b->pixels+y*((w+7u)>>3):jacket_row(&scratch,&src,y,solid);
@@ -225,7 +227,7 @@ static void book_info_view(void)
                                            "上下切换 · 纯四灰","上下切换 · 平滑四灰"};
         hints(s->gray_fault?"灰阶暂不可用":
               (s->gc16_request || s->cover_mode>=COVER_PURE) && (!gray_target || !gray_target->painted)?
-              "本次黑白显示":s->gc16_request?"实验 16 灰":states[s->cover_mode],
+              "本次黑白显示":s->gc16_request?(s->gc16_clean?"16 灰 · 先清屏":"16 灰快显"):states[s->cover_mode],
               s->gray_fault || s->gc16_request?"中键阅读":"下长拨试 16 灰");
     }
     else hints("按下继续阅读","长按返回");

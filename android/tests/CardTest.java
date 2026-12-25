@@ -19,7 +19,57 @@ public final class CardTest {
         catch(IOException|GeneralSecurityException expected){}
     }
     static final Progress bar=(a,b)->{assert a>=0&&a<=b;};
+    static void trial16()throws Exception{
+        class Panel implements Card.Link{
+            byte[] state=packet(0,0,1);
+            int scans,writes;
+            boolean lost;
+            public byte[] exchange(byte[] q)throws Exception{
+                if(q[1]==0){scans++;return state.clone();}
+                assert u(q,1)==1&&u(q,2)==23&&u(q,3)==35;
+                writes++;
+                if(lost)throw new IOException("lost acknowledgement");
+                return packet(0,1,1);
+            }
+            public void close(){}
+        }
+        for(int view:new int[]{0,45,2,41,-1})for(boolean late:new boolean[]{false,true}){
+            boolean cover=view==0||view==45;
+            Panel panel=new Panel();
+            byte[] raw=panel.state;
+            put(raw,4,0x4001b);put(raw,60,80000);
+            raw[20]=1;raw[64]=(byte)(cover?3:1);raw[65]=(byte)Math.max(0,view);
+            raw[76]=2;raw[77]=3;raw[135]=(byte)(cover?67:3);
+            Card client=new Card(panel);
+            Air shown=client.preview16(new Air(raw.clone()),ms->{
+                int expected=panel.scans>1?6600:cover?2800:3300;
+                assert ms<=expected&&ms>expected-500;
+                if(!cover)raw[65]=2;
+                if(!late||panel.scans>1)raw[135]=(byte)(cover?0xf3:0x8f);
+            });
+            assert panel.scans==(late?3:2)&&panel.writes==1&&shown.fast16()&&shown.grayShown();
+        }
+        for(int index:new int[]{4,20,60,64,65,124,183,188,-1,-2,-3}){
+            Panel panel=new Panel();
+            byte[] raw=panel.state;
+            put(raw,4,index==-1?0x4001a:0x4001b);put(raw,60,80000);
+            raw[20]=1;raw[64]=3;raw[135]=67;
+            Air seen=new Air(raw.clone());Card client=new Card(panel);
+            if(index==-1){
+                assert !seen.fast16();
+                assert client.preview16(seen,ms->{assert ms>6000&&ms<=6600;raw[135]=(byte)0xf3;}).bookGray()==3;
+            }else{
+                panel.lost=index==-2;
+                block(()->client.preview16(seen,ms->{
+                    if(index>=0){raw[135]=(byte)0xf3;if(index==60)put(raw,60,0);else raw[index]=(byte)(index==20?0:raw[index]+1);}
+                }));
+            }
+            assert panel.writes==1&&panel.scans==(index==-2?1:index==-3?3:2);
+        }
+        System.out.println("PASS GC16 fast D0, delayed state, legacy, wrong subject, lost ACK, no replay");
+    }
     static void files(Path path)throws Exception{
+        trial16();
         require(Media.validate(GAME,Files.readAllBytes(path)).contains("6 关"),"game module");
         byte[] game=Files.readAllBytes(path);game[147]=7;put(game,4,crc(game,8,248));
         block(()->Media.validate(GAME,game));

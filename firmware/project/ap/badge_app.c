@@ -385,7 +385,7 @@ static void task(void *arg)
     /* Silent boot. Status LEDs are driven only by explicit operations. */
     if (!controls_start()) {BK_LOGE("ink","GPIO/input failed\r\n"); return;}
     sensors_start();
-    BK_LOGI("ink","INKCARD-BK7258 4.0.26 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
+    BK_LOGI("ink","INKCARD-BK7258 4.0.27 %s\r\n",BADGE_EPD_ENABLE ? "DISPLAY":"DIAGNOSTIC");
     energy_load(&app);
     energy_policy_t power={.used_at=rtos_get_time()};
     bool paper_idle=false;
@@ -1007,7 +1007,7 @@ static void task(void *arg)
                 render_wait.tried=false;
                 struct ink_gc16 *extra=ui_gc16_plane(low);
                 ok=display_power_ok(cable,app.mv) &&
-                    (extra?epd_present_gc16_poll(frame,low,extra,panel_idle):
+                    (extra?epd_present_gc16_poll(frame,low,extra,app.gc16_clean,panel_idle):
                      low?epd_present_gray_poll(frame,low,app.clean_request,panel_idle):
                          epd_present_poll(frame,mode,panel_idle));
                 if(low && !ok && !epd_gray_available()){
@@ -1057,7 +1057,7 @@ static void task(void *arg)
             }
             /* A request is consumed even on allocation, cable or BUSY failure.
              * Automatic repaints must never start a second temporal session. */
-            app.gc16_request=false;
+            app.gc16_request=app.gc16_clean=false;
             if(ok){
                 app.gray_shown=low!=NULL;
                 app.gc16_shown=ui_gc16_plane(low)?

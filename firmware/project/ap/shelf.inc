@@ -68,6 +68,23 @@ static void shelf_caption(const char *t,int y)
     text_box(x,y-13,first,24,centered,true,424);
     text_box(x,y+17,split,24,centered,true,424);
 }
+static void shelf_picture(const book_card_t *b)
+{
+    int w=b->pixels?(int)b->width:264,h=b->pixels?(int)b->height:396;
+    /* Use the same physical coordinates in both display modes. Leave room
+     * and the offset binding without drawing over any cover pixels. */
+    int x=(480-w)/2,y=353-h/2;
+    corners(24,140,430,425,12);
+    if(w<370){shelf_mark(32,213,280);crosshair(444,353);}
+    if(w<310){
+        for(int k=0;k<4;k++)box(440,186+k*8,9,4);
+        for(int i=0;i<18;i++)box(438,451+3*i,13,1+i%2);
+    }
+    hatch(x+5,y+h+2,w,6);
+    hatch(x+w+2,y+5,6,h+3);
+    box(x-2,y-2,w+4,h+4);white(x,y,w,h);
+    shelf_cover(x,y,b);
+}
 static void shelf(void)
 {
     const book_card_t *b=book_jacket(book_choice());
@@ -96,20 +113,7 @@ static void shelf(void)
     snprintf(caption,sizeof caption,"TF 卡  /  %s",book_list_kind(book_choice()));
     if(book_count()>1)snprintf(id,sizeof id,"%u / %u 本",book_choice()+1,book_count());
     eyebrow(115,caption,id);
-    int w=b->pixels?(int)b->width:264,h=b->pixels?(int)b->height:396;
-    /* Native cover starts on a byte boundary. Leave room for all edges
-     * and the offset binding without drawing over any cover pixels. */
-    int x=(480-w)/2,y=353-h/2;
-    corners(24,140,430,425,12);
-    if(w<370){shelf_mark(32,213,280);crosshair(444,353);}
-    if(w<310){
-        for(int k=0;k<4;k++)box(440,186+k*8,9,4);
-        for(int i=0;i<18;i++)box(438,451+3*i,13,1+i%2);
-    }
-    hatch(x+5,y+h+2,w,6);
-    hatch(x+w+2,y+5,6,h+3);
-    box(x-2,y-2,w+4,h+4);white(x,y,w,h);
-    shelf_cover(x,y,b);
+    shelf_picture(b);
     box(24,587,432,1);
     shelf_caption(b->title,630);
     /* A missing or unsupported jacket may require no further paint.
@@ -124,9 +128,10 @@ static void shelf(void)
     if(b->tone && !s->quick_pages){
         const char *effect=s->gray_fault?"灰阶暂不可用":
             (s->gc16_request || s->cover_mode>=COVER_PURE) && (!gray_target || !gray_target->painted)?"本次黑白显示":
-            s->gc16_request?"实验 16 灰 · 仅本次":
-            s->cover_mode==COVER_PURE?"纯四灰 · 下长拨切换":
-            s->cover_mode==COVER_SMOOTH?"平滑四灰 · 下长拨切换":"下长拨切换灰阶";
+            s->gc16_request?(s->gc16_clean?"16 灰 · 先清屏":"16 灰快显 · 仅本次"):
+            s->cover_mode==COVER_PURE?"纯四灰 · 下长拨选择":
+            s->cover_mode==COVER_SMOOTH?"平滑四灰 · 下长拨选择":
+            s->cover_mode==COVER_INK?"纯黑白 · 下长拨选择":"黑白 · 下长拨选灰阶";
         hints(book_count()>1?"中键选书":"中键阅读",effect);
     }else footer(book_count()>1?"选择书籍":actions[3]);
 }

@@ -103,7 +103,7 @@ export function parseSnapshot(a:Uint8Array) {
     bookCount:a[182],bookChoice:a[183],chapters:n(184),bookCRC:n(188),
     bookPage:n(112),bookPages:n(116),builtin:n(120),epoch:n(124),localHeight:s(128)/10,
     frameStyle:a[133],frameTone:a[134],canPrint:packed,
-    canGray,can16:canGray&&n(4)>=0x4001a,frameGray:canGray?fg:0,bookGray:canGray?bg:0,
+    canGray,can16:canGray&&n(4)>=0x4001a,fast16:canGray&&n(4)>=0x4001b,frameGray:canGray?fg:0,bookGray:canGray?bg:0,
     grayCover:canGray&&a[64]===3&&!!(a[135]&64),grayShown:canGray&&!!(a[135]&128),
     model:{state:a[132],id:n(136),label:str(a.subarray(144,176)),complete:a[176],votes:a[177],best:a[178],classes:a[179],error:a[180]},
     paused:!!(flags&64),running:!!(flags&128),online:!!(flags&256),direct:!!(flags&8192),checkHeight:!!(flags&512),
@@ -111,9 +111,17 @@ export function parseSnapshot(a:Uint8Array) {
   }
 }
 export type Air=ReturnType<typeof parseSnapshot>
+// A later D0 may belong to a different still even if it also reports 16 grays.
+function sameSubject(seen:Air,now:Air){
+  return now.can16&&now.usb&&now.firmware===seen.firmware&&now.page===seen.page&&
+    now.epoch===seen.epoch&&now.uptime>=seen.uptime&&
+    (now.page===1?(now.view===seen.view||now.view===2)&&now.photo===seen.photo&&
+      now.photo<now.photos&&now.frameStyle===seen.frameStyle&&now.frameTone===seen.frameTone:
+      now.grayCover&&now.view===seen.view&&now.bookChoice===seen.bookChoice&&now.bookCRC===seen.bookCRC)
+}
 export function trialReady(a:Air){
   return a.can16&&a.usb&&a.frameGray!==3&&a.bookGray!==3&&(
-    a.grayCover||(a.page===1&&[0,2,41].includes(a.view)&&a.photo>=2&&a.photo<a.photos))
+    (a.grayCover&&[0,45].includes(a.view))||(a.page===1&&[0,2,41].includes(a.view)&&a.photo>=2&&a.photo<a.photos))
 }
 export function parseIdle(a:Uint8Array){
   check(a.length===192&&a[4]===1&&a[5]<3&&a[6]<2&&a[7]<2&&a[44]<5&&a[45]<2,'卡片未返回有效的休眠统计')
@@ -293,15 +301,26 @@ export class Controller {
     return parseJacket(bytes,list,entry)
   }
   async action(n:number,i=0){await this.send(packet(1,n,i))}
-  async preview16(seen:Air){
-    // Revalidate the still the user saw at confirmation. Never retry D1.
-    const now=await this.air()
-    check(trialReady(seen)&&trialReady(now)&&now.page===seen.page&&now.view===seen.view&&
-      now.epoch===seen.epoch&&now.uptime>=seen.uptime&&
-      (now.page===1?now.photo===seen.photo&&now.frameStyle===seen.frameStyle:
-        now.bookChoice===seen.bookChoice&&now.bookCRC===seen.bookCRC),
-      '卡片的画面或供电已变化，请重新确认')
-    await this.action(23,0x23)
+  preview16(seen:Air,wait=delay){
+    // Keep consent, the one write and readback together. Never replay D1.
+    return this.ordered(async()=>{
+      const read=async()=>parseSnapshot(await this.checkFrame(packet(0)))
+      const now=await read()
+      check(trialReady(seen)&&trialReady(now)&&sameSubject(seen,now)&&now.view===seen.view,
+        '卡片的画面或供电已变化，请重新确认')
+      const started=performance.now()
+      await this.checkFrame(packet(1,23,0x23))
+      // 4.0.27 uses one power cycle. A full-bleed photo can still take
+      // longer than a cover. If the first D0 is early, read D0 once more.
+      const times=now.fast16?[now.page===1?3300:2800,6600]:[6600]
+      for(const ms of times){
+        await wait(Math.max(0,ms-(performance.now()-started)))
+        const last=await read()
+        check(sameSubject(now,last),'供电或画面已变，无法核对本次结果。请勿连续重试。')
+        if(last.grayShown&&(last.page===1?last.frameGray:last.bookGray)===3)return last
+      }
+      throw Error('未确认 16 灰显示。请检查原图是否保留灰阶，勿连续重试。')
+    })
   }
   async idleStats(){return parseIdle(await this.send(packet(17)))}
   async consent(kind:number,values:number[]=[]){

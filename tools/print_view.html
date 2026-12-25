@@ -76,6 +76,29 @@ footer .mono{white-space:nowrap}
 details{border-top:1px solid var(--rule);margin:16px 0 0}
 summary{cursor:pointer;font-weight:650;padding:13px 0 0}
 details[open]>summary{padding-bottom:6px}
+#guide{margin:0 0 18px;border:solid var(--rule);border-width:1px 0;background:#f8f9f5}
+#guide summary{padding:12px 16px;font-size:15px}
+#guide summary .mono{margin-left:14px;font-weight:400;color:var(--dim)}
+.primer,.history{display:flex;align-items:center;gap:24px}
+.primer{margin:6px 16px 18px}
+.primer p{margin:0 0 12px;font-size:14px;line-height:1.8;max-width:54em}
+#route{font-weight:650}
+.primer .caution{border-left:4px solid var(--sulfur);padding-left:12px;margin:0}
+.primer img,.history img{width:174px;height:auto;flex:none;border:1px solid var(--rule)}
+.history img{width:115px}
+#target #inspect{padding:7px 13px;background:var(--sulfur);border:0}
+#target #inkResult{font-size:15px;font-weight:650;color:var(--ink);margin-top:12px}
+#inkNumbers{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+@media(max-width:900px){
+ .history{align-items:flex-start;gap:12px}
+ .history img{width:94px}
+}
+@media(max-width:700px){
+ .primer{flex-direction:column;gap:14px;margin:0 14px 15px}
+ .primer img{width:150px}
+ .primer p{font-size:13px}
+}
+@media(max-width:394px){.history{flex-direction:column;align-items:center}}
 #measure{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:26px}
 #source[hidden]+#report{grid-column:1/-1;max-width:680px}
 #input{cursor:crosshair;display:block;max-width:100%;max-height:76vh;touch-action:manipulation;box-shadow:0 0 0 1px var(--rule);margin:5px auto 0}
@@ -133,7 +156,7 @@ th:first-child,td:first-child{text-align:left}
 <header><div class="wrap"><span class="brand" aria-hidden="true"></span><b>山岚</b><span class="word mono">INKCARD / DISPLAY</span><span class="mono right">480 × 800　1 / 2 / 4 BIT</span></div></header>
 <main>
 <div class="intro">
- <div><div class="mono kicker">DISPLAY STUDY　/　4.0.26</div><h1>墨水屏显示对照</h1></div>
+ <div><div class="mono kicker">DISPLAY STUDY　/　4.0.27</div><h1>墨水屏显示对照</h1></div>
  <div class="toolbar">
   <div id="side" class="controls" role="group" aria-label="选择左右样张"><button>并排</button><button>左图</button><button>右图</button></div>
   <div id="zoom" class="controls" role="group" aria-label="缩放"><button>适应</button><button>1×</button><button>2×</button><button>4×</button></div>
@@ -147,6 +170,18 @@ th:first-child,td:first-child{text-align:left}
 <p id="note" role="status"></p>
 <a id="book" download="雾线以北-灰阶测试.epub" hidden>下载灰阶样书　EPUB ↓</a>
 </div>
+<details id="guide" hidden>
+ <summary><span id="where">大封面怎么选</span><span class="mono">4.0.27</span></summary>
+ <div class="primer">
+  <img id="chooser" width="480" height="800" alt="卡片上的灰阶确认页">
+  <div>
+   <p id="route"></p>
+   <p><strong>16 灰快显</strong>　这张卡的一次书架测试，从驱动开始到结束用时 2.47 秒。上版的记录是 4.22 秒。满屏照片可省的传输较少。</p>
+   <p><strong>16 灰先清屏</strong>　上页还有字迹时再选。先用原厂波形全刷白屏一次，再画相同的 16 灰图，多等一次全刷。</p>
+   <p class="caution">两项都是非原厂实验波形，可能残影或损伤屏幕。保持 USB 供电，常温下单次试用。上下短拨选择，中键确认，长按中键取消。</p>
+  </div>
+ </div>
+</details>
 <section id="target" aria-label="实屏对照" hidden>
  <div class="download">
   <div><strong>480 × 800　灰阶测试卡</strong><p>在相册里导入 BIN，选满屏显示。拍照时保留四角的定位圆点。</p></div>
@@ -171,6 +206,20 @@ th:first-child,td:first-child{text-align:left}
      <svg id="curve" viewBox="0 0 336 200" role="img" aria-label="按目标灰阶从暗到亮排列的实测照片灰度"></svg>
      <div class="legend"><span>正排</span><span>倒排</span><span>目标</span></div>
      <p id="comment"></p>
+     <details id="ghost">
+      <summary>检查相框确认页的旧字残影</summary>
+      <p>适用于 4.0.27。在卡片相框里选满屏、原构图、100% 对比度，上一屏应是下图。按中键试显本张测试卡，停稳后拍一张。管理端直接试显、封面照片和其他构图不适用。</p>
+      <div class="history">
+       <img id="previous" width="480" height="800" alt="相框确认页，检查旧字只显示一次，不改变日常设置">
+       <div>
+        <p>只检查渐变带上原来写着「只显示一次，不改变日常设置」的位置。两项 16 灰都是非原厂波形，可能残影或伤屏，常温接 USB 单次试用。无需反复刷屏。</p>
+        <button id="inspect" type="button">核对旧笔画</button>
+       </div>
+      </div>
+      <p id="inkResult" role="status"></p>
+      <p id="inkNumbers" class="mono"></p>
+      <p class="explain">读数按本图黑白条换算到 0–255。正值表示旧笔画处较暗，负值表示较亮。两侧都超过各自门槛且同向才提示有相符的字形。错位、反光、照片过小和模糊会影响结果，不能据此判断屏幕寿命。</p>
+     </details>
      <details><summary>查看各档读数</summary>
       <table><thead><tr><th>目标</th><th>正排</th><th>倒排</th><th>相邻变化</th></tr></thead><tbody id="values"></tbody></table>
       <a id="csv" download="InkCard-tones.csv">下载读数 CSV ↓</a>
@@ -195,6 +244,12 @@ const files = data.pairs.map(pair=>pair.map(key=>data.frames[key]))
 document.getElementById('book').href='data:application/epub+zip;base64,'+data.book
 document.getElementById('bin').href='data:application/octet-stream;base64,'+data.target
 document.getElementById('meter').sampleFrames=files[3]
+document.getElementById('previous').src=data.choosers[2]
+const routes=[
+ ['大封面怎么选','书架大封面加载完后向下长拨，打开「封面显示」。上一版在这里长拨，只有四灰和黑白。选好后看封面右下角确认模式。'],
+ ['小封面怎么选','阅读时按中键，进入「书籍信息」。看到小封面后向下长拨，进入实验灰阶确认页。'],
+ ['相框怎么选','打开可调照片并停止轮播。全屏时向上长拨，选中「屏幕灰阶」，再向下长拨。直接按中键只切换日常的黑白与四灰。']
+]
 const options = [
  ['gc16','书架封面','雾线以北','看日轮、远山和标题。右图将渐变量化为 16 级，不再额外叠加网点。大块天空仍有色带，实际能分出几档要看实屏。','平滑四灰','实验 16 灰'],
  ['jacket16','缩小书封','书籍信息','书籍信息页把同一张封面缩到 172 × 260 像素。留意山顶的细线和标题的反白笔画，两边都从封面灰度重新采样。','平滑四灰','实验 16 灰'],
@@ -250,6 +305,15 @@ function render(changed) {
   active('groups',group)
   Array.from($('topics').children).forEach((btn,i)=>btn.hidden=Math.floor(i/6)!==group)
   active('topics',subject)
+  $('guide').hidden=subject>=routes.length
+  if(changed)$('guide').open=false
+  if(subject<routes.length){
+    const [where,route]=routes[subject]
+    $('where').textContent=where
+    $('route').textContent=route
+    $('chooser').src=data.choosers[subject]
+    $('chooser').alt=where+' · 固件确认页'
+  }
   $('target').hidden=subject!==3
   $('book').hidden=!['gc16','jacket16','gray','smooth','jacket','cover','thumb','ink','text'].includes(options[subject][0])
   active('side',side)

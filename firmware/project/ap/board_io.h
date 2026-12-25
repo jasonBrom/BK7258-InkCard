@@ -54,7 +54,7 @@ bool epd_gray_available(void);
 struct ink_gc16;
 /* Explicit, one-off stills on USB only. A completed request never
  * becomes a persistent display policy or an automatic slide show. */
-bool epd_present_gc16_poll(const uint8_t *high,const uint8_t *low,struct ink_gc16 *extra,epd_idle_fn poll);
+bool epd_present_gc16_poll(const uint8_t *high,const uint8_t *low,struct ink_gc16 *extra,bool clear_first,epd_idle_fn poll);
 bool epd_present_gray_poll(const uint8_t *high,const uint8_t *low,bool force,epd_idle_fn poll);
 uint32_t epd_service(uint32_t now,bool stop);
 /* UI task only. One short USB gallery/reader RAM stripe at most. */

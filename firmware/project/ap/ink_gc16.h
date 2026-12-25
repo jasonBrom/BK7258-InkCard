@@ -47,18 +47,25 @@ static inline void ink16_lut(uint8_t *out,unsigned pass)
         uint8_t *vs=out+10*i;
         vs[0]=ink16_light(pass<=2u?3u-i:i);
         if(pass==2){
-            vs[1]=0x48; /* VSH1, rest, VSL, rest */
-            vs[2]=0x40; /* return every pixel to black */
-            vs[3]=ink16_light(i);
+            /* Finish the complementary prefix before a common reference.
+             * Group the same six 16+1 strokes by polarity. A 16-tick
+             * reversal no longer cuts each trip to the same rail short.
+             * End on the original black reference before writing shade. */
+            vs[1]=0x40;
+            vs[2]=0x80;
+            vs[3]=0x40;
+            vs[4]=ink16_light(i);
         }
     }
     out[50]=out[51]=out[52]=(uint8_t)weight;
     out[53]=1;
     if(pass==2){
-        /* Three paired conditioning cycles, three equal black strokes. */
-        out[55]=out[57]=16;out[56]=out[58]=1;out[59]=2;
-        out[60]=21;out[61]=1;out[64]=2;
-        memcpy(out+65,out+50,5);
+        /* 48 dark, 48 light, 63 dark, independent of old and new pixels.
+         * Same count and individual pulse limits as the original version. */
+        out[55]=16;out[56]=1;out[59]=2;
+        memcpy(out+60,out+55,5);
+        out[65]=21;out[66]=1;out[69]=2;
+        memcpy(out+70,out+50,5);
     }
     /* 480 scanned gates. Never mix timing codes inside matched pairs. */
     memset(out+100,0x88,5);
@@ -72,13 +79,21 @@ static inline void ink16_mask(ink_gc16_t *g,const uint8_t *a,const uint8_t *b,un
 {
     uint16_t codes=0;
     for(unsigned k=0;k<16;k++)if(ink16_exposure[k]&(1u<<bit))codes|=(uint16_t)(1u<<k);
+    unsigned i0=codes&15u,i1=(codes>>4)&15u,i2=(codes>>8)&15u,i3=codes>>12;
     for(unsigned j=0;j<GC16_BYTES;j+=4){
-        uint32_t x,y,z,w,r=0;
+        uint32_t x,y,z,w,r;
         memcpy(&x,a+j,4);memcpy(&y,b+j,4);
         memcpy(&z,g->fine[0]+j,4);memcpy(&w,g->fine[1]+j,4);
-        const uint32_t hi[]={~x&~y,~x&y,x&~y,x&y};
-        const uint32_t lo[]={~z&~w,~z&w,z&~w,z&w};
-        for(unsigned k=0;k<16;k++)if(codes&(1u<<k))r|=hi[k>>2]&lo[k&3];
+        /* A four-bit subset of the fine codes is a Boolean function of
+         * z and w. Pick the four functions once per 32 pixels instead of
+         * testing all 16 shade indices for each word. For ink and paper
+         * every bit in the exposure agrees with the source. */
+        if(x==y && x==z && x==w)r=x;
+        else{
+            const uint32_t fn[]={0,~z&~w,~z&w,~z,z&~w,~w,z^w,~(z&w),
+                                 z&w,~(z^w),w,~z|w,z,z|~w,z|w,UINT32_MAX};
+            r=(~x&((~y&fn[i0])|(y&fn[i1])))|(x&((~y&fn[i2])|(y&fn[i3])));
+        }
         memcpy(g->mask+j,&r,4);
     }
 }

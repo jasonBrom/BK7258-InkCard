@@ -87,6 +87,7 @@ static void leave(model_t *m)
     if(m->view==TAG || m->view==TAG_DETAIL || m->view==TAG_WRITE || m->view==TAG_RESULT)
         memset(&m->tag,0,sizeof m->tag);
     m->tag_from_index=m->pair_from_tag=m->speed_from_options=m->book_speed_cover=false;
+    m->gc16_shelf=m->gc16_clean=false;
     m->hp_pending=false;
     if(inference_active())inference_stop(&m->hp,AI_CANCEL);
     if (m->page==BOOK_PAGE && m->view!=ROOT) book_close();
@@ -152,7 +153,8 @@ static void back(model_t *m)
         m->focus=3u+!!book_sections()+!!book_links();m->view=BOOK_MENU;break;
     case BOOK_CONTENTS: m->view=BOOK_MENU;m->focus=3u+!!book_links();break;
     case GRAY_PROMPT:
-        m->view=m->page==CARD_PAGE?FRAME_OPTIONS:BOOK_INFO;
+        m->view=m->page==CARD_PAGE?FRAME_OPTIONS:m->gc16_shelf?ROOT:BOOK_INFO;
+        m->gc16_shelf=false;
         m->focus=m->page==CARD_PAGE?2:0;
         break;
     case SPEED_PROMPT:
@@ -299,14 +301,14 @@ bool app_trial_status(model_t *m)
 {
     if(m->view!=SPEED_PROMPT && m->view!=GRAY_PROMPT)return false;
     const char *msg=m->view==GRAY_PROMPT?
-        ((m->status&1u)?NULL:"请先接通 USB 供电"):trial_problem(m);
+        ((m->status&1u) || m->focus>=GOPT_SMOOTH?NULL:"请先接通 USB 供电"):trial_problem(m);
     if(m->note==msg)return false;
     m->note=msg;
     return true;
 }
 void app_input(model_t *m,button_t key,bool can_confirm)
 {
-    m->gc16_request=false;
+    m->gc16_request=m->gc16_clean=false;
     m->note=NULL;
     if(key==KEY_HOME){
         if(m->via_direct || m->view==DIRECT_OPTIONS){m->direct_begin=false;m->direct_end=true;}
@@ -383,21 +385,45 @@ void app_input(model_t *m,button_t key,bool can_confirm)
         return;
     }
     if(m->view==GRAY_PROMPT){
-        if(key==KEY_OK && can_confirm && !m->gray_fault && !m->music && (m->status&1u)){
-            if(m->page==CARD_PAGE && m->photo>=2){
-                m->view=ALBUM;m->auto_photo=false;
-            }else if(m->page==BOOK_PAGE && book_card()->tone)m->view=BOOK_INFO;
-            else {back(m);return;}
-            m->focus=0;m->gc16_request=true;
+        /* A monochrome selector: moving the pointer never starts a gray
+         * waveform. Only the choice that was on glass can be confirmed. */
+        unsigned count=m->gc16_shelf?GOPT_COUNT:GOPT_SMOOTH;
+        if(key==KEY_PREV || key==KEY_NEXT){
+            m->focus=cycle(m->focus,key==KEY_PREV?-1:1,count);
+            app_trial_status(m);
+            return;
         }
+        if(key!=KEY_OK || !can_confirm || m->gray_fault || m->music || m->focus>=count){
+            app_trial_status(m);return;
+        }
+        bool once=m->focus<GOPT_SMOOTH;
+        if(once && !(m->status&1u)){app_trial_status(m);return;}
+        if(m->page==CARD_PAGE && m->photo>=2){
+            m->view=ALBUM;m->auto_photo=false;
+        }else if(m->page==BOOK_PAGE){
+            const book_card_t *b=m->gc16_shelf?book_jacket(book_choice()):NULL;
+            if(!(b?b:book_card())->tone){back(m);return;}
+            m->view=m->gc16_shelf?ROOT:BOOK_INFO;
+            if(!once){
+                static const uint8_t modes[]={COVER_SMOOTH,COVER_PURE,COVER_SOFT,COVER_INK};
+                m->cover_mode=modes[m->focus-GOPT_SMOOTH];
+            }
+        }else {back(m);return;}
+        m->gc16_request=once;m->gc16_clean=m->focus==GOPT_CLEAN;
+        m->gc16_shelf=false;m->focus=0;
         return;
     }
-    if(key==KEY_AUTO && !m->gray_fault && !m->music &&
-       ((m->page==BOOK_PAGE && m->view==BOOK_INFO && book_card()->tone) ||
-        (m->page==CARD_PAGE && m->view==FRAME_OPTIONS && m->focus==2 && m->photo>=2))){
-        m->quick_pages=0;m->view=GRAY_PROMPT;
-        app_trial_status(m);
-        return;
+    if(key==KEY_AUTO && !m->gray_fault && !m->music){
+        bool shelf=m->page==BOOK_PAGE && m->view==ROOT;
+        const book_card_t *b=shelf?book_jacket(book_choice()):NULL;
+        if((m->page==BOOK_PAGE && (shelf || m->view==BOOK_INFO) && (b?b:book_card())->tone) ||
+           (m->page==CARD_PAGE && m->view==FRAME_OPTIONS && m->focus==2 && m->photo>=2)){
+            m->gc16_shelf=shelf;
+            m->focus=shelf && !(m->status&1u)?GOPT_SMOOTH:GOPT_FAST;
+            m->quick_pages=0;m->view=GRAY_PROMPT;
+            app_trial_status(m);
+            return;
+        }
     }
     if(m->view==SPEED_PROMPT){
         if(key==KEY_PREV || key==KEY_NEXT){
@@ -434,16 +460,6 @@ void app_input(model_t *m,button_t key,bool can_confirm)
     }
     if(m->view==TRIM_LIST || m->view==TRIM_EDIT || m->view==TRIM_COMPARE || m->view==TRIM_CONFIRM){
         trim_input(m,key,can_confirm);return;
-    }
-    if(m->page==BOOK_PAGE && m->view==ROOT && key==KEY_AUTO){
-        const book_card_t *b=book_jacket(book_choice());
-        if(!b)b=book_card();
-        if(b->tone && !m->gray_fault){
-            m->quick_pages=0;
-            m->cover_mode=m->cover_mode==COVER_SMOOTH?COVER_PURE:
-                m->cover_mode==COVER_PURE?COVER_SOFT:COVER_SMOOTH;
-        }
-        return;
     }
     if(m->page==ENV_PAGE && m->view==ROOT && key==KEY_AUTO){
         m->quick_pages=0;m->clean_request=true;return;

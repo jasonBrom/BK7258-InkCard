@@ -172,6 +172,7 @@ test('four source samples, transparent white, odd output width and no early cont
 
 test('the 16-level one-shot checks source, USB and version, never resends a lost write',async()=>{
   const raw=simulated(1)
+  put(raw,4,0x4001a)
   raw[64]=1;raw[65]=2;raw[76]=2;raw[77]=3;raw[135]=3
   let commands=0,lose=false
   const dev=new Controller({name:'local test',close:async()=>{},async exchange(q){
@@ -190,7 +191,11 @@ test('the 16-level one-shot checks source, USB and version, never resends a lost
     raw[i]=original
   }
   assert.equal(commands,0)
-  await dev.preview16(still)
+  const legacy=await dev.preview16(still,async ms=>{
+    assert.ok(ms>6000&&ms<=6600);raw[135]=0x8f
+  })
+  assert.equal(legacy.frameGray,3)
+  raw[135]=3
   assert.equal(commands,1)
   lose=true
   await assert.rejects(dev.preview16(still),ShortUsbFrame)
@@ -206,4 +211,39 @@ test('the 16-level one-shot checks source, USB and version, never resends a lost
   assert.equal(parseSnapshot(raw).bookGray,3)
   put(raw,4,0x40019)
   assert.equal(parseSnapshot(raw).canGray,false)
+})
+
+test('fast still returns on confirmed D0, permits one late read and never repeats D1',async()=>{
+  const trial=async(page:number,view:number,late:boolean,edit?:(r:Uint8Array)=>void)=>{
+    const raw=simulated(1),photo=page===1
+    put(raw,4,0x4001b);put(raw,60,50000)
+    raw[64]=page;raw[65]=view;raw[76]=2;raw[77]=3;raw[135]=photo?3:0x43
+    const route:number[]=[],times:number[]=[]
+    const dev=new Controller({name:'test',close:async()=>{},async exchange(q){
+      route.push(q[1])
+      if(q[1]===0)return raw.slice()
+      assert.deepEqual(Array.from(q.slice(0,4)),[68,1,23,35])
+      const ok=q.slice();ok[1]=0;ok[2]=1;ok[3]=1;return ok
+    }})
+    const done=dev.preview16(parseSnapshot(raw),async ms=>{
+      times.push(ms)
+      if(photo)raw[65]=2
+      if(!late||times.length>1)raw[135]=photo?0x8f:0xf3
+      edit?.(raw)
+    })
+    if(edit||view===47)await assert.rejects(done)
+    else assert.equal((await done).grayShown,true)
+    if(view===47){assert.deepEqual(route,[0]);return}
+    assert.deepEqual(route,late?[0,1,0,0]:[0,1,0])
+    const expected=photo?3300:2800
+    assert.ok(times[0]<=expected&&times[0]>expected-500)
+    if(late)assert.ok(times[1]>6000&&times[1]<=6600)
+  }
+  for(const [page,view] of [[1,0],[1,41],[1,2],[3,0],[3,45]]){
+    await trial(page,view,false)
+    await trial(page,view,true)
+  }
+  for(const offset of [4,20,60,64,65,124,183,188])await trial(3,0,false,q=>{q[offset]=offset===60||offset===20?0:q[offset]+1})
+  for(const offset of [76,133,134])await trial(1,2,false,q=>{q[offset]++})
+  await trial(3,47,false)
 })

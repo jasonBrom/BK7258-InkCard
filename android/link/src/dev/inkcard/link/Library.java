@@ -590,22 +590,15 @@ final class Library {
             Air seen=a.state;
             if(!a.needDevice()||!seen.trialReady())return;
             Card card=a.device;
-            a.confirm("仅预览一次 16 灰",
-                (book?"当前封面":"当前照片")+"将使用实验波形多次全刷，可能产生残影或损伤屏幕。请在常温下保持 USB 供电，等画面稳定后再操作。不会改变日常设置。",
+            a.confirm(seen.fast16()?"仅试一次 16 灰快显":"仅预览一次 16 灰",
+                (book?"当前封面":"当前照片")+"将使用实验波形多次全刷，可能产生残影或损伤屏幕。请在常温下保持 USB 供电，等画面稳定后再操作。不会改变日常设置。"+
+                    (seen.fast16()?"如需先清屏，请改在卡片上选择。":""),
                 "接受风险并预览",()->{
                     if(!a.front||a.busy||a.device!=card||!a.needDevice())return;
-                    a.run("正在显示 16 灰，请保持 USB 供电",()->{
-                        long start=android.os.SystemClock.elapsedRealtime();
-                        card.preview16(seen);
-                        long wait=6600-(android.os.SystemClock.elapsedRealtime()-start);
-                        if(wait>0)Thread.sleep(wait);
-                        return card.air();
-                    },last->{
+                    a.run("正在显示 16 灰，请保持 USB 供电",()->card.preview16(seen,Thread::sleep),last->{
                         if(a.device!=card)return;
                         a.sample(last,System.currentTimeMillis());a.refreshView.run();a.updateHeader();
-                        if(last.grayShown()&&(book?last.bookGray():last.frameGray())==3)
-                            a.tell("卡片已完成一次 16 灰刷新");
-                        else a.alert("未确认 16 灰显示","请确认原图保留了灰阶，勿连续重试。");
+                        a.tell(last.fast16()?"卡片已完成 16 灰快显":"卡片已完成一次 16 灰刷新");
                     });
                 });
         });

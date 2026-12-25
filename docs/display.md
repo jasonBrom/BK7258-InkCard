@@ -17,11 +17,25 @@
 这张书封的天空很适合看层次，山脊能看出边缘，底部小字可以看笔画有没有糊在一起。两张都是固件输出的点阵。这里把各档画成等距的数字灰，不能替代实拍。
 
 <p>
-<img src="assets/print/425/lighthouse_soft4.png" width="248" alt="平滑四灰书封，灰度之间有细小的点">
-<img src="assets/print/426/lighthouse16.png" width="248" alt="十六灰书封，同一灰度整片输出">
+<img src="assets/print/427/lighthouse_soft4.png" width="248" alt="平滑四灰书封，灰度之间有细小的点">
+<img src="assets/print/427/lighthouse16.png" width="248" alt="十六灰书封，同一灰度整片输出">
 </p>
 
 [放大书封](https://jasonbrom.github.io/BK7258-InkCard/compare.html#gc16) · [比较一条圆弧的采样](https://jasonbrom.github.io/BK7258-InkCard/compare.html#ssaa) · [在卡片上试一次](frame.md#试一次-16-灰) · [一次实际刷新有多久](validation.md)
+
+### 快显省下的是哪段时间
+
+4.0.27 在[封面显示](reader.md#看封面时卡片做了什么)中提供「16 灰快显」和「16 灰先清屏」。两者都只试当前一幅。请留在常温环境、保持 USB 连接。**这是非原厂波形，有残影和损伤屏幕的风险。** 日常看图优先用纯四灰或平滑四灰。
+
+- **少传重复的黑白像素**　首轮在两片显示 RAM 各写 48,000 字节。后四轮，纯黑的六位时长全为 0，纯白全为 1，无论两片 RAM 是否交换，都无需再写这些位置。驱动把中间灰所在区域归到最多六个矩形，每轮重写矩形内的两个位面。矩形只缩短 SPI 传输，屏幕仍然全幅驱动五轮。铺满屏幕的照片可能一字节也省不下来。
+- **五轮共用一次上电**　旧版每轮都把升压和关闭放在一起。新版先发一次 `C0h`，五次显示依次请求 `04h`，最后 `03h` 关电。每次激活仍要等 BUSY 拉高、释放并停稳。`04h` 指 [SSD1677 手册](https://files.waveshare.com/upload/2/2a/SSD1677_1.0.pdf#page=28) 中寄存器 `22h` 的数据位组合。单独用这一位取自[社区的解释](https://github.com/open-x4-epaper/community-sdk/blob/main/libs/display/EInkDisplay/doc/SSD1677_GUIDE.md)，手册没有把这套五轮序列列为推荐波形。原厂四灰保留原来的 `C0h`、`C7h`。
+- **给旧字一个单独的处理选项**　第三轮先集中三段向黑、三段向白的调理，再回到共同的黑基准写目标灰度。每个短脉冲的宽度、总计数和电压设置保持不变。这里参考了[黑基准驱动研究](https://www.frontiersin.org/journals/physics/articles/10.3389/fphy.2021.723106/full)和[粒子激活实验](https://pmc.ncbi.nlm.nih.gov/articles/PMC7281290/)，论文使用的面板和参数都不能直接套用。如果画面停稳后还看得清上页字形，再考虑「先清屏」。这会在加载自定义波形前让原厂 `F7h` 完整刷白一次。它不改变封面图像，也不会影响以后每一页的速度。
+
+调试串口的 `EP16IO` 依次给出起始时刻、是否先清屏、准备时间（含可选的刷白）、窗口数、后四轮每个位面的数据字节数。成功完成时，五轮图像数据共 `96,000 + 8 × 最后一项` 字节，另计指令、查找表和可选的白屏数据。`EP16PASS` 的五个耗时之和是激活时间。`EP16` 的总用时另含准备、传输、开关电等，详见[实测记录](validation.md)。
+
+### 静置时间
+
+[关于像素停留时间的说明](https://patents.google.com/patent/EP3420553A1/en)提到，像素回到白色后的反射率会受先前保持黑色的时长影响。屏幕在空气页每隔几秒更新数字，也可能有很久没变的字和边框。这和显示控制器一直在通电是两回事。[本屏规格书第 11 节](https://admin.osptek.com/uploads/EPD_0426_A02_f14fa2c9ce.pdf#page=12)建议每天更新，没有给出这块板上 16 灰的停留时间阈值。静置过夜本身不足以判定屏幕损坏或解释所有残影。
 
 ### 三个四进制数位
 

@@ -135,6 +135,7 @@ static unsigned action(model_t *m,const uint8_t *q,bool *redraw)
                 const book_card_t *b=m->view==ROOT?book_jacket(book_choice()):NULL;
                 if(!(b?b:book_card())->tone)return C_MISSING;
             }else return C_INPUT;
+            m->gc16_clean=false;
             m->gc16_request=true;
             break;
         }

@@ -15,15 +15,15 @@ from folio import write as write_book
 
 FILES = TOOLS.parent / "docs" / "assets" / "print"
 FRAMES = (
-    ("425/lighthouse_soft4", "426/lighthouse16"),
-    ("425/info_soft4", "426/info16"),
+    ("427/lighthouse_soft4", "427/lighthouse16"),
+    ("427/info_soft4", "427/info16"),
     ("425/print_soft4", "426/print16"),
     ("426/levels4", "426/levels16"),
     ("426/levels_soft4", "426/levels16"),
     ("426/center16", "426/levels16"),
-    ("425/lighthouse", "425/lighthouse_pure4"),
-    ("425/lighthouse_pure4", "425/lighthouse_soft4"),
-    ("423/lighthouse_info", "425/info_soft4"),
+    ("427/lighthouse", "427/lighthouse_pure4"),
+    ("427/lighthouse_pure4", "427/lighthouse_soft4"),
+    ("427/lighthouse_info", "427/info_soft4"),
     ("423/print", "425/print_soft4"),
     ("425/print_pure4", "425/print_soft4"),
     ("../screens/08album", "425/relay_aa"),
@@ -60,6 +60,8 @@ def main() -> None:
         'frames': [image(p) for p in names],
         'pairs': [[names.index(p) for p in pair] for pair in FRAMES],
         'target': base64.b64encode(make_card()).decode('ascii'),
+        'choosers': [image('427/'+name) for name in
+                     ('shelf16_prompt', 'info16_prompt', 'gray16_prompt')],
     }
     content = template
     for marker, body in (

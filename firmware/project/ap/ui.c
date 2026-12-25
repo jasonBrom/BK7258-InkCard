@@ -814,7 +814,7 @@ static void connection(void)
         row(433,"TF 卡",!(s->status&8)?"未插卡":card_no_reply()?"卡未响应":s->tf==0?"日志正常":s->tf<0?"待写入":"写入异常");
         row(509,"小智助手",s->bridge?"语音桥":"官网直连");
         row(585,s->player_ip[0]?"点歌地址":"无线网络",s->player_ip[0]?s->player_ip:wifi_name());
-        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.26",24,true);
+        pair_text(28,452,682,"本软件使用 MiSans 字体",24,"v4.0.27",24,true);
         hints("按下查看六轴","下拨测麦克风");
     } else if(s->view==MIC_CHECK){
         const mic_meter_t *m=&s->meter;
@@ -850,6 +850,47 @@ static void connection(void)
 #include "boot.inc"
 #include "pc_view.inc"
 
+/* The chooser is drawn in monochrome. Reserve the complete destination
+ * of each book jacket, including its offset binding. A moved pointer
+ * therefore never leaves menu text behind the book artwork. */
+static void gray_chooser(void)
+{
+    static const char *const names[]={"16 灰快显","16 灰先清屏","平滑四灰","纯四灰","柔和黑白","纯黑白"};
+    bool once=s->focus<GOPT_SMOOTH;
+    bool book=s->page==BOOK_PAGE;
+    header(book?"封面显示":"实验灰阶");
+    if(once){
+        center(100,"16 灰非原厂波形，可能残影或伤屏",24);
+        center(130,s->note?s->note:"常温短时试用，保持 USB 连接",22);
+    }else{
+        static const char *const hints4[]={"保留细节，有少量网点","不加网点，层次较少",
+                                           "照片与插画","线条和文字"};
+        eyebrow(113,"黑白预览",s->focus<GOPT_COUNT?hints4[s->focus-GOPT_SMOOTH]:"");
+    }
+    if(s->gc16_shelf){
+        const book_card_t *b=book_jacket(book_choice());
+        if(!b)b=book_card();
+        if(b->pixels && b->tone)shelf_picture(b);
+    }else if(book){
+        book_miniature(240,287,282,260,book_card(),book_choice());
+    }
+    int first=s->gc16_shelf?590:book?485:277;
+    unsigned n=s->gc16_shelf?GOPT_COUNT:GOPT_SMOOTH;
+    for(unsigned j=0;j<n;j++){
+        int x=26+220*(int)(j%2),y=first+53*(int)(j/2);
+        if(j==s->focus){
+            box(x,y-16,4,32);
+            for(int k=0;k<9;k++)box(x+10+k,y-9+k,1,18-k*2);
+        }
+        put(x+30,y,names[j],28,0,true);
+    }
+    if(!s->gc16_shelf){
+        rule(book?532:326);
+        center(book?585:399,s->focus==GOPT_CLEAN?"先全刷白屏，适合旧影较重时":"直接显示，不单独清屏",24);
+        center(book?646:455,"只显示一次，不改变日常设置",24);
+    }
+    hints(s->note?"上下选择":once?"中键 同意试一次":"中键 确认","长按取消");
+}
 void ui_render(uint8_t *frame,const model_t *m)
 {
     fb=frame;s=m;
@@ -879,20 +920,7 @@ void ui_render(uint8_t *frame,const model_t *m)
     if(s->view==ASSIST_PREFS){assistant_options();return;}
     if(s->view==DISPLAY_OPTIONS || s->view==KEY_GUIDE){display_options();return;}
     if(s->view==SPEED_PROMPT){speed_dialog();return;}
-    if(s->view==GRAY_PROMPT){
-        header("实验灰阶");
-        center(155,s->page==BOOK_PAGE?"封面  /  16 灰":"相册  /  16 灰",38);
-        center(235,"仅显示一次  ·  不改变日常设置",24);
-        rule(292);
-        center(354,"使用非原厂波形",28);
-        center(411,"可能产生残影或损伤屏幕",24);
-        center(466,"请在常温下短时体验",24);
-        center(526,"多次全刷，请保持 USB 连接",24);
-        rule(590);
-        center(654,s->note?s->note:"确认接受风险后按中键",24);
-        hints(s->note?"接通供电后再确认":"中键 同意并开始","长按取消");
-        return;
-    }
+    if(s->view==GRAY_PROMPT){gray_chooser();return;}
     switch(s->page){
     case HUB_PAGE: launcher();break;
     case GAME_PAGE:games();break;

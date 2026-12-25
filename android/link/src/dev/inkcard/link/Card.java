@@ -151,15 +151,20 @@ final class Card {
             return canPrint()&&(b&2)!=0&&((photo<3&&book<3)||deep);
         }
         boolean can16(){return firmware>=0x4001a&&canGray();}
+        boolean fast16(){return firmware>=0x4001b&&canGray();}
         boolean trialReady(){
-            return can16()&&power&&frameGray()!=3&&bookGray()!=3&&(grayCover()||
+            return can16()&&power&&frameGray()!=3&&bookGray()!=3&&((grayCover()&&(view==0||view==45))||
                 (printPage()&&u(raw,76)>=2&&u(raw,76)<u(raw,77)));
         }
-        boolean sameStill(Air other){
-            return trialReady()&&other.trialReady()&&other.page==page&&other.view==view&&
-                get(raw,124)==get(other.raw,124)&&unsigned(get(raw,60))>=unsigned(get(other.raw,60))&&
-                (page==1?raw[76]==other.raw[76]&&raw[133]==other.raw[133]:
-                 raw[183]==other.raw[183]&&get(raw,188)==get(other.raw,188));
+        boolean sameSubject(Air seen){
+            return power&&can16()&&firmware==seen.firmware&&page==seen.page&&
+                get(raw,124)==get(seen.raw,124)&&unsigned(get(raw,60))>=unsigned(get(seen.raw,60))&&
+                (page==1?(view==seen.view||view==2)&&raw[76]==seen.raw[76]&&u(raw,76)<u(raw,77)&&
+                   raw[133]==seen.raw[133]&&raw[134]==seen.raw[134]:
+                 grayCover()&&view==seen.view&&raw[183]==seen.raw[183]&&get(raw,188)==get(seen.raw,188));
+        }
+        boolean sameStill(Air seen){
+            return trialReady()&&seen.trialReady()&&view==seen.view&&sameSubject(seen);
         }
         int frameGray(){return canGray()?u(raw,135)>>2&3:0;}
         int bookGray(){return canGray()?u(raw,135)>>4&3:0;}
@@ -198,9 +203,22 @@ final class Card {
     }
     Air air()throws Exception{return new Air(send(packet(0,0,0)));}
     void action(int target,int param)throws Exception{send(packet(1,target,param));}
-    void preview16(Air seen)throws Exception{
-        require(air().sameStill(seen),"卡片的画面或供电已变化，请重新确认");
+    interface Pause {void sleep(long ms)throws InterruptedException;}
+    Air preview16(Air seen,Pause pause)throws Exception{
+        Air now=air();
+        require(now.sameStill(seen),"卡片的画面或供电已变化，请重新确认");
+        long started=System.nanoTime();
         action(23,0x23);  // D1 is never replayed, including on a short ACK
+        // The full-screen photo may take longer than a book cover. Poll only D0.
+        int[] times=now.fast16()?new int[]{now.page==1?3300:2800,6600}:new int[]{6600};
+        for(int at:times){
+            long wait=at-(System.nanoTime()-started)/1000000L;
+            if(wait>0)pause.sleep(wait);
+            Air last=air();
+            require(last.sameSubject(now),"供电或画面已变，无法核对本次结果。请勿连续重试。");
+            if(last.grayShown()&&(last.page==1?last.frameGray():last.bookGray())==3)return last;
+        }
+        throw new IOException("未确认 16 灰显示。请检查原图是否保留灰阶，勿连续重试。");
     }
     void setting(int kind,int...args)throws Exception{
         require(kind>=1&&kind<=7&&args.length==(kind>4?0:kind==4?4:1),"设置字段错误");

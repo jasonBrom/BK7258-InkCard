@@ -848,6 +848,62 @@ uint32_t epd_idle_sync(uint32_t now)
 #include "ink_gc16.h"
 _Static_assert((unsigned)GC16_BYTES==BADGE_FB_SIZE && (unsigned)GC16_LUT_BYTES==LUT_BYTES,"GC16 size");
 bool epd_gray_available(void){return !gray_fault;}
+/* In a 16-level still the first digit always seeds both complete RAMs.
+ * A pixel that is ink (0000) or paper (1111) has the same pair on all
+ * five passes, even if RAM banks swap. Every other pixel belongs to
+ * the rewrite region. Never trust a screen from a previous session.
+ * These rectangles are for SPI only. Activation is always full glass. */
+enum { GRAY_WINDOWS=6 };
+static unsigned gray_regions(ink_gc16_t *g,const uint8_t *h,const uint8_t *l,
+                             area_t *rects,unsigned *bytes)
+{
+    span_t spans[BANDS];
+    unsigned n=0;
+    for(unsigned band=0;band<BANDS;band++){
+        unsigned lo=480,hi=0;
+        for(unsigned x=0;x<480;x+=32){
+            unsigned off=band*480u+x/8;
+            const uint8_t *a=h+off;
+            uint32_t bits=column_bits(a,l+off) | column_bits(a,g->fine[0]+off) |
+                          column_bits(a,g->fine[1]+off);
+            if(!bits)continue;
+            bits=msb_left(bits);
+            if(!hi)lo=x+(unsigned)__builtin_clz(bits);
+            hi=x+32u-(unsigned)__builtin_ctz(bits);
+        }
+        if(hi)spans[n++]=(span_t){band,lo,hi};
+    }
+    unsigned count=arrange(spans,n,rects,bytes,GRAY_WINDOWS);
+    if(!count && n){rects[0]=screen;return 1;}
+    return count;
+}
+
+static bool gray_digit(ink_gc16_t *g,const uint8_t *h,const uint8_t *l,
+                       unsigned bit,const area_t *rects,unsigned count)
+{
+    if(!count)return true;
+    for(unsigned plane=0;plane<2;plane++){
+        ink16_mask(g,h,l,bit+1u-plane);
+        const area_t *prior=plane?&rects[count-1]:&screen;
+        for(unsigned i=0;i<count;i++){
+            if(!window(rects[i],prior) ||
+               !write_plane(plane?0x24:0x26,g->mask,rects[i]))return false;
+            prior=rects+i;
+        }
+    }
+    return true;
+}
+
+/* Explicit long-dwell cleanup. One temperature-selected stock white
+ * activation before writing any custom LUT. Never put the white frame
+ * into B/W history. Restore normal registers only after BUSY releases. */
+static bool gray_paper(ink_gc16_t *g)
+{
+    memset(g->mask,255,sizeof g->mask);
+    return position(screen) && mirror(g->mask,screen) && stock_range(screen,true) &&
+           !board_level(PIN_USB_PRESENT_N) && activate(0xF7,true) && panel_registers();
+}
+
 /* Cold-started, volatile full-frame LUTs. Both memories are intensity
  * selectors and cannot stand in for a subsequent B/W comparison.
  * Do not change the gate, source or VCOM settings between gray modes. */
@@ -867,7 +923,15 @@ static bool gray_session(const uint8_t *high,const uint8_t *low,ink_gc16_t *extr
     gray_glass=true;gray_deep=extra!=NULL;
     glass_photo=0;
     static const uint8_t update[]={0,0};
-    bool ok=startup() && reg(0x3C,0);
+    area_t rects[GRAY_WINDOWS];
+    unsigned bytes=0,count=extra?gray_regions(extra,high,low,rects,&bytes):0;
+    bool clean=extra && force;
+    gray_more=extra!=NULL;
+    bool ok=startup();
+    if(ok && clean)ok=gray_paper(extra);
+    uint32_t prepared=rtos_get_time();
+    if(ok)ok=reg(0x3C,0);
+    bool rails=false;
     unsigned completed=0,total=extra?GC16_N:1u;
     for(unsigned pass=0;pass<total && ok;pass++){
         uint8_t wave[GC16_LUT_BYTES];
@@ -878,30 +942,36 @@ static bool gray_session(const uint8_t *high,const uint8_t *low,ink_gc16_t *extr
             command(0x04,osp_gray_source,sizeof osp_gray_source) && reg(0x2C,OSP_GRAY_VCOM);
         if(!ok)break;
         if(extra){
-            /* 26h selects the high bit of this base-four digit. Each
-             * byte is sent completely before the scratch plane is reused. */
             unsigned bit=ink16_shift(pass);
-            ink16_mask(extra,high,low,bit+1);
-            ok=transfer_plane(0x26,extra->mask,screen,false,0);
-            if(ok){
-                ink16_mask(extra,high,low,bit);
-                ok=transfer_plane(0x24,extra->mask,screen,false,0);
-            }
+            ok=gray_digit(extra,high,low,bit,pass?rects:&screen,pass?count:1u);
         }else{
             /* Factory 4G numbers its rows in the opposite direction. */
             ok=transfer_plane(0x26,high,screen,false,UINT64_MAX) &&
                transfer_plane(0x24,low,screen,false,UINT64_MAX);
         }
-        ok=ok && activate(0xC0,false) && position(screen) && command(0x21,update,sizeof update);
+        /* SSD1677 R22h: keep the clock and analog supply only within
+         * this one five-digit transaction. Do not rewrite the RAM or
+         * volatile LUT during BUSY. Preserve OSPTEK's C0/C7 for 4G. */
+        if(ok && !pass){
+            if(extra && board_level(PIN_USB_PRESENT_N)){ok=false;break;}
+            ok=activate(0xC0,false);
+            rails=ok && extra;
+        }
+        ok=ok && position(screen) && command(0x21,update,sizeof update);
         if(!ok)break;
+        if(extra && board_level(PIN_USB_PRESENT_N)){
+            if(!board_level(PIN_EPD_BUSY))activate(0x03,false);
+            ok=false;break;
+        }
         uint32_t drive=rtos_get_time();
-        ok=activate(0xC7,true); /* one BUSY rise and confirmed fall per pair */
+        ok=activate(extra?0x04:0xC7,true);
         uint32_t dt=rtos_get_time()-drive;
         elapsed+=dt;
         if(ok)completed++;
         if(extra)BK_LOGI("ink","EP16PASS=%u,%u,%u,%u\r\n",pass,
                           (unsigned)ink16_shift(pass),(unsigned)dt,(unsigned)ok);
     }
+    if(ok && rails)ok=activate(0x03,false);
     gray_more=false;
     if(ok){
         gray_high_crc=hi;gray_low_crc=lo;
@@ -915,6 +985,8 @@ static bool gray_session(const uint8_t *high,const uint8_t *low,ink_gc16_t *extr
     shutdown_panel(ok);
     wait_hook=NULL;
     if(extra){
+        BK_LOGI("ink","EP16IO=%u,%u,%u,%u,%u\r\n",
+            (unsigned)start,(unsigned)clean,(unsigned)(prepared-start),count,bytes);
         BK_LOGI("ink","EP16=%u,%08x,%08x,%08x,%u,%u,%u,%u\r\n",
             (unsigned)start,(unsigned)hi,(unsigned)lo,
             (unsigned)badge_crc32(extra->fine,sizeof extra->fine),completed,
@@ -923,17 +995,17 @@ static bool gray_session(const uint8_t *high,const uint8_t *low,ink_gc16_t *extr
         BK_LOGI("ink","EP4=%u,%08x,%08x,%u,%u,%u\r\n",(unsigned)start,(unsigned)hi,
                 (unsigned)lo,(unsigned)elapsed,(unsigned)(rtos_get_time()-start),(unsigned)ok);
     }
-    (void)elapsed;(void)completed;
+    (void)elapsed;(void)completed;(void)prepared;
     return ok;
 }
 bool epd_present_gray_poll(const uint8_t *high,const uint8_t *low,bool force,epd_idle_fn poll)
 {
     return gray_session(high,low,NULL,force,poll);
 }
-bool epd_present_gc16_poll(const uint8_t *high,const uint8_t *low,ink_gc16_t *extra,epd_idle_fn poll)
+bool epd_present_gc16_poll(const uint8_t *high,const uint8_t *low,ink_gc16_t *extra,bool clear_first,epd_idle_fn poll)
 {
     if(!extra || board_level(PIN_USB_PRESENT_N))return false;
-    return gray_session(high,low,extra,true,poll);
+    return gray_session(high,low,extra,clear_first,poll);
 }
 
 bool epd_present(const uint8_t *pixels,unsigned policy)
@@ -1265,8 +1337,8 @@ done:
 bool epd_gray_available(void){return false;}
 bool epd_present_gray_poll(const uint8_t *high,const uint8_t *low,bool force,epd_idle_fn poll)
 {(void)high;(void)low;(void)force;(void)poll;return false;}
-bool epd_present_gc16_poll(const uint8_t *high,const uint8_t *low,struct ink_gc16 *extra,epd_idle_fn poll)
-{(void)high;(void)low;(void)extra;(void)poll;return false;}
+bool epd_present_gc16_poll(const uint8_t *high,const uint8_t *low,struct ink_gc16 *extra,bool clear_first,epd_idle_fn poll)
+{(void)high;(void)low;(void)extra;(void)clear_first;(void)poll;return false;}
 uint32_t epd_air_wait(uint32_t now){(void)now;return 0;}
 uint32_t epd_base_wait(uint32_t now){(void)now;return UINT32_MAX;}
 bool epd_base_poll(uint32_t now,bool allow,epd_idle_fn poll)

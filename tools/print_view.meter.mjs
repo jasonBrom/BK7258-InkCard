@@ -316,6 +316,77 @@ function plot(svg, entries) {
   }
 }
 
+// In 4.0.27 both frame confirmations put exactly the same sentence on
+// the future chart ramp. Estimate the part of a photo that follows its
+// actual glyphs. A column/row-only change has zero projection. No search
+// for a best match: bright or dark JPEG speckles shouldn't pick an offset.
+export function oldInk(image, previous, corners=anchors) {
+  if(previous?.width!==480 || previous.height!==800 || previous.data.length!==480*800*4)
+    throw Error('请使用对应版本的相框确认页。')
+  const map=project(corners)
+  const {width,height,data}=image
+  const span=(i,j)=>Math.hypot(corners[i][0]-corners[j][0],corners[i][1]-corners[j][1])
+  if(Math.min(span(0,1),span(2,3))<428 || Math.min(span(0,3),span(1,2))<744)
+    throw Error('屏幕在照片里太小，无法比对笔画。请用保留四个圆心的原图。')
+  if(!width||!height||data.length!==width*height*4)throw Error(badPoints)
+  function yAt(x,y) {
+    const p=4*(y*width+x)
+    if(data[p+3]<250)throw Error('请使用没有透明区域的照片。')
+    return (54*data[p]+183*data[p+1]+19*data[p+2])/256
+  }
+  // Pixel centres are half-integers. Use bilinear interpolation so that
+  // a slight perspective error doesn't jump to the next whole stroke.
+  function sample(x,y) {
+    const [u,v]=map(x+.5,y+.5)
+    const i=Math.floor(u-.5),j=Math.floor(v-.5),a=u-.5-i,b=v-.5-j
+    if(!(i>=0&&j>=0&&i+1<width&&j+1<height))throw Error(badPoints)
+    return (1-b)*((1-a)*yAt(i,j)+a*yAt(i+1,j))+b*((1-a)*yAt(i,j+1)+a*yAt(i+1,j+1))
+  }
+  const samples=(at,n,fn)=>Array.from({length:n},(_,i)=>fn(at+i))
+  const range=median(samples(54,372,x=>sample(x,298)-sample(x,280)))
+  if(range<35||sample(411,481)-sample(64,481)<.35*range)throw Error(noRange)
+  const gain=255/range
+  // Read one strip of the picture just once. y=442..467 covers the text,
+  // y=469..494 is an independent, empty part of the same vertical ramp.
+  const strip=samples(442,53,y=>samples(0,366,x=>sample(x+57,y)*gain))
+  function half(start) {
+    const w=152,h=26
+    const m=new Float64Array(w*h),cols=new Float64Array(w),rows=new Float64Array(h)
+    let n=0,energy=0
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      if(previous.data[4*((y+442)*480+x+start)]<128){
+        m[y*w+x]=1;cols[x]++;rows[y]++;n++
+      }
+    }
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const i=y*w+x
+      m[i]-=cols[x]/h+rows[y]/w-n/(w*h)
+      energy+=m[i]*m[i]
+    }
+    if(energy<240)throw Error('上一页的字形与此版本不符。')
+    function fit(dx,dy) {
+      let sum=0
+      for(let y=0;y<h;y++){
+        const row=strip[y+dy]
+        for(let x=0;x<w;x++)sum+=m[y*w+x]*row[start-57+dx+x]
+      }
+      return -sum/energy
+    }
+    // Displaced templates and the blank band estimate local interference.
+    // This is a conservative display hint, not a statistical test.
+    const nulls=[-30,-19,-12,12,19,30].map(dx=>Math.abs(fit(dx,0)))
+    const blank=Math.abs(fit(0,27))
+    nulls.push(blank)
+    const shift=fit(0,0)
+    const floor=Math.max(2,1.5*blank,3*median(nulls))
+    return {shift,floor}
+  }
+  const left=half(88),right=half(240)
+  const direction=left.shift>left.floor&&right.shift>right.floor?1:
+    left.shift<-left.floor&&right.shift<-right.floor?-1:0
+  return {left,right,direction}
+}
+
 function bindMeter() {
   const byId = id => document.getElementById(id)
   const canvas = byId('input'), ctx = canvas.getContext('2d',{willReadFrequently:true})
@@ -328,6 +399,9 @@ function bindMeter() {
 
   function clearResult() {
     scores.hidden = true
+    byId('ghost').open=false
+    byId('inspect').onclick=null
+    byId('inkNumbers').textContent=byId('inkResult').textContent=''
     state.textContent = ''
     byId('csv').removeAttribute('href')
     byId('curve').replaceChildren()
@@ -363,6 +437,25 @@ function bindMeter() {
           row.insertCell().textContent = v
       })
       byId('csv').href = 'data:text/csv;charset=utf-8,'+encodeURIComponent(csvText(entries,demo))
+      const inspect=byId('inspect')
+      inspect.textContent=demo?'用数字样张自检':'核对旧笔画'
+      inspect.onclick=()=>{
+        const message=byId('inkResult'),numbers=byId('inkNumbers')
+        message.textContent=numbers.textContent=''
+        try {
+          const mask=document.createElement('canvas'),ref=byId('previous')
+          mask.width=480;mask.height=800
+          if(ref.naturalWidth!==480||ref.naturalHeight!==800)throw Error('请等确认页加载完。')
+          const c=mask.getContext('2d')
+          c.drawImage(ref,0,0)
+          const {left,right,direction}=oldInk(image,c.getImageData(0,0,480,800),corners)
+          const describe=side=>side.shift.toFixed(1)+'（门槛 '+side.floor.toFixed(1)+'）'
+          numbers.textContent='左半 '+describe(left)+'　右半 '+describe(right)
+          message.textContent=demo?'数字样张自检，未测量屏幕。':
+            direction===0?'左右未检出一致的旧字形，其他位置仍可能有残影。':
+            '两侧都与旧字笔画吻合，原笔画处偏'+(direction>0?'暗。':'亮。')
+        }catch(error){message.textContent=error.message}
+      }
       scores.hidden = false
     } catch (error) {
       state.textContent = error.message
