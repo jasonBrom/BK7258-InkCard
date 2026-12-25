@@ -61,6 +61,6 @@
 
 ## 做点自己的实验
 
-- 想看房间里一晚的变化，保留普通空气监测，第二天导出 `AIR2.CSV`，或接入 [Home Assistant](home-assistant.md)。
-- 想让卡片区分空气和咖啡豆，先按[图文教程](lab.md)试采 5 轮。博世的[咖啡实验](https://www.bosch-sensortec.com/software/bme/docs/overview/getting-started.html)使用开发板。卡片上只需在「气体实验室」选择 HP-354。
+- 想看房间里一晚的变化，保留普通空气监测，第二天把 `AIR2.CSV` 拖进[空气曲线页](https://jasonbrom.github.io/BK7258-InkCard/air-log.html)，或接入 [Home Assistant](home-assistant.md)。
+- 气味分类仍在试验中，先从[五轮试采](lab.md)看气阻曲线。[博世的咖啡实验](https://www.bosch-sensortec.com/software/bme/docs/overview/getting-started.html)用的是开发板。
 - 想把屏幕当电脑仪表，打开「功能 → 电脑副屏」，在 Windows 上启动 [InkMeter](pc-monitor.md)。

@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>山岚 InkCard · 空气记录</title>
+<style>
+*{box-sizing:border-box}
+body{background:#181a1e;color:#fafbfc;font:16px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;margin:0 auto;padding:clamp(16px,4vw,60px);max-width:1350px;--y:#fff100;--s:#b6bec9;--line:#3f444e}
+header,.row,.buttons,#tabs{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header,.row{justify-content:space-between}
+header{padding-bottom:23px;border-bottom:1px solid var(--line)}
+strong{font-size:21px;display:flex;align-items:center;gap:13px}
+svg{height:41px;width:41px}
+button,select{border:1px solid #646974;background:#22252b;color:#fff;padding:11px 16px;cursor:pointer;font:inherit;border-radius:4px;max-width:100%}
+select{font-size:15px;padding:9px 12px}
+button:hover,select:hover{border-color:var(--y)}
+:focus-visible{outline:3px solid #66c9ff;outline-offset:3px}
+#open{background:var(--y);color:#181a1e;font-weight:700;border:none;padding:12px 21px;clip-path:polygon(0 0,100% 0,100% 77%,92% 100%,0 100%)}
+#open:focus-visible{background:white;box-shadow:inset 0 0 0 4px #66c9ff}
+h1{font-size:clamp(34px,4.3vw,58px);line-height:1.2;margin:0;letter-spacing:-.04em}
+h1::before{display:inline-block;content:"";background:var(--y);height:.77em;width:.17em;margin-right:.32em}
+main{margin:33px auto}
+#source{color:var(--y);font-weight:bold;padding-top:10px;overflow-wrap:anywhere}
+#tabs{gap:0;margin:29px 0 25px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+#tabs button{flex:1;background:none;text-align:left;border:none;border-bottom:4px solid transparent;border-radius:0;color:var(--s);padding:16px}
+#tabs b{margin-top:3px;display:block;color:white;font:700 clamp(23px,3vw,40px)/1.23 Consolas,monospace}
+#tabs button[aria-pressed=true]{background:#272b31;border-bottom-color:var(--y);color:white}
+#tabs button[aria-pressed=true] b{color:var(--y)}
+#tabs button:hover{background:#30343b}
+#tabs small{display:inline;font-size:.72em;margin-left:6px}
+canvas{display:block;width:100%;height:clamp(250px,32vh,445px);cursor:crosshair;margin:10px 0;touch-action:pan-y}
+small,p,summary,footer{color:var(--s);font-size:15px}
+p{margin:9px 0}
+summary{cursor:pointer;padding:10px 0;font-weight:bold}
+#cursor{font-family:Consolas,"Microsoft YaHei",monospace;font-size:17px;color:white}
+#stats{color:var(--s);font-size:16px}
+#mark{font-weight:bold;font-size:19px}
+footer{margin-top:21px;border-top:1px solid var(--line);padding-top:18px}
+#msg{color:#ffcc8e}
+body.drag{outline:3px dashed var(--y);outline-offset:-8px}
+@media(max-width:690px){#tabs button{flex:0 0 50%;padding:10px}header{padding-bottom:14px}main{margin:19px auto}.row{gap:6px}.buttons{gap:7px}#tabs{margin:16px 0}#cursor{font-size:14px}}
+</style>
+<header>
+ <strong><svg viewBox="0 0 56 56" aria-hidden="true"><path fill="#fff100" d="M0 0H56V44L44 56H0Z"/><path fill="#181a1e" d="M5 39 21 7l8.5 17L22 39Zm21 0 12-24 12 24ZM5 43h36l-2 4H5Zm39 0h5l-2 4h-5Z"/></svg>山岚 InkCard</strong>
+ <div class="buttons"><input type="file" id="file" accept=".csv,text/csv" hidden><button id="example">看示例</button><button id="open">打开 AIR2.CSV</button></div>
+</header>
+<main>
+ <div class="row"><h1>空气记录</h1><select id="session" aria-label="记录分段"></select></div>
+ <div id="source"></div><div id="msg" role="alert"></div>
+ <div id="tabs" role="group" aria-label="选择曲线，数字为所选时刻的读数"></div>
+ <div class="row"><div id="mark"></div><div id="stats"></div></div>
+ <canvas id="chart" role="slider" aria-label="查看各时刻的读数" tabindex="0" aria-valuemin="1"></canvas>
+ <div class="row"><output id="cursor"></output><small>指向曲线或按 ← → 查看读数</small></div>
+</main>
+<footer>
+ 打开或拖入 TF 卡里的 AIR2.CSV。文件只在当前浏览器里读，保存本页后可离线使用。
+ <details><summary>怎么看这张图</summary>
+ <p>横轴从本段第一条记录开始计时。开机计时或采样序号回退时另起一段，无法辨出的重启可能仍在同一段。横轴没有日期和当地时间。</p>
+ <p>选中一个时间点，上面四个数字一起改变。短线表示当时没有有效读数。相邻记录相隔超过 7 分半时断开折线。IAQ 越低，博世算法评估的室内空气质量越好。读数还要结合校准等级来看。</p>
+ <p>按 4.1 版的 22 列数字格式读取。时间单位为毫秒。温湿度与气压按第 3 列判断是否有效，IAQ 单独读取第 10 列，预热期的 −1 会留空。示例为合成数据。</p>
+ </details>
+</footer>
+<script>
+'use strict'
+const $ = id => document.getElementById(id)
+// row[0] 对应 CSV 第一列，null 表示此项没有有效值。
+const metrics = [
+  ['室内空气质量', 'IAQ', r => r[9] < 0 ? null : r[9] / 10, 1],
+  ['温度', '°C', r => r[2] ? r[3] / 100 : null, 2],
+  ['相对湿度', '%', r => r[2] ? r[4] / 100 : null, 2],
+  ['气压', 'hPa', r => r[2] && r[5]>=30000 ? r[5] / 100 : null, 2]
+]
+let runs, rows, series, current = 0, cursor = 0, request = 0
+const canvas = $('chart'), context = canvas.getContext('2d')
+function parseCSV(text) {
+  let prev, skipped = 0
+  const groups = []
+  for (const line of text.split(/\r?\n/)) {
+    const raw = line.trim()
+    if (!raw) continue
+    if (raw.length > 254 || !/^-?\d+(,-?\d+){21}$/.test(raw)) { skipped++; continue }
+    const r = raw.split(',').map(Number)
+    if (!r.every(Number.isSafeInteger) || r[0]<0 || r[0]>4294967295 || r[1]<0 ||
+        ![0,1].includes(r[2]) || r[9]<-1 || r[9]>5000 || r[10]<0 || r[10]>3 ||
+        (r[2] && (r[3]<-4000 || r[3]>8500 || r[4]<0 || r[4]>10000 || r[5]<0 || r[5]>110000))) {
+      skipped++; continue
+    }
+    if (!prev || r[0]<prev[0] || r[1]<prev[1]) groups.push([])
+    groups[groups.length-1].push(r)
+    prev = r
+  }
+  return { groups, skipped }
+}
+function sample() {
+  // 合成四小时的记录，含预热和一次缺测。数字不代表实测。
+  return Array.from({length:49}, (_,i) => {
+    const hump = Math.exp(-((i-23)**2)/85)
+    const iaq = Math.round(695+872*hump+42*Math.sin(i*.88)+79*Math.cos(i*.33))
+    return [6000+300000*i,2+i*100,1,2270+i*2,5410-Math.round(325*hump),
+      101290-i*3,123000,1,1,i<2||i===37?-1:iaq,Math.min(3,Math.floor(i/3)),0,-1,1,0,0,0,0,0,1,0,0].join(',')
+  }).join('\n')
+}
+function elapsed(ms){
+  const sec = Math.floor(ms/1000)
+  return [Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(x=>String(x).padStart(2,'0')).join(':')
+}
+function load(csv, title) {
+  const {groups, skipped} = parseCSV(csv)
+  if (!groups.length) { $('msg').textContent = '找不到 22 列的空气记录，请检查文件。下方仍显示上一次的数据。'; return }
+  runs = groups
+  $('msg').textContent = skipped ? '有 '+skipped+' 行格式或数值不符，已跳过。' : ''
+  $('source').textContent = title
+  const list=document.createDocumentFragment()
+  groups.forEach((g,i)=>list.append(new Option('第 '+(i+1)+' 段　'+g.length+' 条　'+elapsed(g.at(-1)[0]-g[0][0]),i)))
+  $('session').replaceChildren(list)
+  $('session').selectedIndex = groups.length-1
+  showRun()
+}
+async function openFile(file) {
+  if(!file) return
+  const id=++request
+  try {
+    if(file.size>32*1024*1024) { $('msg').textContent='超过 32 MiB，请按整行分段后再打开。仍显示上一次的数据。'; return }
+    const csv=await file.text()
+    if (id===request) load(csv, file.name)
+  } catch { if(id===request) $('msg').textContent='无法读取文件，请先复制到电脑上再试。' }
+}
+function showRun(){
+  rows=runs[$('session').selectedIndex]
+  cursor=rows.length-1
+  canvas.setAttribute('aria-valuemax',rows.length)
+  selectMetric(current)
+}
+function selectMetric(i) {
+  current=i
+  const [label,unit,read,digits]=metrics[i]
+  const values=rows.map(read)
+  let lo=Infinity,hi=-Infinity,n=0
+  for (const v of values) if(v!=null){lo=Math.min(lo,v);hi=Math.max(hi,v);n++}
+  $('mark').textContent=label+' · '+unit
+  $('stats').textContent=n?'最低 '+lo.toFixed(digits)+'　最高 '+hi.toFixed(digits)+'　有效 '+n+' / '+rows.length:'这段还没有有效读数'
+  const margin=Math.max((hi-lo)*.16, digits===0 ? 2 : i===0 ? 2 : .1)
+  series={values,n,lo:unit==='IAQ' ? Math.max(0,lo-margin) : lo-margin,hi:hi+margin,digits}
+  Array.from($('tabs').children).forEach((b,j)=>b.setAttribute('aria-pressed',i===j))
+  inspect(cursor)
+}
+function inspect(i) {
+  cursor=Math.max(0,Math.min(rows.length-1,i))
+  const r=rows[cursor]
+  metrics.forEach(([,unit,read,digits],j)=>{
+    const value=read(r)
+    const b=$('tabs').children[j].querySelector('b')
+    b.textContent=value==null?'—':value.toFixed(digits)
+    const small=document.createElement('small')
+    small.textContent=unit
+    b.append(small)
+  })
+  const v=series.values[cursor]
+  const status='+'+elapsed(r[0]-rows[0][0])+'　'+(cursor+1)+' / '+rows.length+'　IAQ 校准 '+r[10]+'/3'
+  $('cursor').textContent=status
+  canvas.setAttribute('aria-valuenow',cursor+1)
+  canvas.setAttribute('aria-valuetext',status+' '+metrics[current][0]+' '+(v==null?'无读数':v.toFixed(series.digits)))
+  draw()
+}
+function draw() {
+  const w=canvas.clientWidth,h=canvas.clientHeight,dpi=window.devicePixelRatio||1
+  if(w<100||h<80)return
+  if(canvas.width!==Math.round(w*dpi)||canvas.height!==Math.round(h*dpi)){
+    canvas.width=Math.round(w*dpi);canvas.height=Math.round(h*dpi)
+  }
+  const c=context,left=70,right=w-15,base=h-41
+  const span=rows.at(-1)[0]-rows[0][0]
+  const X=i=>left+(right-left)*(span?(rows[i][0]-rows[0][0])/span:.5)
+  const {values,n,lo,hi,digits}=series
+  const Y=v=>base-(base-23)*(v-lo)/(hi-lo)
+  c.setTransform(dpi,0,0,dpi,0,0)
+  c.clearRect(0,0,w,h)
+  c.font='14px Consolas,monospace';c.fillStyle='#b6bec9'
+  c.lineWidth=1;c.strokeStyle='#42464f';c.textAlign='right'
+  if(n)for(let i=0;i<=4;i++){
+    const value=lo+i*(hi-lo)/4,y=Y(value)
+    c.beginPath();c.moveTo(left,y);c.lineTo(right,y);c.stroke()
+    c.fillText(value.toFixed(digits),left-10,y+5)
+  }
+  const ticks=span?Math.max(1,Math.min(5,Math.floor(span/1000),Math.floor((right-left)/124))):0
+  for(let i=0;i<=ticks;i++){
+    c.textAlign=!ticks?'center':i===0?'left':i===ticks?'right':'center'
+    c.fillText(elapsed(ticks?span*i/ticks:0),left+(right-left)*(ticks?i/ticks:.5),h-13)
+  }
+  if(!n){c.textAlign='center';c.fillText('—',w/2,h/2);return}
+  c.strokeStyle='#fff100';c.lineJoin='round';c.lineWidth=2.6
+  c.beginPath()
+  let link=false
+  const dots=[]
+  values.forEach((v,i)=>{
+    if(v==null){link=false;return}
+    if(link && rows[i][0]-rows[i-1][0]<=450000)c.lineTo(X(i),Y(v))
+    else {c.moveTo(X(i),Y(v));dots.push(i)}
+    link=true
+  })
+  c.stroke()
+  c.fillStyle='#fff100'
+  for(const i of dots){c.beginPath();c.arc(X(i),Y(values[i]),3.2,0,Math.PI*2);c.fill()}
+  c.lineWidth=1;c.strokeStyle='#adb7c6';c.setLineDash([5,4])
+  c.beginPath();c.moveTo(X(cursor),13);c.lineTo(X(cursor),base);c.stroke();c.setLineDash([])
+  if(values[cursor]!=null) {
+    c.strokeStyle='#181a1e';c.lineWidth=3
+    c.beginPath();c.arc(X(cursor),Y(values[cursor]),7,0,2*Math.PI);c.fill();c.stroke()
+  }
+}
+function pick(e) {
+  const bounds=canvas.getBoundingClientRect()
+  const pos=(e.clientX-bounds.left-70)/(bounds.width-85)
+  const t=rows[0][0]+pos*(rows.at(-1)[0]-rows[0][0])
+  let a=0,b=rows.length-1
+  while(a<b){const mid=(a+b)>>1; if(rows[mid][0]<t)a=mid+1;else b=mid}
+  if(a && t-rows[a-1][0]<rows[a][0]-t)a--
+  if(a!==cursor)inspect(a)
+}
+metrics.forEach(([name],i)=>{
+  const b=document.createElement('button')
+  b.textContent=name
+  b.append(document.createElement('b'))
+  b.onclick=()=>selectMetric(i)
+  $('tabs').append(b)
+})
+$('example').onclick=()=>{request++;load(sample(),'示例数据　/　四小时 · 每五分钟一条')}
+$('session').onchange=showRun
+$('open').onclick=()=>$('file').click()
+$('file').onchange=e=>{openFile(e.target.files[0]);e.target.value=''}
+window.ondragover=e=>{e.preventDefault();document.body.classList.add('drag')}
+window.ondragleave=()=>document.body.classList.remove('drag')
+window.ondrop=e=>{e.preventDefault();window.ondragleave();openFile(e.dataTransfer.files[0])}
+canvas.onpointermove=canvas.onpointerdown=pick
+canvas.onkeydown=e=>{
+  const moves={ArrowLeft:cursor-1,ArrowRight:cursor+1,Home:0,End:rows.length-1}
+  if(Object.hasOwn(moves,e.key)){e.preventDefault();inspect(moves[e.key])}
+}
+window.onresize=draw
+$('example').click()
+</script>
+</html>
