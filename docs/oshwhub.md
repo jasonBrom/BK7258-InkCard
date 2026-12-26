@@ -16,6 +16,7 @@
 
 | 资料 | 对应内容 |
 | --- | --- |
+| [屏幕、电池与辅料](parts.md) | 五样东西各买的哪一款，喇叭和两种胶带怎么选 |
 | [PCB1 与 ID62R](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/enclosure.md) | 外壳尺寸、屏幕开窗和后盖。仓库里的 GLB 用来转动预览，打印请用相应板号的原尺寸模型 |
 | [firmware](https://github.com/jasonBrom/BK7258-InkCard/tree/main/firmware) | BK7258 工程、构建脚本、分区表、诊断版与显示版的源码 |
 | [android](https://github.com/jasonBrom/BK7258-InkCard/tree/main/android) · [desktop](https://github.com/jasonBrom/BK7258-InkCard/tree/main/desktop) · [web](https://github.com/jasonBrom/BK7258-InkCard/tree/main/web) | 山岚随行、Windows 客户端、电脑副屏采样程序、网页管理台 |
@@ -32,6 +33,19 @@
 间隔多久测一次呢？[博世规格页](https://www.bosch-sensortec.com/zh/products/environmental-sensors/gas-sensors/bme690)上有两档数据。超低功耗模式（ULP）隔 300 秒采一次，典型平均电流 50 µA。低功耗模式（LP）隔 3 秒采一次，典型平均电流 0.5 mA。
 
 开了窗，我想早点看见读数往哪儿走，所以[这版固件](https://github.com/jasonBrom/BK7258-InkCard/blob/main/firmware/project/ap/air.c)用的是 **3 秒** 这一档。那 0.5 mA 只算了传感器。主控、刷屏、读卡和联网上报还得另算。日常用电池，卡片会把刷屏和上报的间隔拉开。
+
+### 从气体电阻到 IAQ
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/hardware/mox.png">
+  <img src="assets/hardware/bme690-iaq.gif" alt="金属氧化物敏感层受热后，传感器测量气体电阻，主控结合温湿度和历史基线计算 IAQ。">
+</picture>
+
+BME690 内部有一块微加热板。敏感层升温后，空气中的气体与材料表面发生反应，两个电极之间的电阻随之变化。主板读到的是这个电阻值，单位是 Ω。BK7258 上的 BSEC 再结合温湿度和历史基线，给出室内空气质量指数。
+
+做饭和使用清洁剂都可能让读数发生变化。两次测到相同的气体电阻，屋里的气体成分未必相同。这个通道适合看通风前后的变化，单个读数无法确定气体种类或浓度。
+
+[查看静图](assets/hardware/mox.png) · [博世数据手册第 17 页](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme690-ds001.pdf#page=17) · [BSEC 采样代码](../firmware/project/ap/air.c)
 
 ![BME690 温湿度、气压与气阻，以及 BSEC 给出的空气质量指数和等效值，固件示例](assets/intro/bme690.jpg)
 
@@ -57,6 +71,8 @@
 
 样机是 **PCB1 配 ID62R**，合盖约 **73.2 × 125 × 8.5 mm**。首图和拆解图按装配模型渲染，表面模拟 PA12 尼龙。屏幕画面取自固件。
 
+[查看分层装配动图](enclosure.md#先试装再合盖) · [看供电路径](power.md#主板供电路径)
+
 ### 对着主板找元件
 
 ![PCB1 从背面看，左侧是 USB、排线座和拨轮，右侧是开关、天线座、麦克风、BME690 和 TF 卡座](assets/intro/board.jpg)
@@ -71,6 +87,21 @@
 | SW3、CARD1 | SLLB510100、TF-106 | 试一下拨轮行程、卡座的开口和退卡位置 |
 | NFC | FM11NT082C | 外接线圈贴后盖 |
 | 电池 | 403759 | 模型按含封边约 60 × 37 × 4 mm 留位，先量实物厚度和出线位置 |
+
+<details>
+<summary>放大看 U7 的接线和通气孔</summary>
+
+![PCB1 上 BME690 的 8 个焊盘、电源、I²C 及地址选择](assets/hardware/wires.png)
+
+同一组 I²C 接了 BME690 和六轴传感器。调试时可先对照上图核对 SDA、SCL 和地址选择脚，再看固件的[引脚定义](../firmware/project/ap/board_pins.h)。
+
+![外壳通气孔、传感器开口和主板热源的相对位置示意](assets/hardware/airway.png)
+
+装上外壳后，如果温度偏高、换气后读数变化很慢，可先看通气孔有没有被泡棉挡住，再比较充电时和拔下 USB 后的读数。
+
+[博世引脚图](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme690-ds001.pdf#page=52) · [博世装配指南](https://www.bosch-sensortec.com/media/boschsensortec/downloads/handling_soldering_mounting_instructions/bst-bme690-hs000.pdf#page=7)
+
+</details>
 
 ### 电路框图与引脚
 
@@ -89,6 +120,10 @@
 
 ## 复刻时先别急着合盖
 
+![单屏、聚合物锂电池、选装喇叭和两种胶带的订单商品图](assets/replica/parts.png)
+
+墨水屏我买的是 4.26 英寸单屏，排线插进板上的 U2。电池选 403759，3.7 V、1000 mAh。喇叭的商品页把两种规格写在了一起，我选的是 **3525 腔体、8 Ω 2 W**。先在壳外试音，常规装配没把这只喇叭算进去。[下单链接、实付和试装细节](parts.md)
+
 屏幕排线折过来，刚好盖住 H1 的八个孔，旁边再焊一颗 C40，排线就会被顶起来。**这套 PCB1 和 ID62R 的装配模型里，H1 只留焊盘，C40 留空。** 换过板号、外壳或排线，先按自己的原理图和选装表核对。
 
 先断电试合。上拨、下拨，往里按一下，看看能不能回弹。插一次卡，看看能不能退出来。后盖有缝，先找电池封边、线头和排线折弯处，别靠拧紧螺丝把它压平。[后盖和开孔细节](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/assets/inkcard-detail.jpg)
@@ -104,6 +139,8 @@ bash firmware/build.sh both
 1. 先确认板号、Flash 容量和分区，备份原机。断电装好排线和天线，核对排线方向与锁扣。
 2. 新焊的板子先用 `firmware/bin/diagnostic/all-app.bin`。串口设 **115200 8N1**，先看传感器、按键和 TF 卡检测。这一版不初始化墨水屏，屏上留着原来的画面很正常。
 3. 换 `firmware/bin/display/all-app.bin`，看日志里有没有 `DISPLAY`、`EPD=OK` 和连续更新的采样序号。核对写入范围和回读结果。`app_pack.rbl` 留给配套的升级器用，切勿当整机镜像写到地址 0。
+
+用[立创网页工具](https://wiki.lckfb.com/storage/html/bk7258-web-flasher/)时，点右上角「+ 添加 BIN」，别把下面的 GPIO20 测试程序加进来。我在 Edge 里载入了显示版，列表只有一行，起点 `0x0`。写完要从同一地址读回**与原文件等长**的一段。网页载入和离线边界检查已经做过，实板烧录仍待验证。[对着截图选文件、回读和查日志](web-flasher.md)
 
 ### 这块板的 TF 卡让我绕了个弯
 
@@ -220,19 +257,18 @@ bash firmware/build.sh both
 
 ## 接入 Home Assistant
 
-想留几天的空气记录，插张 TF 卡就行。家里已经有 Home Assistant 的话，我更喜欢把读数直接发过去，在手机上看。配好以后，管理台可以关了，跑 Home Assistant 的那台机器要开着。
+卡片放在床头，想在手机上看这一晚的曲线，就让它把读数发到家里的 Home Assistant。第一次要用电脑配对，配好以后，管理台就可以关了。
 
-![Home Assistant 管理台回执和卡片 Wi-Fi 开关，地址和计数是示例](assets/intro/home.jpg)
+1. 先用安卓[给卡片配好家里的 2.4 GHz Wi-Fi](clients.md#让卡片连上路由器)。[下载自定义集成](https://jasonbrom.github.io/BK7258-InkCard/InkCard-Home-Assistant.zip)，解压。从 HA 的 `configuration.yaml` 所在目录往下找，放好后应有 `custom_components/inkcard/manifest.json`。重启 HA，刷新浏览器。
+2. 在「设置 → 设备与服务 → 添加集成」里搜 **InkCard**。选 Wi-Fi，点「提交」。下一页**先复制 64 位配对码，再点一次「提交」**。
+3. 用 USB 数据线接电脑，在[网页管理台](https://jasonbrom.github.io/BK7258-InkCard/)选 USB，进「设备设置 → Home Assistant → 上报配对与状态」。填 HA 的局域网地址和配对码，点「写入卡片」。只在可信局域网里用，地址填 HTTP、私有 IPv4 和端口。
+4. **写完还有一步在卡片上。** 如果正在采集，先结束采集。进「设置 → Home Assistant」，按中键打开「Wi-Fi 上报」，再回空气页。接着 USB 等一分多钟，管理台点「读取状态」，看回执和上次成功时间。
 
-第一次我建议用 USB 供电，等到第一笔温湿度报上去再拔线。上图里的配对地址、编号和计数都是示例。
+![Home Assistant 实际接入的设备信息、传感器与诊断实体](assets/replica/ha-result.png)
 
-1. [下载自定义集成](https://jasonbrom.github.io/BK7258-InkCard/InkCard-Home-Assistant.zip)，解压，把里面的 `custom_components/inkcard` 文件夹放到 HA 配置目录的 `custom_components` 下。从 `configuration.yaml` 那层往下找，应该能找到 `custom_components/inkcard/manifest.json`。
-2. 重启 HA，刷新浏览器。进「设置 → 设备与服务 → 添加集成」，搜 **InkCard**，选 **Wi-Fi**。先复制 **64 位配对码**，再点提交。这时实体暂时显示「不可用」。
-3. 先在安卓 App 断开管理连接，[给卡片配好家里的 2.4 GHz Wi-Fi](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/clients.md#让卡片连上路由器)，再用 USB 数据线接电脑。Windows 客户端或网页管理台选 USB，进「设备设置 → Home Assistant → 上报配对与状态」。把 HA 地址和配对码写入卡片。例如 `http://192.168.1.20:8123`，地址换成你家 HA 的。只在可信局域网里用，支持私有 IPv4 和 HTTP。
-4. **写完还有一步在卡片上。** 如果正做气味采集，先结束那次采集。进「设置 → Home Assistant」，按中键开启「Wi-Fi 上报」，再回空气页。管理台点「读取状态」，看回执次数有没有增加。
-5. 在 HA 里打开 InkCard，先把温度、湿度放上去。等 IAQ 有数以后，把 IAQ 和校准等级放在一起，回头查曲线时就知道那一段是不是还在校准。整套有 10 个数值实体和 2 个二元实体。
+这里能看到 10 个数值实体和 2 个二元实体。查前一晚的曲线，我会把 IAQ 和校准等级放在一起，这样能看出那一段是不是还在校准。
 
-我这块接 USB 测过连续两次上报，间隔约一分钟。电池选「节能监测」，固件把间隔放到约十分钟。每次只送最新一笔，TF 卡上昨晚的记录不会补传。最后一笔显示 USB 供电，超过 150 秒没更新，HA 会显示不可用。最后一笔是电池供电，这个时间是 22 分钟。[安装图解和排查](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/home-assistant.md)
+接 USB 约每分钟报一次，电池选「节能监测」约每十分钟一次。卡片只送最新一笔，TF 卡上昨晚的记录不会补传。最后一笔显示 USB 供电，超过 150 秒没更新，HA 会显示不可用。最后一笔是电池供电，这个时间是 22 分钟。[安装图解和排查](home-assistant.md)
 
 ## 想自己改，可以从哪儿下手
 

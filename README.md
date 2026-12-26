@@ -6,22 +6,26 @@
 
 </div>
 
-上次拿地奇星做了个[多功能气压计](https://oshwhub.com/xhcx/multi-function-barometer-based-o)，用的是拆机的 BMP280。这回想在桌上放个看空气质量的小东西，打算把气压计也带上。挑完传感器，发现 BMP280 用不着了 (≧▽≦)
+上次拿地奇星做[多功能气压计](https://oshwhub.com/xhcx/multi-function-barometer-based-o)，用了一颗拆机的 BMP280。这次画板，我还想给它留个位置。后来发现，选来测空气质量的 BME690 连气压也能读。BMP280 这回就省了。
 
-这张卡片叫 **山岚 InkCard**。正面一块 4.26 英寸的墨水屏。右手拿着，拇指正好够到侧面的拨轮。打开后盖，TF 卡座和麦克风之间那颗 U7 就是博世 BME690。
+这张卡片叫 **山岚 InkCard**。正面是 4.26 英寸墨水屏，背面藏着一块 BK7258 主板。TF 卡座和麦克风之间那颗 U7 就是 BME690。平时我把它放在床头，看看温湿度和室内空气质量。
 
-晚上关了窗，要是早上起来 IAQ 变高了，怎么知道是几点开始的？我把过去一天的曲线放在了中键上，拨轮往里一按就能看。退回首页，往下拨一下是相框，再拨一下就能问小智。
+晚上关了窗，早上看到 IAQ 升高，最想知道的还是**从几点开始的**。右手拿起卡片，拇指把拨轮往里一按，过去 24 小时的曲线就出来了。想把几天的记录放在一起看，可以插张 TF 卡，也可以让它把读数发到 [Home Assistant](#home-assistant)。
 
 ## 仓库索引
 
-在仓库顶部选 **Code → Download ZIP** 下载源码。固件、安卓和 Windows 客户端都要自己编译。想先看卡片怎么用，打开上面的「试试拨轮」，照着黄色按钮走，手边没板子也能试。
+手边有卡片，从[第一次使用](docs/start.md)看起。没板子也能[在线试拨轮](https://jasonbrom.github.io/BK7258-InkCard/wheel/)，跟着黄色按钮走一遍就知道怎么翻页。
+
+准备自己做一块，在仓库顶部选 **Code → Download ZIP** 下载源码。固件、安卓和 Windows 客户端需要自行编译。
 
 | 想做什么 | 从这里开始 |
 | --- | --- |
+| 选屏幕、电池和喇叭 | [五件实购物料与规格](docs/parts.md) · [屏幕驱动](docs/display.md) |
 | 焊板、装外壳 | [元件位置与引脚](docs/oshwhub.md#主板和外壳) · [ID62R 尺寸与开孔](docs/enclosure.md) · [引脚定义](firmware/project/ap/board_pins.h) |
-| 编译固件、第一次上电 | [构建与烧录](docs/firmware.md) · [固件源码](firmware) · [各版本实板记录](docs/validation.md) |
+| 编译固件、第一次上电 | [编译诊断版和显示版](docs/firmware.md) · [立创网页首烧图解](docs/web-flasher.md) · [固件源码](firmware) · [各版本实板记录](docs/validation.md) |
 | 用手机或电脑连接 | [首次配对](#第一次连接) · [客户端构建](docs/clients.md) · [安卓](android) · [Windows](desktop) · [网页](web) |
 | 试一试卡片上的功能 | [翻页和按键](#拨轮怎么用) · [小智](#小智助手) · [电脑副屏](docs/pc-monitor.md) · [叠峰 1024](docs/games.md) |
+| 在家里看空气曲线 | [HA 安装与配对图解](docs/home-assistant.md) · [读 TF 卡上的记录](docs/trends.md) |
 | 把读数接到自己的程序里 | [通信协议](protocol/README.md) · [Home Assistant 集成](custom_components/inkcard) · [空气记录网页源码](web/public/air-log.html) |
 
 ## 为什么选 BME690
@@ -42,13 +46,18 @@
 
 往下看，**174 ppb** 是等效 TVOC，**824 ppm** 是估算的 eCO₂。要知道屋里实际的 CO₂ 浓度，得另加 CO₂ 传感器。这块板也测不了 PM2.5。
 
-[传感器规格](https://www.bosch-sensortec.com/zh/products/environmental-sensors/gas-sensors/bme690) · [BSEC 输出](firmware/project/ap/air.c) · [屏幕上的分档](firmware/project/ap/iaq_band.h)
+[传感器规格](https://www.bosch-sensortec.com/zh/products/environmental-sensors/gas-sensors/bme690) · [气敏原理动图](docs/oshwhub.md#从气体电阻到-iaq) · [BSEC 输出](firmware/project/ap/air.c) · [屏幕上的分档](firmware/project/ap/iaq_band.h)
 
 ## 硬件
 
-![ID62R 装配图，从左到右为前壳、墨水屏、主板与电池、带 NFC 天线的后壳](docs/assets/intro/assembly.jpg)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/intro/assembly.jpg">
+  <img src="docs/assets/hardware/id62r-assembly.gif" alt="ID62R 分层装配。前壳、墨水屏、主板与电池、带 NFC 线圈的后盖依次合拢，最后固定四角。">
+</picture>
 
-屏幕背面，上半截放主板，下半截放电池。后盖上那一圈铜线是 NFC 天线。图里模拟的是 PA12 尼龙表面。
+挂绳孔朝上，从背面看，上半截是主板，下半截是电池。后盖翻过来，里面那圈铜线就是 NFC 天线。装配动图省略了接排线这一步，合盖前先检查引线和通气孔。
+
+[下单选项与参考价](docs/parts.md) · [装配静图](docs/assets/intro/assembly.jpg) · [装配检查](docs/enclosure.md#先试装再合盖) · [USB 和电池怎么切换](docs/power.md#主板供电路径)
 
 | 部件 | 这版用料 |
 | --- | --- |
@@ -119,16 +128,15 @@
 
 ## Home Assistant
 
-![管理台回执与卡片 Wi-Fi 上报开关，地址和计数是示例](docs/assets/intro/home.jpg)
+![Home Assistant 实机截图，InkCard 集成下有一个设备、十二个实体，右栏是卡片上报的读数](docs/assets/replica/ha-result.png)
 
-想知道昨晚几点开始闷，我会在 HA 里把 IAQ、温度和湿度放到一起看。配好以后，卡片走 Wi-Fi 自己上报。用来写入配对码的电脑可以关了，运行 HA 的那台机器要开着。
+这是家里这张卡上报的一笔读数。右边温度 **21.9 °C**，相对湿度 **38.6%**。左边能看出 USB 插着，电池却没有在充电。把这两项分开，才知道卡片当时是怎么供电的。
 
-1. 解压[集成 ZIP](https://jasonbrom.github.io/BK7258-InkCard/InkCard-Home-Assistant.zip)，把里面的 `custom_components/inkcard` 放到 HA 配置目录下的 `custom_components` 里。从 `configuration.yaml` 所在目录往下找，应有 `custom_components/inkcard/manifest.json`。重启 HA，刷新浏览器。
-2. 在 HA「设置 → 设备与服务 → 添加集成」搜 InkCard，选 Wi-Fi。**先复制 64 位配对码，再提交。** 蓝牙的六位数字只用来核对设备。
-3. [给卡片配好家里的 Wi-Fi](docs/clients.md#让卡片连上路由器)。管理台选 USB，进「设备设置 → Home Assistant → 上报配对与状态」。填 HA 局域网地址，例如 `http://192.168.1.20:8123`，粘贴配对码，点「写入卡片」。
-4. 在卡片「设置 → Home Assistant」打开「Wi-Fi 上报」。回空气页等温湿度出来，在管理台点「读取状态」。看到回执再去 HA 看实体。
+先用安卓给卡片[配好家里的 Wi-Fi](docs/clients.md#让卡片连上路由器)，在 HA 里[装好集成](docs/home-assistant.md#安装集成)。第一次用 USB 把地址和配对码写进去，**还要在卡片上打开「Wi-Fi 上报」**。看到第一笔回执就可以关掉管理台，HA 主机继续开着。
 
-接着 USB 时约每分钟上报一次，电池节能监测时约每 10 分钟一次。完整的一组有 10 项数值和 2 项状态。历史从首次上报开始，老记录看 TF 卡。[安装与排查](docs/home-assistant.md)
+接 USB 约每分钟报一次，电池选「节能监测」约十分钟一次。每次只送最新一笔，TF 卡里的旧记录留在卡上。
+
+[下载集成 ZIP](https://jasonbrom.github.io/BK7258-InkCard/InkCard-Home-Assistant.zip) · [按截图一步步接入](docs/home-assistant.md#用-wi-fi-上报) · [实体没有读数](docs/home-assistant.md#收不到数据时)
 
 ## 自己动手改
 

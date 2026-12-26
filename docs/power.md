@@ -16,6 +16,19 @@
 <img src="assets/screens/energy_read.png" width="235" alt="长时阅读">
 </p>
 
+## 主板供电路径
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/hardware/power.png">
+  <img src="assets/hardware/pcb1-supply.gif" alt="PCB1 先由 USB 供电，再切到电池，最后示意单独关闭墨水屏和 TF 卡的电源。">
+</picture>
+
+USB 接入时，5 V 经 D2 送到 VSYS，另一路给 U3 充电芯片供电。拔下 USB，电池通过 Q2 继续供电。两种情况下，U4 都把系统电压转换为 3.3 V。
+
+墨水屏和 TF 卡各有一路电源开关，P48 控制 U6，P8 控制 U10。U7 上的 BME690 接主 3.3 V。屏幕刷新结束、卡座空闲时，这两路可以单独断电，空气监测仍能继续。动画的最后一段画出了这种供电状态，各模式的采样策略见上表。
+
+[静态电源图](assets/hardware/power.png) · [主板引脚定义](../firmware/project/ap/board_pins.h) · [实板验证记录](validation.md)
+
 ## 空气变化时，屏幕会跟上吗
 
 节能监测时，BME690 仍按 **3 秒** 的节拍工作。看下面这张表时，把两列分开。比如卡片已经安静放了几分钟，屏幕可以两分钟才更新一次，中间每 12 秒还会看一眼读数变了多少。
