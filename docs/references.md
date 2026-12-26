@@ -1,6 +1,6 @@
 # 开发资料与相关仓库
 
-复刻一块 PCB1，先拿[元器件清单](pcb1-bom.csv)和[装配说明](parts.md)，再按[固件构建说明](firmware.md)准备 SDK、工具链和 BSEC。只想改翻页或相框效果，可以直接跳到[显示和阅读参考](#显示和阅读参考)。
+复刻一块 PCB1，先拿[元器件清单](pcb1-bom.csv)和[装配说明](parts.md)，再选[编译好的固件](../downloads/)或[自己编译](firmware.md)。只想改翻页或相框效果，可以直接跳到[显示和阅读参考](#显示和阅读参考)。
 
 ## 主板和固件
 
@@ -13,7 +13,9 @@
 | 墨水屏 | [EPD0426A02](https://admin.osptek.com/uploads/EPD_0426_A02_f14fa2c9ce.pdf) · [SSD1677](https://files.waveshare.com/upload/2/2a/SSD1677_1.0.pdf) · [鱼鹰光电示例](https://github.com/osptek/display-epd-4.26inch-480x800) | 屏幕排线、寄存器和四灰波形。项目[四灰表](../firmware/project/ap/osp_gray.inc)保留原数据出处 |
 | 喇叭和接插件 | [PAM8302A 引脚](https://www.diodes.com/datasheet/download/PAM8302A.pdf#page=2) · [U12 板端座](https://jlcpcb.com/partdetail/XUNPU-WAFER_SH1_02PWB/C3029341) | 核对功放差分输出与 1.0 mm 间距。下单先看 [U12 直焊图](parts.md#喇叭线焊在哪儿) |
 
-**查校准时间。** 在博世授权包里打开 `BSEC Integration Guide`，版本号 `BST-BME-Integration-Guide-AN011-3301-00`。第 10 页脚注 1 讲建立参照需要的环境，`release_bin/Sel_IAQ/inc/bsec_datatypes.h` 里的 `bsec_output_t.accuracy` 解释 0～3 级。[数据手册表 2](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme690-ds001.pdf#page=8)讲气阻响应，[第 17 页](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme690-ds001.pdf#page=17)讲历史基线。再对照[样机的两次上电记录](iaq.md)看各个时间的含义。
+校准条件见博世授权包里的 `BSEC Integration Guide`，版本号 `BST-BME-Integration-Guide-AN011-3301-00`。第 10 页脚注 1 讲建立参照需要的环境，`release_bin/Sel_IAQ/inc/bsec_datatypes.h` 里的 `bsec_output_t.accuracy` 解释 0～3 级。[数据手册表 2](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme690-ds001.pdf#page=8)讲气阻响应，[第 17 页](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme690-ds001.pdf#page=17)讲历史基线。[首次校准和摆放](iaq.md)里有样机记录的链接。
+
+[博世 BME688 与 AI-Studio 实验视频（B 站转载）](https://www.bilibili.com/video/BV1cMySYoEiN)可以参考样本分组和气味标记。PCB1 用 BME690，采集参数要按本项目核对。
 
 ## 联网、音频和客户端
 
