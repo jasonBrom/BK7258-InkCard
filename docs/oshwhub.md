@@ -1,5 +1,7 @@
 ![山岚 InkCard 墨水屏环境卡片，石墨色和尼龙原色 ID62R 外壳渲染](assets/intro/inkcard.jpg)
 
+**ID62R 外壳配色与尺寸资料**　左边是石墨色，右边是尼龙原色。按 PA12 尼龙模拟，合盖约 **73.2 × 125 × 8.5 mm**（宽 × 高 × 厚）。[尺寸和开孔](enclosure.md) · [采购清单](parts.md) · [开发资料与相关仓库](references.md)
+
 ## 项目简介
 
 上次做[地奇星多功能气压计](https://oshwhub.com/xhcx/multi-function-barometer-based-o)，调了几天 I²C 都不通。后来发现是我焊 WF282A 的时候风枪温度太高，把传感器吹坏了，最后用的还是拆机的 BMP280。这回气压计我还想留着，BMP280 倒是省了 (≧▽≦)
@@ -16,7 +18,8 @@
 
 | 资料 | 对应内容 |
 | --- | --- |
-| [屏幕、电池与辅料](parts.md) | 五样东西各买的哪一款，喇叭和两种胶带怎么选 |
+| [采购与直焊](parts.md) | [板上料号和单板用量](pcb1-bom.csv)、五件外购物料与 [U12 喇叭焊盘图](parts.md#喇叭线焊在哪儿) |
+| [开发资料与相关仓库](references.md) | 器件手册、工具、开源组件和设计时参考的实现 |
 | [PCB1 与 ID62R](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/enclosure.md) | 外壳尺寸、屏幕开窗和后盖。仓库里的 GLB 用来转动预览，打印请用相应板号的原尺寸模型 |
 | [firmware](https://github.com/jasonBrom/BK7258-InkCard/tree/main/firmware) | BK7258 工程、构建脚本、分区表、诊断版与显示版的源码 |
 | [android](https://github.com/jasonBrom/BK7258-InkCard/tree/main/android) · [desktop](https://github.com/jasonBrom/BK7258-InkCard/tree/main/desktop) · [web](https://github.com/jasonBrom/BK7258-InkCard/tree/main/web) | 山岚随行、Windows 客户端、电脑副屏采样程序、网页管理台 |
@@ -122,7 +125,7 @@ BME690 内部有一块微加热板。敏感层升温后，空气中的气体与�
 
 ![单屏、聚合物锂电池、选装喇叭和两种胶带的订单商品图](assets/replica/parts.png)
 
-墨水屏我买的是 4.26 英寸单屏，排线插进板上的 U2。电池选 403759，3.7 V、1000 mAh。喇叭的商品页把两种规格写在了一起，我选的是 **3525 腔体、8 Ω 2 W**。先在壳外试音，常规装配没把这只喇叭算进去。[下单链接、实付和试装细节](parts.md)
+墨水屏我买的是 4.26 英寸单屏，排线插进板上的 U2。电池选 403759，3.7 V、1000 mAh。喇叭的商品页把两种规格写在了一起，我选的是 **3525 腔体、8 Ω 2 W**。我拆掉接插件，把两根线直接焊在 U12 内侧的两个窄焊盘上。靠板边的两块大焊盘接地，不能接喇叭。先在壳外试音，常规装配没把这只喇叭算进去。[直焊图和可插拔方案](parts.md#喇叭线焊在哪儿) · [下单链接、实付和试装细节](parts.md)
 
 屏幕排线折过来，刚好盖住 H1 的八个孔，旁边再焊一颗 C40，排线就会被顶起来。**这套 PCB1 和 ID62R 的装配模型里，H1 只留焊盘，C40 留空。** 换过板号、外壳或排线，先按自己的原理图和选装表核对。
 
@@ -167,7 +170,19 @@ bash firmware/build.sh both
 
 ### 01 空气质量
 
-**温湿度都有了，IAQ 怎么还在「待稳定」？** 先让卡片继续跑。上回测 4.1.3，我在开机第 386 秒去看，校准已经到了 3/3。那次只记下了查看时间。每次开机要等多久，跟环境和上次保存的状态都有关系。[这次的记录](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/validation.md)
+### 校准要多久，开窗后为什么反应慢
+
+**刚开机，先留几分钟。** 温湿度和气压先出来，IAQ 还显示「待稳定」，这很常见。把卡片放在平常使用的位置，用「节能监测」连续采样。过 5 分钟按一下中键，看看温度曲线有没有多一个点，再回首页看校准等级。新点说明监测还在跑。
+
+**多久能到 3/3？** 这块板上有两次记录。测 [4.0.18](validation.md#4018-电池后台阅读和-home-assistant) 时，开机 5 分 37 秒是 2/3，约 25 分钟再看是 3/3。测 [4.1.3](validation.md#413-小智控制中心和设备配对) 时，6 分 26 秒去看已经是 3/3。记录的是查看时刻，实际变化可能更早。这两次都是用过的样机，刚焊好的新板可能要等更久。
+
+**第一次用，给它留一段完整的日常记录。** 博世的 [BSEC 3.3.0.1 集成指南](https://www.bosch-sensortec.com/en/software-tools/software/bme688-and-bme690-software/)第 10 页用两段环境举例，较清洁和气体负荷较高的空气各约 30 分钟，让算法在后台建立参照。可以先记一段正常使用的室内空气，开窗通风后再记一段。可以在一小时左右再检查一次，实际达到 3/3 的时间因环境而异。房间里变化很小，学习还会继续。别往传感器上呵气、喷酒精或凑近油烟催校准。
+
+**放回常用位置，接着看几天。** 这版固件选用 `bme690_sel_33v_3s_4d`。[4 天](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme690-ds001.pdf#page=17)指背景校准参考的近期历史。只要有效读数出来就能看趋势，搬到另一间屋后也要给基线时间适应。
+
+**先回想旁边发生了什么。** 酒精湿巾、香水、清洁剂、做饭和近距离呼气都可能让气阻发生变化。挪开局部气味源，等温湿度稳定，再在同一位置比较前后的曲线。单次升高不能判定是哪种气体。
+
+开窗后，「本次」有时已经变了，大字还没动。大字做了平滑处理，墨水屏也有自己的刷新周期。先让卡片的通气孔保持畅通，等几个趋势点再比较。[对照采样、刷新和记录时间](iaq.md)
 
 **已经按了好几次刷新，趋势图怎么还是一个点？** 看看这三个时间就知道了。
 
@@ -313,6 +328,8 @@ python tools/igp.py examples/summit/summit.json G02.IGP --check
 还有朋友可能想拿 BME690 分辨气味。我把采集入口留着了，采样、训练、换一批样品在实机上复测，这一圈还没完整跑通。愿意一起试的可以从[博世官方采集教程](https://www.bosch-sensortec.com/software/bme/docs/process-steps/record-data.html)和[实验笔记](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/lab.md)看起。日常看空气质量不用自己训练。涉及燃气泄漏等危险情况，请用专用报警器。
 
 ## 资料与源码
+
+[开发时查过的手册、工具和相关仓库](references.md)　主控用 [Beken AVDK](https://github.com/bekencorp/bk_avdk_smp)，传感器用 [BME690 SensorAPI](https://github.com/boschsensortec/BME690_SensorAPI) 配 BSEC。墨水屏时序参考[鱼鹰光电的 4.26 英寸示例](https://github.com/osptek/display-epd-4.26inch-480x800)。
 
 [项目仓库](https://github.com/jasonBrom/BK7258-InkCard) · [第一次使用](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/start.md) · [编译和烧录](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/firmware.md) · [实板记录](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/validation.md) · [客户端构建](https://github.com/jasonBrom/BK7258-InkCard/blob/main/docs/clients.md#从源码构建)
 

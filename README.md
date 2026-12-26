@@ -20,7 +20,9 @@
 
 | 想做什么 | 从这里开始 |
 | --- | --- |
-| 选屏幕、电池和喇叭 | [五件实购物料与规格](docs/parts.md) · [屏幕驱动](docs/display.md) |
+| 刚开机，IAQ 还是空的 | [预热、校准和容易影响读数的几件事](docs/iaq.md) |
+| 找开发时用的资料 | [器件手册、上游仓库与参考实现](docs/references.md) |
+| 采购、焊接 | [屏幕、电池与辅料](docs/parts.md) · [PCB1 全部 57 种料号](docs/pcb1-bom.csv) · [喇叭直焊图](docs/parts.md#喇叭线焊在哪儿) |
 | 焊板、装外壳 | [元件位置与引脚](docs/oshwhub.md#主板和外壳) · [ID62R 尺寸与开孔](docs/enclosure.md) · [引脚定义](firmware/project/ap/board_pins.h) |
 | 编译固件、第一次上电 | [编译诊断版和显示版](docs/firmware.md) · [立创网页首烧图解](docs/web-flasher.md) · [固件源码](firmware) · [各版本实板记录](docs/validation.md) |
 | 用手机或电脑连接 | [首次配对](#第一次连接) · [客户端构建](docs/clients.md) · [安卓](android) · [Windows](desktop) · [网页](web) |
@@ -42,6 +44,8 @@
 
 **79** 是博世 BSEC 算出来的室内空气质量指数 **IAQ**，范围 0～500，越低越好。这次算出来是 78.6，首页取整显示 79，落在「良」这一档。旁边的 **3/3** 是校准等级。
 
+开机多久能到 3/3？有一回我在第 6 分 26 秒看，已经到了。另一次快 6 分钟时还是 2/3，约 25 分钟再看才确认到了 3/3。新板可以先记一段日常使用的读数，开窗通风后再记一段。刚开窗，「本次」往往比大字先变。酒精湿巾、香水、近距离呼气也会影响它。[这两次记录和第一次校准怎么做](docs/iaq.md)
+
 我拿四小时的示例数据做了张图，叫[《两个 79 之间》](https://jasonbrom.github.io/BK7258-InkCard/wheel/curves.html#1)。开头和结尾，卡片上都是 79。点一下「峰值」，看看中间最高到了多少。
 
 往下看，**174 ppb** 是等效 TVOC，**824 ppm** 是估算的 eCO₂。要知道屋里实际的 CO₂ 浓度，得另加 CO₂ 传感器。这块板也测不了 PM2.5。
@@ -57,7 +61,7 @@
 
 挂绳孔朝上，从背面看，上半截是主板，下半截是电池。后盖翻过来，里面那圈铜线就是 NFC 天线。装配动图省略了接排线这一步，合盖前先检查引线和通气孔。
 
-[下单选项与参考价](docs/parts.md) · [装配静图](docs/assets/intro/assembly.jpg) · [装配检查](docs/enclosure.md#先试装再合盖) · [USB 和电池怎么切换](docs/power.md#主板供电路径)
+[下单选项与参考价](docs/parts.md) · [屏幕驱动](docs/display.md) · [装配静图](docs/assets/intro/assembly.jpg) · [装配检查](docs/enclosure.md#先试装再合盖) · [USB 和电池怎么切换](docs/power.md#主板供电路径)
 
 | 部件 | 这版用料 |
 | --- | --- |
@@ -157,6 +161,8 @@
 - 想让它显示电脑负载，断开管理台的蓝牙，进「功能 → 电脑副屏」，运行 `InkMeter.exe`，默认每两秒发一组。[采样程序](desktop/cmd/inkmeter)
 
 ## 源码与许可
+
+[开发资料与相关仓库](docs/references.md)按用途列出了 BK7258 SDK、BME690、墨水屏驱动、小智、Home Assistant 和阅读器等项目，也标明了哪些要参与编译、哪些只用来对照。
 
 气味分类还在试。采集、训练、换一份样品上板验证，我还没把这几步完整跑通，单独记在[实验笔记](docs/lab.md)里。日常看 IAQ 用 BSEC 就行。[博世采集教程](https://www.bosch-sensortec.com/software/bme/docs/process-steps/record-data.html)
 
